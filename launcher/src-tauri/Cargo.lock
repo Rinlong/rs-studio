@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "libappindicator"
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "rinphetamin-launcher"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "larp-modman",
