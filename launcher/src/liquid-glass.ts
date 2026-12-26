@@ -15,13 +15,13 @@
  * sheet then marks the chosen options by itself, until the game has ended.
  */
 
-/** Surfaces the lamp can light: the glass sheets (same list as in tequila-ui.css). */
+/** Surfaces the lamp can light: the glass sheets (same list as in rinphetamin-ui.css). */
 const LIT = [
   '.quick-card', '.card', '.shader-drawer', '.onboarding-card', '.console-surface', '.runtimes-header-bar', '.notice',
   '.update-banner', '.callout', '.kb-toolbar', '.settings-content > .flat-rows', '.settings-content > .adv-section',
   '.rs-profile-card', '.rs-viethoa-card',
 ].join(', ')
-/** How far the light reaches, in pixels (the gradients of tequila-ui.css). */
+/** How far the light reaches, in pixels (the gradients of rinphetamin-ui.css). */
 const REACH = 460
 /** Milliseconds the light takes to cover most of the way to the pointer. */
 const LAG = 85

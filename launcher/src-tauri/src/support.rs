@@ -34,6 +34,7 @@ const SESSION_START: &str = "[launcher] Play \u{2022} ";
 const KEY_MARKERS: &[&str] = &[
     "[launcher] ",
     "tequila build version",
+    "rinphetamin build version",
     "options set:",
     "host device: selected hardware adapter",
     "settings       menu:",
@@ -428,7 +429,7 @@ pub struct Inputs<'a> {
 pub fn build(inputs: &Inputs, anonymizer: &Anonymizer) -> String {
     let mut s = String::new();
     let hw = inputs.hardware;
-    let _ = writeln!(s, "TEQUILA support bundle");
+    let _ = writeln!(s, "R&S Studio support bundle");
     let _ = writeln!(s, "Version: {}", inputs.version);
     let _ = writeln!(s, "Build id: {}", inputs.build_id);
     let _ = writeln!(s);
@@ -472,7 +473,7 @@ pub fn build(inputs: &Inputs, anonymizer: &Anonymizer) -> String {
                 "theme": &config.theme,
                 "paths": {
                     "gameDir": file_name_only(&config.paths.game_dir),
-                    "tequilaExe": file_name_only(&config.paths.larp_exe),
+                    "coreExe": file_name_only(&config.paths.larp_exe),
                     "dataDirSet": !config.paths.data_dir.as_os_str().is_empty(),
                     "cacheDirSet": !config.paths.cache_dir.as_os_str().is_empty(),
                     "customBindings": !config.paths.bindings.as_os_str().is_empty(),

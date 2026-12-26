@@ -105,7 +105,7 @@ import type {
 import './theme.css'
 import './style.css'
 import './shell.css'
-import './tequila-ui.css'
+import './rinphetamin-ui.css'
 
 type Config = Omit<BaseConfig, 'launch'> & { launch: LaunchOptions }
 type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Config; defaultLaunch: LaunchOptions }
@@ -4766,7 +4766,7 @@ async function replaceSettings(command: 'apply_ps5_pro_preset' | 'apply_console_
   }
 }
 
-type ImportedSettings = { config: Config; values: Values; launchCount: number; settingsCount: number; tequila: string }
+type ImportedSettings = { config: Config; values: Values; launchCount: number; settingsCount: number; rsStudio: string }
 
 async function loadPs5PresetValues(): Promise<void> {
   if (ps5PresetValues) return

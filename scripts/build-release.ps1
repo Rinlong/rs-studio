@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds and packages the portable Windows x64 release (tequila.exe, tequila-launcher.exe and the
+Builds and packages the portable Windows x64 release (rinphetamin.exe, rinphetamin-launcher.exe and the
 native version's own files in native\).
 .DESCRIPTION
 Both programs are built from the current checkout with a fresh build ID (commit + time) that is
@@ -21,8 +21,8 @@ Runtimes page or scripts\get-runtimes.ps1 installs one.
 How the programs are linked: fat, as every published build is, or thin, which takes minutes instead of
 the better part of an hour and is for trying the package only. The closing line names it.
 .PARAMETER PipelineList
-A list of the engine's pipelines for tequila.exe to carry (apps/larp/src/native/list.rs), made with
-"tequila pipeline-list <file> --carry --from <render.pipelines>". With it a player's first native session has
+A list of the engine's pipelines for rinphetamin.exe to carry (apps/larp/src/native/list.rs), made with
+"rinphetamin pipeline-list <file> --carry --from <render.pipelines>". With it a player's first native session has
 them compiled before play; without it only those that need no list, and the first session stutters. It
 holds hashes of the game's programs and states, none of the programs. Defaults to TEQUILA_NATIVE_LIST.
 .PARAMETER SkipBuild
@@ -33,7 +33,7 @@ Builds only the portable package and removes any previous installer from dist.
 .PARAMETER AllowDirty
 Packages a checkout with uncommitted changes, including untracked files (test builds only).
 .EXAMPLE
-.\scripts\build-release.ps1 -TargetDir F:\DevCaches\tequila-fat
+.\scripts\build-release.ps1 -TargetDir F:\DevCaches\rs-studio-fat
 #>
 [CmdletBinding()]
 param(
@@ -117,9 +117,9 @@ function Assert-BuildId([string]$Name, [byte[]]$Bytes, [string]$Expected) {
 # Read only the launcher's [package] or [[package]] table, never a dependency's version.
 function Get-LauncherVersion([string]$Path) {
     $packages = @((Get-Content -LiteralPath $Path -Raw) -csplit '(?m)^(?=\[)' |
-        Where-Object { $_ -cmatch '^(?:\[package\]|\[\[package\]\])\s' -and $_ -cmatch '(?m)^name\s*=\s*"tequila-launcher"\s*$' })
+        Where-Object { $_ -cmatch '^(?:\[package\]|\[\[package\]\])\s' -and $_ -cmatch '(?m)^name\s*=\s*"rinphetamin-launcher"\s*$' })
     if ($packages.Count -ne 1 -or $packages[0] -cnotmatch '(?m)^version\s*=\s*"([^"]+)"\s*$') {
-        throw "Expected one tequila-launcher package with a version in '$Path'."
+        throw "Expected one rinphetamin-launcher package with a version in '$Path'."
     }
     $Matches[1]
 }
@@ -154,7 +154,7 @@ function Join-RustFlags([string]$Repo, [string[]]$Flags) {
     $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $user '.cargo' }
     $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $user '.rustup' }
     # (of several that fit, the compiler takes the last)
-    $remap = "--remap-path-prefix=$user=~", "--remap-path-prefix=$Repo=tequila",
+    $remap = "--remap-path-prefix=$user=~", "--remap-path-prefix=$Repo=rinphetamin",
         "--remap-path-prefix=$rustup=rustup", "--remap-path-prefix=$cargo=cargo"
     (@($Flags) + $remap | Where-Object { $_ }) -join [string][char]0x1F
 }
@@ -192,7 +192,7 @@ $versions = [ordered]@{
     'launcher/src-tauri/tauri.conf.json' = (Get-Content -Raw (Join-Path $launcherDir 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
     'launcher/package.json' = (Get-Content -Raw (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
     # (What F1 and the performance overlay of the native version show.)
-    'native/crates/tequila-overlay/Cargo.toml' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'native\crates\tequila-overlay\Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+    'native/crates/rinphetamin-overlay/Cargo.toml' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'native\crates\rinphetamin-overlay\Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
     'Cargo.toml' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
     'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'CHANGELOG.md')), '(?m)^## v?(\d\S*)')).Groups[1].Value
 }
@@ -202,16 +202,16 @@ if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9a-z]+(\.[0-9a-z]+)*)?$' -or $mismatc
     throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."
 }
 
-$exe = Join-Path $TargetDir "$targetTriple\release\tequila.exe"
-$launcherExe = Join-Path $launcherTargetDir 'release\tequila-launcher.exe'
+$exe = Join-Path $TargetDir "$targetTriple\release\rinphetamin.exe"
+$launcherExe = Join-Path $launcherTargetDir 'release\rinphetamin-launcher.exe'
 
 # The native version: the library the game's program begins in, the tool that makes that program on
 # the player's PC, and Microsoft's Direct3D runtime. Nothing made from the game (render.pack,
-# native\tequila.exe) is ever packaged. The launcher's updater takes exactly these three
+# native\rinphetamin.exe) is ever packaged. The launcher's updater takes exactly these three
 # (launcher/src-tauri/src/native.rs, SHIPPED).
 $nativeTargetDir = Join-Path $TargetDir 'native'
 $nativeOutput = Join-Path $nativeTargetDir "$targetTriple\release"
-$nativeBuilt = @('tequila_native.dll', 'tequila-native.exe')
+$nativeBuilt = @('rinphetamin_native.dll', 'rinphetamin-native.exe')
 if (-not $D3D12Core) { $D3D12Core = Join-Path $repo 'D3D12\D3D12Core.dll' }
 $D3D12Core = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($D3D12Core)
 $d3d12License = Join-Path (Split-Path -Parent $D3D12Core) 'LICENSE.txt'
@@ -229,8 +229,8 @@ if ($PipelineList) {
     if (-not (Test-Path -LiteralPath $PipelineList -PathType Leaf)) { throw "Missing '$PipelineList' (-PipelineList)." }
 }
 $nativeFiles = [ordered]@{
-    'native/tequila_native.dll' = Join-Path $nativeOutput 'tequila_native.dll'
-    'native/tequila-native.exe' = Join-Path $nativeOutput 'tequila-native.exe'
+    'native/rinphetamin_native.dll' = Join-Path $nativeOutput 'rinphetamin_native.dll'
+    'native/rinphetamin-native.exe' = Join-Path $nativeOutput 'rinphetamin-native.exe'
     'native/D3D12/D3D12Core.dll' = $D3D12Core
 }
 
@@ -278,8 +278,8 @@ if ($SkipBuild) {
     Invoke-Build $launcherDir @{ COREPACK_ENABLE_AUTO_PIN = '0' } { & $pnpm[0] @pnpmArgs install --frozen-lockfile --config.strict-dep-builds=false }
     Invoke-Build $launcherDir @{ COREPACK_ENABLE_AUTO_PIN = '0' } { & $pnpm[0] @pnpmArgs run build }
 
-    # The native version first: tequila.exe carries its two files too (apps/larp/build.rs), for
-    # players who get tequila.exe alone and for launchers whose updater does not know native\ yet.
+    # The native version first: rinphetamin.exe carries its two files too (apps/larp/build.rs), for
+    # players who get rinphetamin.exe alone and for launchers whose updater does not know native\ yet.
     # Library and tool one after the other: at once they write over each other's files.
     $nativeEnv = @{
         DXC = $dxc
@@ -289,17 +289,17 @@ if ($SkipBuild) {
         CARGO_PROFILE_RELEASE_LTO = $Lto
         TEQUILA_BUILD_ID = $buildId
     } + $plainPaths
-    # One codegen unit with fat LTO, as tequila.exe has below.
+    # One codegen unit with fat LTO, as rinphetamin.exe has below.
     if ($Lto -eq 'fat') { $nativeEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1' }
-    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-game --lib --target $targetTriple }
-    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-game --bin tequila-native --target $targetTriple }
+    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p rinphetamin-game --lib --target $targetTriple }
+    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p rinphetamin-game --bin rinphetamin-native --target $targetTriple }
     foreach ($name in $nativeBuilt) {
         if (-not (Test-Path -LiteralPath (Join-Path $nativeOutput $name) -PathType Leaf)) {
             throw "The native build made no $name in '$nativeOutput'."
         }
     }
 
-    # tequila.exe: fat LTO and one codegen unit, as the published builds are (-Lto thin: a test's). native-pack: it can make
+    # rinphetamin.exe: fat LTO and one codegen unit, as the published builds are (-Lto thin: a test's). native-pack: it can make
     # the native version's render.pack from the player's game.
     Invoke-Build $repo ($plainPaths + @{
         TEQUILA_NATIVE_DIR = $nativeOutput
@@ -326,12 +326,12 @@ if ($SkipBuild) {
     Invoke-Build (Join-Path $launcherDir 'src-tauri') $launcherEnv { cargo build --release --locked }
 }
 
-Assert-BuildId 'tequila.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
-Assert-BuildId 'tequila-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $buildId
+Assert-BuildId 'rinphetamin.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
+Assert-BuildId 'rinphetamin-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $buildId
 # (The native library holds the ID as plain text, for its log.)
-$text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($nativeFiles['native/tequila_native.dll']))
+$text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($nativeFiles['native/rinphetamin_native.dll']))
 if ($text.IndexOf($buildId, [StringComparison]::Ordinal) -lt 0) {
-    throw "tequila_native.dll is not of build $buildId. Refusing to package a stale or foreign build."
+    throw "rinphetamin_native.dll is not of build $buildId. Refusing to package a stale or foreign build."
 }
 $profileName = Split-Path -Leaf ([Environment]::GetFolderPath('UserProfile'))
 foreach ($path in @($exe, $launcherExe) + @($nativeBuilt | ForEach-Object { Join-Path $nativeOutput $_ })) {
@@ -432,14 +432,14 @@ foreach ($source in $rawSources) {
         ($latestInclude -and $raw.LastWriteTimeUtc -lt $latestInclude.LastWriteTimeUtc)) {
         throw "Shader output '$rawPath' is incomplete or stale. Rebuild before packaging."
     }
-    # 0.5.1: built into tequila.exe (apps/larp/build.rs built_in_raw), not shipped as files: the
+    # 0.5.1: built into rinphetamin.exe (apps/larp/build.rs built_in_raw), not shipped as files: the
     # 0.4.3 updater refuses any shader-replace/raw/ entry and so the whole update. Still checked
-    # fresh above, as tequila.exe embeds these outputs.
+    # fresh above, as rinphetamin.exe embeds these outputs.
 }
 
-$package = 'tequila-win64'
+$package = 'rs-studio-win64'
 $zipName = "$package.zip"
-$setupName = 'TEQUILA-Setup.exe'
+$setupName = 'RS-Studio-Setup.exe'
 $dist = Join-Path $repo 'dist'
 $release = Join-Path $dist $package
 $stage = Join-Path $dist ('.release-' + [guid]::NewGuid().ToString('N') + '.part')
@@ -447,11 +447,11 @@ $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
 $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
 
-$rootFiles = @('tequila.exe', 'tequila-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'CHANGELOG.md')
+$rootFiles = @('rinphetamin.exe', 'rinphetamin-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'CHANGELOG.md')
 $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|(D3D12|libdeflate|opus)-LICENSE)\.txt$'
-    'native' = '^(tequila_native\.dll|tequila-native\.exe)$'
+    'native' = '^(rinphetamin_native\.dll|rinphetamin-native\.exe)$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
 }
 $copies = [ordered]@{
@@ -550,8 +550,8 @@ try {
     foreach ($folder in $subfolders.Keys) {
         New-Item -ItemType Directory -Path (Join-Path $payload $folder) | Out-Null
     }
-    Copy-Item -LiteralPath $exe -Destination (Join-Path $payload 'tequila.exe')
-    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $payload 'tequila-launcher.exe')
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $payload 'rinphetamin.exe')
+    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $payload 'rinphetamin-launcher.exe')
     foreach ($name in $copies.Keys) {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
     }
@@ -575,7 +575,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
-    $entryNames = @('tequila.exe', 'tequila-launcher.exe') + @($nativeFiles.Keys) + @($copies.Keys) +
+    $entryNames = @('rinphetamin.exe', 'rinphetamin-launcher.exe') + @($nativeFiles.Keys) + @($copies.Keys) +
         @('licenses/D3D12-LICENSE.txt') +
         @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
@@ -615,7 +615,7 @@ try {
                 throw "Zipped $name differs from its build output."
             }
         }
-        foreach ($name in @('tequila.exe', 'tequila-launcher.exe')) {
+        foreach ($name in @('rinphetamin.exe', 'rinphetamin-launcher.exe')) {
             $memory = New-Object IO.MemoryStream
             $stream = $entries[$name].Open()
             try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
@@ -634,8 +634,8 @@ try {
         # The legacy template hardcodes its registry key, shortcuts and finish action.
         # Adapt a staged copy so the installer always points at the packaged launcher.
         $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'vodka-setup.nsi')
-        $nsi = Join-Path $stage 'tequila-setup.nsi'
-        $installer = $template.Replace('VODKA', 'TEQUILA').Replace('vodka', 'tequila').Replace('skuza-oss', 'recompdev')
+        $nsi = Join-Path $stage 'rs-studio-setup.nsi'
+        $installer = $template.Replace('VODKA', 'R&S Studio').Replace('vodka', 'rinphetamin').Replace('skuza-oss', 'rinphetamin')
         Set-Content -LiteralPath $nsi -Value $installer -Encoding UTF8
         $icon = Join-Path $launcherDir 'src-tauri\icons\icon.ico'
         $setup = Join-Path $stage $setupName
@@ -653,9 +653,9 @@ try {
             $deletes += 'RMDir "$INSTDIR\shader-replace\' + $sub + '"'
         }
         # What native starts made from the player's game, gigabytes of it, is no use without
-        # TEQUILA (the launcher's list: launcher/src-tauri/src/native.rs, MADE and WORK).
+        # R&S Studio (the launcher's list: launcher/src-tauri/src/native.rs, MADE and WORK).
         foreach ($made in @('render.pack', 'render.pack.from', 'render.pack.missing.txt', 'render.pipelines',
-                'render.pipelines.from', 'tequila.exe', 'prepared.txt', 'preparing.lock', 'preparing.stop',
+                'render.pipelines.from', 'rinphetamin.exe', 'prepared.txt', 'preparing.lock', 'preparing.stop',
                 'render.pack*.part', 'render.pipelines*.part', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')) {
             $deletes += 'Delete "$INSTDIR\native\' + $made + '"'
         }
@@ -709,5 +709,5 @@ if ($stalePins) {
 }
 $installerNote = if ($makensis) { ", $(Join-Path $dist $setupName)" } else { '' }
 $ltoNote = if ($Lto -ne 'fat' -and -not $SkipBuild) { " Linked with $Lto LTO: for a test, not for a release." } else { '' }
-$listNote = if ($SkipBuild) { '' } elseif ($PipelineList) { ' tequila.exe carries a list of pipelines.' } else { ' tequila.exe carries no list of pipelines (-PipelineList).' }
+$listNote = if ($SkipBuild) { '' } elseif ($PipelineList) { ' rinphetamin.exe carries a list of pipelines.' } else { ' rinphetamin.exe carries no list of pipelines (-PipelineList).' }
 Write-Host "Wrote $(Join-Path $dist $zipName)$installerNote and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files).$ltoNote$listNote"

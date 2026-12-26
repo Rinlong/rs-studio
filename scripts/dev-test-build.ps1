@@ -208,10 +208,10 @@ if (-not $SkipNative) {
     }
     # Build lib and bin sequentially: both share the crate name rinphetamin_native (native/apps/game/Cargo.toml).
     Invoke-Step (Join-Path $repo 'native') $nativeEnv {
-        cargo build --release -p tequila-game --lib
+        cargo build --release -p rinphetamin-game --lib
     }
     Invoke-Step (Join-Path $repo 'native') $nativeEnv {
-        cargo build --release -p tequila-game --bin rinphetamin-native
+        cargo build --release -p rinphetamin-game --bin rinphetamin-native
     }
 }
 

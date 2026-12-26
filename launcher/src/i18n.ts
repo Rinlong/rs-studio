@@ -1,6 +1,6 @@
 // Launcher translations, adapted from VODKA 0.8.1 (launcher/src/i18n.ts, GPL-3.0).
 // The key is the English text itself. VODKA's catalogs (locales/*.ts) are kept
-// as shipped; Tequila-only texts live in locales/tequila/*.ts and win on clashes.
+// as shipped; R&S Studio texts live in locales/rinphetamin/*.ts and win on clashes.
 // The launcher renders plain English HTML; translateDom() swaps text nodes and a
 // few attributes for their translation, so main.ts does not need t() everywhere.
 
@@ -39,21 +39,21 @@ const merge = async (base: Promise<{ default: Messages }>, extra: Promise<{ defa
 // Load only the language the player needs.
 const catalogs: Record<Locale, () => Promise<Messages>> = {
   en: async () => ({}),
-  'vi': () => merge(import('./locales/vi'), import('./locales/tequila/vi')),
-  'ar': () => merge(import('./locales/ar'), import('./locales/tequila/ar')),
-  'zh-CN': () => merge(import('./locales/zh-CN'), import('./locales/tequila/zh-CN')),
-  'zh-TW': () => merge(import('./locales/zh-TW'), import('./locales/tequila/zh-TW')),
-  'es': () => merge(import('./locales/es'), import('./locales/tequila/es')),
-  'pt-BR': () => merge(import('./locales/pt-BR'), import('./locales/tequila/pt-BR')),
-  'pt-PT': () => merge(import('./locales/pt-PT'), import('./locales/tequila/pt-PT')),
-  'fr': () => merge(import('./locales/fr'), import('./locales/tequila/fr')),
-  'de': () => merge(import('./locales/de'), import('./locales/tequila/de')),
-  'ru': () => merge(import('./locales/ru'), import('./locales/tequila/ru')),
-  'it': () => merge(import('./locales/it'), import('./locales/tequila/it')),
-  'pl': () => merge(import('./locales/pl'), import('./locales/tequila/pl')),
-  'tr': () => merge(import('./locales/tr'), import('./locales/tequila/tr')),
-  'ja': () => merge(import('./locales/ja'), import('./locales/tequila/ja')),
-  'ko': () => merge(import('./locales/ko'), import('./locales/tequila/ko')),
+  'vi': () => merge(import('./locales/vi'), import('./locales/rinphetamin/vi')),
+  'ar': () => merge(import('./locales/ar'), import('./locales/rinphetamin/ar')),
+  'zh-CN': () => merge(import('./locales/zh-CN'), import('./locales/rinphetamin/zh-CN')),
+  'zh-TW': () => merge(import('./locales/zh-TW'), import('./locales/rinphetamin/zh-TW')),
+  'es': () => merge(import('./locales/es'), import('./locales/rinphetamin/es')),
+  'pt-BR': () => merge(import('./locales/pt-BR'), import('./locales/rinphetamin/pt-BR')),
+  'pt-PT': () => merge(import('./locales/pt-PT'), import('./locales/rinphetamin/pt-PT')),
+  'fr': () => merge(import('./locales/fr'), import('./locales/rinphetamin/fr')),
+  'de': () => merge(import('./locales/de'), import('./locales/rinphetamin/de')),
+  'ru': () => merge(import('./locales/ru'), import('./locales/rinphetamin/ru')),
+  'it': () => merge(import('./locales/it'), import('./locales/rinphetamin/it')),
+  'pl': () => merge(import('./locales/pl'), import('./locales/rinphetamin/pl')),
+  'tr': () => merge(import('./locales/tr'), import('./locales/rinphetamin/tr')),
+  'ja': () => merge(import('./locales/ja'), import('./locales/rinphetamin/ja')),
+  'ko': () => merge(import('./locales/ko'), import('./locales/rinphetamin/ko')),
 }
 
 const STORAGE_KEY = 'rsstudio.language'
