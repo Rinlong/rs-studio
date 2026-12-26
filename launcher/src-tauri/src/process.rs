@@ -296,6 +296,21 @@ fn find_mfg_unlocker(root: &Path, game_dir: &Path, launch: &config::LaunchOption
     .find(|file| file.is_file()))
 }
 
+/// Whether `MFGUnlocker.dll` should be injected for this launch.
+/// Only safe for DLSS Frame Generation on RTX 40 / RTX 50 (Ada / Blackwell) GPUs:
+/// loading it on RTX 20/30 tricks Streamline into running DLSS-G without hardware
+/// Optical Flow, inflating Present time (3 ms -> 28 ms), adding >1 GiB VRAM, and
+/// cutting FPS in half. Never load it when XeSS or FSR Frame Generation is selected.
+fn should_load_mfg_unlocker(gpu_allows_dlss_fg: bool, saved_settings: &Values) -> bool {
+    if !gpu_allows_dlss_fg {
+        return false;
+    }
+    !matches!(
+        saved_settings.get("frame_generator").map(String::as_str),
+        Some("xess" | "fsr")
+    )
+}
+
 fn resolve_mfg_unlocker(
     root: &Path,
     game_dir: &Path,
@@ -306,6 +321,20 @@ fn resolve_mfg_unlocker(
         return Ok(None);
     }
     find_mfg_unlocker(root, game_dir, launch)
+}
+
+fn resolve_mfg_unlocker_for_gpu(
+    root: &Path,
+    game_dir: &Path,
+    launch: &config::LaunchOptions,
+    streamline_present: bool,
+    gpu_allows_dlss_fg: bool,
+    saved_settings: &Values,
+) -> Result<Option<PathBuf>> {
+    if !should_load_mfg_unlocker(gpu_allows_dlss_fg, saved_settings) {
+        return Ok(None);
+    }
+    resolve_mfg_unlocker(root, game_dir, launch, streamline_present)
 }
 
 /// What the page says of the unlocker. The classic engine makes 3x and 4x on an RTX 40 by itself; the native one asks
@@ -633,16 +662,30 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else {
         None
     };
+    let gpu_allows_dlss_fg = settings::detected_gpu_supports_dlss_fg();
     if let Some(mult) = xess_fg_mult {
         if kind == Kind::Play {
             child.env("LARP_XESS_FG", mult);
         }
+    } else if !should_load_mfg_unlocker(gpu_allows_dlss_fg, &saved_settings) {
+        if launch.use_mfg_unlocker && kind == Kind::Play && !gpu_allows_dlss_fg {
+            eprintln!(
+                "launcher: skipping MFGUnlocker.dll — detected GPU does not support native DLSS Frame Generation (RTX 40/50 required); RTX 20/30 cards should use XeSS Frame Generation"
+            );
+        }
     } else {
-        match resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some()) {
+        match resolve_mfg_unlocker_for_gpu(
+            root,
+            &paths.game_dir,
+            launch,
+            streamline_dir.is_some(),
+            gpu_allows_dlss_fg,
+            &saved_settings,
+        ) {
             Ok(Some(mfg)) => {
                 child.env("LARP_MFG_UNLOCKER", mfg);
                 if kind == Kind::Play {
-                    // TEQUILA already configures the unlocker: keep its first-launch menu closed.
+                    // R&S Studio already configures the unlocker: keep its first-launch menu closed.
                     let ini = root.join(MFG_UI_INI);
                     let text = fs::read_to_string(&ini).unwrap_or_default();
                     if let Some(seen) = mfg_menu_marked_seen(&text) {
@@ -2228,6 +2271,31 @@ mod tests {
         assert_eq!(
             resolve_mfg_unlocker(&root, &game, &launch, true).unwrap(),
             None
+        );
+
+        // GPU & generator guard: never load MFGUnlocker on RTX 20/30 or when XeSS/FSR FG is selected.
+        launch.use_mfg_unlocker = true;
+        let dlss_fg = Values::from([("frame_generator".into(), "dlss".into())]);
+        let xess_fg = Values::from([("frame_generator".into(), "xess".into())]);
+        let fsr_fg = Values::from([("frame_generator".into(), "fsr".into())]);
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, false, &dlss_fg).unwrap(),
+            None,
+            "RTX 20/30 must never load MFGUnlocker.dll"
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &xess_fg).unwrap(),
+            None,
+            "XeSS FG must never load MFGUnlocker.dll"
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &fsr_fg).unwrap(),
+            None,
+            "FSR FG must never load MFGUnlocker.dll"
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_fg).unwrap(),
+            Some(mfg)
         );
     }
 

@@ -355,6 +355,16 @@ function isNvidiaGpu(): boolean {
   return !hardware?.gpu || /nvidia|geforce|rtx|gtx/i.test(hardware.gpu)
 }
 
+function nvidiaSupportsDlssFg(gpu: string | null | undefined = hardware?.gpu): boolean {
+  if (!gpu) return true
+  const lower = gpu.trim().toLowerCase()
+  if (/ada generation|blackwell/.test(lower)) return true
+  if (/\bgtx\b|quadro|titan|\brtx\s*a\d/.test(lower)) return false
+  const m = lower.match(/rtx[\s_-]*(\d{4})/)
+  if (m) return Number(m[1]) >= 4000
+  return false
+}
+
 function isIntelGpu(): boolean {
   return Boolean(hardware?.gpu && /\bintel\b|\barc\b/i.test(hardware.gpu))
 }
@@ -369,10 +379,10 @@ const nativeMfgTexts: Record<NativeMfg, string> = {
   off: 'MFG-Unlocker is off: with the native engine, an RTX 40 stays at 2×.',
 }
 
-/** That, or nothing where it is no question: the classic engine makes them without the file, an RTX 50 does by itself. */
+/** That, or nothing where it is no question: the classic engine makes them without the file, an RTX 50 does by itself, and RTX 20/30 use XeSS FG instead. */
 function nativeMfg(): NativeMfg | undefined {
   if (config.launch.engine !== 'native' || !mfgStatus) return undefined
-  if (!isNvidiaGpu() || /RTX\s*50\d\d/i.test(hardware?.gpu ?? '')) return undefined
+  if (!isNvidiaGpu() || !nvidiaSupportsDlssFg(hardware?.gpu) || /RTX\s*50\d\d/i.test(hardware?.gpu ?? '')) return undefined
   if (['fsr', 'xess'].includes(settingValue('frame_generator'))) return undefined
   if (!mfgStatus.found) return 'missing'
   if (mfgStatus.streamline === false) return 'streamline'
@@ -489,6 +499,9 @@ function getFieldDimState(key: string): DimState {
     return { disabled: true, offHint: 'Set by the CPU Profile. Choose Custom to change it.' }
   }
   if (key === 'useMfgUnlocker') {
+    if (isNvidiaGpu() && hardware?.gpu && !nvidiaSupportsDlssFg(hardware.gpu)) {
+      return { disabled: true, offHint: 'Only supported on GeForce RTX 40 / 50. RTX 20/30 cards should use XeSS Frame Generation.' }
+    }
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to use MFG-Unlocker.' }
     if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
@@ -2547,6 +2560,7 @@ function renderShareSettings(): string {
 
 function renderUpscalingCallout(): string {
   const nvidia = isNvidiaGpu()
+  const dlssFgCapable = nvidia && nvidiaSupportsDlssFg(hardware?.gpu)
   const stack = dlssFgStackState()
 
   if (!nvidia) {
@@ -2564,13 +2578,34 @@ function renderUpscalingCallout(): string {
       </div>`
   }
 
+  if (!dlssFgCapable) {
+    const xessMissing = runtimesChecked && packages.some(pkg => pkg.id === 'xess' && pkg.status === 'Missing')
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.spark}</span>
+          <p class="callout-text">
+            <strong>RTX 20/30 Optimal Setup:</strong> Pair DLSS Quality with Intel XeSS 2× Frame Generation + Reflex (keeps MFG-Unlocker off to avoid Present stalls and +1.3 GiB VRAM overhead).
+          </p>
+        </div>
+        <div class="callout-actions">
+          ${
+            xessMissing
+              ? `<button type="button" class="btn sm primary" data-runtime="xess">${icons.download}<span>Install Intel XeSS 3.0.2</span></button>`
+              : ''
+          }
+          <button type="button" class="btn sm ${xessMissing ? '' : 'primary'}" data-action="apply-best-preset">Apply Best RTX Setup</button>
+        </div>
+      </div>`
+  }
+
   const needsInstall = stack.checked && (!stack.streamlineReady || !stack.mfgReady)
   return `
     <div class="callout" role="note">
       <div class="callout-body">
         <span class="callout-icon">${icons.spark}</span>
         <p class="callout-text">
-          <strong>Native DLSS Frame Gen (RTX 20/30/40/50):</strong> Built-in <strong>MFG-Unlocker v1.7.3</strong> unlocks NVIDIA Streamline DLSS Frame Generation (2×–4×) + Reflex with far cleaner image quality than FSR Frame Gen.
+          <strong>Native DLSS Frame Gen (RTX 40/50):</strong> Built-in MFG-Unlocker v1.7.3 unlocks NVIDIA Streamline DLSS Frame Generation (2×–4×) + Reflex on RTX 40/50 GPUs.
         </p>
       </div>
       <div class="callout-actions">
@@ -4776,29 +4811,34 @@ async function importSettings(): Promise<void> {
 function applyBestPreset(): void {
   const nvidia = isNvidiaGpu()
   if (nvidia) {
-    config.launch.useMfgUnlocker = true
-    void saveConfig('MFG-Unlocker: On').catch(() => undefined)
+    const dlssFg = nvidiaSupportsDlssFg(hardware?.gpu)
+    config.launch.useMfgUnlocker = dlssFg
+    void saveConfig(dlssFg ? 'MFG-Unlocker: On' : 'MFG-Unlocker: Off (RTX 20/30)').catch(() => undefined)
+    const fgBackend = dlssFg ? 'dlss' : 'xess'
     pendingSettingWrites.upscaler = 'dlss'
     pendingSettingWrites.upscaler_mode = 'quality'
     pendingSettingWrites.frame_generation = '2x'
-    pendingSettingWrites.frame_generator = 'dlss'
+    pendingSettingWrites.frame_generator = fgBackend
     pendingSettingWrites.reflex = 'on'
     values.upscaler = 'dlss'
     values.upscaler_mode = 'quality'
     values.frame_generation = '2x'
-    values.frame_generator = 'dlss'
+    values.frame_generator = fgBackend
     values.reflex = 'on'
-    void flushSettingWrites('DLSS Quality + DLSS FG 2× + Reflex')
+    void flushSettingWrites(dlssFg ? 'DLSS Quality + DLSS FG 2× + Reflex' : 'DLSS Quality + XeSS FG 2× + Reflex')
   } else {
-    pendingSettingWrites.upscaler = 'fsr'
+    const backend = isIntelGpu() ? 'xess' : 'fsr'
+    config.launch.useMfgUnlocker = false
+    void saveConfig('MFG-Unlocker: Off').catch(() => undefined)
+    pendingSettingWrites.upscaler = backend
     pendingSettingWrites.upscaler_mode = 'quality'
     pendingSettingWrites.frame_generation = '2x'
-    pendingSettingWrites.frame_generator = 'fsr'
-    values.upscaler = 'fsr'
+    pendingSettingWrites.frame_generator = backend
+    values.upscaler = backend
     values.upscaler_mode = 'quality'
     values.frame_generation = '2x'
-    values.frame_generator = 'fsr'
-    void flushSettingWrites('FSR Quality + FSR FG 2×')
+    values.frame_generator = backend
+    void flushSettingWrites(backend === 'xess' ? 'XeSS Quality + XeSS FG 2×' : 'FSR Quality + FSR FG 2×')
   }
   refreshSettingsViewPreservingFocus()
 }

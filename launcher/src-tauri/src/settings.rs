@@ -207,10 +207,11 @@ pub fn has_settings_backup(data_dir: &Path) -> Result<bool> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct GpuPresetProfile {
-    vendor_id: u32,
-    vram_bytes: u64,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GpuPresetProfile {
+    pub(crate) vendor_id: u32,
+    pub(crate) vram_bytes: u64,
+    pub(crate) name: String,
 }
 
 const VENDOR_NVIDIA: u32 = 0x10de;
@@ -220,6 +221,50 @@ const VENDOR_INTEL: u32 = 0x8086;
 /// automatically (~11 GiB floor to cover 12 GB-class cards with WDDM/GiB rounding
 /// while keeping 8–10 GB cards protected from NGX RR weight + guide VRAM pressure).
 const RR_PRESET_MIN_VRAM_BYTES: u64 = 11 * 1024 * 1024 * 1024;
+
+/// Whether an NVIDIA adapter name has Ada Lovelace (RTX 40) or Blackwell (RTX 50)
+/// hardware Optical Flow support required for native DLSS Frame Generation and
+/// MFG-Unlocker. Turing (RTX 20 / Quadro RTX / TITAN RTX), Ampere (RTX 30 / RTX A),
+/// and GTX cards lack DLSS-G hardware — loading MFGUnlocker on them halves FPS and
+/// adds >1 GiB VRAM overhead, so they must use XeSS Frame Generation instead.
+pub(crate) fn nvidia_supports_dlss_fg(gpu_name: &str) -> bool {
+    let lower = gpu_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    if lower.contains("ada generation") || lower.contains("blackwell") {
+        return true;
+    }
+    if lower.contains("gtx")
+        || lower.contains("quadro")
+        || lower.contains("titan")
+        || lower.contains("rtx a")
+    {
+        return false;
+    }
+    if let Some(pos) = lower.find("rtx") {
+        let rest = lower[pos + 3..].trim_start_matches([' ', '-', '_']);
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(model) = digits.parse::<u32>() {
+            if (2000..4000).contains(&model) {
+                return false;
+            }
+            if model >= 4000 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether the primary detected GPU on this PC supports native NVIDIA DLSS Frame
+/// Generation (RTX 40 / RTX 50 Ada/Blackwell). Returns `false` for RTX 20/30, GTX,
+/// AMD, Intel, or unidentified adapters.
+pub(crate) fn detected_gpu_supports_dlss_fg() -> bool {
+    detect_gpu().is_some_and(|gpu| {
+        gpu.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss_fg(&gpu.name)
+    })
+}
 
 // Match the host's DXGI order where available. Legacy enumeration is in
 // display order, so a laptop's display adapter can precede the discrete GPU.
@@ -233,12 +278,12 @@ fn pick_gpu(
             .iter()
             .find(|gpu| gpu.vram_bytes > 0)
             .or(adapters.first())
-            .copied()
+            .cloned()
     } else {
         adapters
             .iter()
             .min_by_key(|gpu| std::cmp::Reverse(gpu.vram_bytes))
-            .copied()
+            .cloned()
     }
 }
 
@@ -247,8 +292,8 @@ fn pick_gpu(
 fn detect_gpu() -> Option<GpuPresetProfile> {
     static GPU: std::sync::OnceLock<GpuPresetProfile> = std::sync::OnceLock::new();
     match GPU.get() {
-        Some(gpu) => Some(*gpu),
-        None => find_gpu().map(|gpu| *GPU.get_or_init(|| gpu)),
+        Some(gpu) => Some(gpu.clone()),
+        None => find_gpu().map(|gpu| GPU.get_or_init(|| gpu).clone()),
     }
 }
 
@@ -288,6 +333,10 @@ fn find_gpu() -> Option<GpuPresetProfile> {
                 .map(|desc| GpuPresetProfile {
                     vendor_id: desc.VendorId,
                     vram_bytes: desc.DedicatedVideoMemory as u64,
+                    name: String::from_utf16_lossy(&desc.Description)
+                        .trim_end_matches('\0')
+                        .trim()
+                        .to_owned(),
                 })
                 .collect();
             pick_gpu(&adapters, preferred.is_some())
@@ -322,18 +371,21 @@ const HIGH_STREAMING_MIN_VRAM_BYTES: u64 = 14 << 30;
 /// use `texture_streaming_quality = medium` to avoid 12 GB VRAM overflow.
 fn ps5_pro_values_for(gpu: Option<GpuPresetProfile>) -> Values {
     let mut values = ps5_pro_values();
-    let vram_bytes = gpu.map(|g| g.vram_bytes).unwrap_or(0);
+    let vram_bytes = gpu.as_ref().map(|g| g.vram_bytes).unwrap_or(0);
     if vram_bytes < HIGH_STREAMING_MIN_VRAM_BYTES {
         values.insert("texture_streaming_quality".into(), "medium".into());
     }
-    match gpu.map(|g| g.vendor_id) {
-        Some(VENDOR_NVIDIA) => {
+    match gpu.as_ref() {
+        Some(g) if g.vendor_id == VENDOR_NVIDIA => {
+            if !nvidia_supports_dlss_fg(&g.name) {
+                values.insert("frame_generator".into(), "xess".into());
+            }
             if vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
                 values.insert("ray_reconstruction".into(), "off".into());
             }
         }
-        Some(vendor) => {
-            let backend = if vendor == VENDOR_INTEL {
+        Some(g) => {
+            let backend = if g.vendor_id == VENDOR_INTEL {
                 "xess"
             } else {
                 "fsr"
@@ -736,18 +788,26 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
         _ => anyhow::bail!("Unknown hardware profile: {id}"),
     };
     let mut values: Values = table.iter().map(|&(k, v)| (k.into(), v.into())).collect();
-    let vram_bytes = gpu.map(|g| g.vram_bytes).unwrap_or(0);
-    match gpu.map(|g| g.vendor_id) {
-        Some(VENDOR_NVIDIA) => {
+    let vram_bytes = gpu.as_ref().map(|g| g.vram_bytes).unwrap_or(0);
+    match gpu.as_ref() {
+        Some(g) if g.vendor_id == VENDOR_NVIDIA => {
             values.insert("upscaler".into(), "dlss".into());
-            values.insert("frame_generator".into(), "dlss".into());
+            values.insert(
+                "frame_generator".into(),
+                if nvidia_supports_dlss_fg(&g.name) {
+                    "dlss"
+                } else {
+                    "xess"
+                }
+                .into(),
+            );
             values.insert("reflex".into(), if id == "ultra" { "boost" } else { "on" }.into());
             if id == "ultra" && vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
                 values.insert("ray_reconstruction".into(), "off".into());
                 values.insert("beer_rr".into(), "off".into());
             }
         }
-        Some(VENDOR_INTEL) => {
+        Some(g) if g.vendor_id == VENDOR_INTEL => {
             values.insert("upscaler".into(), "xess".into());
             values.insert("frame_generator".into(), "xess".into());
             values.insert("reflex".into(), "off".into());
@@ -772,12 +832,15 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
     Ok((values, console))
 }
 
-pub fn apply_hardware_profile(
+pub(crate) fn apply_hardware_profile_for(
     data_dir: &Path,
     config: &mut crate::config::Config,
     profile_id: &str,
+    gpu: Option<GpuPresetProfile>,
 ) -> Result<(Values, &'static str)> {
-    let gpu = detect_gpu();
+    let dlss_fg_ok = gpu
+        .as_ref()
+        .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss_fg(&g.name));
     let (profile_vals, console) = hardware_profile_values_for(profile_id, gpu)?;
     let mut full: Values = SETTINGS
         .iter()
@@ -792,35 +855,44 @@ pub fn apply_hardware_profile(
     config.launch.mip_bias = None;
     config.launch.mip_bias_mode = "stable".into();
     config.launch.weather_fix = true;
-    config.launch.use_mfg_unlocker = true;
+    config.launch.use_mfg_unlocker = dlss_fg_ok;
+    if config.launch.cpu_profile.trim().is_empty()
+        || !crate::cpu_profile::is_known(&config.launch.cpu_profile)
+    {
+        config.launch.cpu_profile = "auto".into();
+    }
     match profile_id {
         "low" => {
             config.launch.kept_mips_mb = Some(256);
             config.launch.texture_policy = Some("vram".into());
             config.launch.stream_budget = Some(3600);
-            config.launch.cpu_profile = "auto".into();
         }
         "medium" => {
             config.launch.kept_mips_mb = Some(512);
             config.launch.texture_policy = Some("vram".into());
             config.launch.stream_budget = None;
-            config.launch.cpu_profile = "auto".into();
         }
         "ps5_pro" => {
             config.launch.kept_mips_mb = None;
             config.launch.texture_policy = None;
             config.launch.stream_budget = None;
-            config.launch.cpu_profile = "auto".into();
         }
         "ultra" => {
             config.launch.kept_mips_mb = Some(2048);
             config.launch.texture_policy = Some("full".into());
             config.launch.stream_budget = None;
-            config.launch.cpu_profile = "auto".into();
         }
         _ => {}
     }
     Ok((saved, console))
+}
+
+pub fn apply_hardware_profile(
+    data_dir: &Path,
+    config: &mut crate::config::Config,
+    profile_id: &str,
+) -> Result<(Values, &'static str)> {
+    apply_hardware_profile_for(data_dir, config, profile_id, detect_gpu())
 }
 
 fn comment_only(line: &str) -> Option<String> {
@@ -997,13 +1069,21 @@ mod tests {
 
     use super::*;
 
+    fn make_gpu(vendor_id: u32, vram_bytes: u64, name: &str) -> GpuPresetProfile {
+        GpuPresetProfile {
+            vendor_id,
+            vram_bytes,
+            name: name.into(),
+        }
+    }
+
     #[test]
     fn all_four_hardware_profiles_validate_and_round_trip() {
-        let gpu_nv_16 = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 16 << 30 });
-        let gpu_nv_8 = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 8 << 30 });
+        let gpu_nv_16 = Some(make_gpu(VENDOR_NVIDIA, 16 << 30, "NVIDIA GeForce RTX 4080"));
+        let gpu_nv_8 = Some(make_gpu(VENDOR_NVIDIA, 8 << 30, "NVIDIA GeForce RTX 3070"));
         for id in ["low", "medium", "ps5_pro", "ultra"] {
-            for gpu in [gpu_nv_8, gpu_nv_16, None] {
-                let (vals, console) = hardware_profile_values_for(id, gpu).unwrap();
+            for gpu in [&gpu_nv_8, &gpu_nv_16, &None] {
+                let (vals, console) = hardware_profile_values_for(id, gpu.clone()).unwrap();
                 assert!(matches!(console, "series-s" | "series-x"));
                 assert_ne!(vals.get("global_illumination_quality").map(String::as_str), Some("ultra"), "{id}: GI ultra causes white fog");
                 assert_eq!(vals.get("volumetrics_raymarch_resolution_unclamped").map(String::as_str), Some("off"), "{id}");
@@ -1016,6 +1096,63 @@ mod tests {
                     assert_eq!(parsed.get(k), Some(v), "{id} key {k} mismatch");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn nvidia_dlss_fg_detection_separates_rtx_20_30_from_40_50() {
+        for supported in [
+            "NVIDIA GeForce RTX 4060",
+            "NVIDIA GeForce RTX 4070 SUPER",
+            "NVIDIA GeForce RTX 4080 Laptop GPU",
+            "NVIDIA GeForce RTX 4090",
+            "NVIDIA GeForce RTX 5070 Ti",
+            "NVIDIA GeForce RTX 5090",
+            "NVIDIA RTX 4000 Ada Generation",
+            "NVIDIA RTX 2000 Ada Generation",
+            "NVIDIA RTX PRO 6000 Blackwell",
+        ] {
+            assert!(nvidia_supports_dlss_fg(supported), "expected DLSS FG support for {supported}");
+        }
+        for unsupported in [
+            "NVIDIA GeForce RTX 2060 SUPER",
+            "NVIDIA GeForce RTX 2080 Ti",
+            "NVIDIA GeForce RTX 3060 Laptop GPU",
+            "NVIDIA GeForce RTX 3080 Ti",
+            "NVIDIA GeForce RTX 3090 Ti",
+            "NVIDIA GeForce GTX 1080 Ti",
+            "NVIDIA TITAN RTX",
+            "NVIDIA Quadro RTX 6000",
+            "NVIDIA RTX A6000",
+        ] {
+            assert!(!nvidia_supports_dlss_fg(unsupported), "expected NO DLSS FG support for {unsupported}");
+        }
+    }
+
+    #[test]
+    fn apply_hardware_profile_guards_rtx_30_fg_and_preserves_cpu_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let rtx3080ti = Some(make_gpu(VENDOR_NVIDIA, 12 << 30, "NVIDIA GeForce RTX 3080 Ti"));
+        let rtx4070s = Some(make_gpu(VENDOR_NVIDIA, 12 << 30, "NVIDIA GeForce RTX 4070 SUPER"));
+
+        let mut cfg = crate::config::Config::default();
+        cfg.launch.cpu_profile = "hybrid".into();
+        cfg.launch.use_mfg_unlocker = true;
+
+        for profile in ["low", "medium", "ps5_pro", "ultra"] {
+            let (vals, _) = apply_hardware_profile_for(dir.path(), &mut cfg, profile, rtx3080ti.clone()).unwrap();
+            assert_eq!(vals.get("upscaler").map(String::as_str), Some("dlss"), "{profile}");
+            assert_eq!(vals.get("frame_generator").map(String::as_str), Some("xess"), "{profile} on RTX 3080 Ti must use XeSS FG");
+            assert!(!cfg.launch.use_mfg_unlocker, "{profile} on RTX 3080 Ti must disable MFG-Unlocker");
+            assert_eq!(cfg.launch.cpu_profile, "hybrid", "{profile} must preserve cpu_profile");
+        }
+
+        for profile in ["low", "medium", "ps5_pro", "ultra"] {
+            let (vals, _) = apply_hardware_profile_for(dir.path(), &mut cfg, profile, rtx4070s.clone()).unwrap();
+            assert_eq!(vals.get("upscaler").map(String::as_str), Some("dlss"), "{profile}");
+            assert_eq!(vals.get("frame_generator").map(String::as_str), Some("dlss"), "{profile} on RTX 4070 SUPER uses DLSS FG");
+            assert!(cfg.launch.use_mfg_unlocker, "{profile} on RTX 4070 SUPER keeps MFG-Unlocker enabled");
+            assert_eq!(cfg.launch.cpu_profile, "hybrid", "{profile} must preserve cpu_profile");
         }
     }
 
@@ -1050,22 +1187,13 @@ mod tests {
 
     #[test]
     fn ps5_pro_uses_dxgi_preference_and_recovers_from_display_order() {
-        let integrated = GpuPresetProfile {
-            vendor_id: VENDOR_INTEL,
-            vram_bytes: 0,
-        };
-        let amd = GpuPresetProfile {
-            vendor_id: VENDOR_AMD,
-            vram_bytes: 8 << 30,
-        };
-        let nv = GpuPresetProfile {
-            vendor_id: VENDOR_NVIDIA,
-            vram_bytes: 16 << 30,
-        };
+        let integrated = make_gpu(VENDOR_INTEL, 0, "Intel UHD Graphics");
+        let amd = make_gpu(VENDOR_AMD, 8 << 30, "AMD Radeon RX 6600 XT");
+        let nv = make_gpu(VENDOR_NVIDIA, 16 << 30, "NVIDIA GeForce RTX 4080");
         assert_eq!(pick_gpu(&[], false), None);
-        assert_eq!(pick_gpu(&[integrated], true), Some(integrated));
-        assert_eq!(pick_gpu(&[integrated, amd, nv], true), Some(amd));
-        assert_eq!(pick_gpu(&[integrated, amd, nv], false), Some(nv));
+        assert_eq!(pick_gpu(&[integrated.clone()], true), Some(integrated.clone()));
+        assert_eq!(pick_gpu(&[integrated.clone(), amd.clone(), nv.clone()], true), Some(amd.clone()));
+        assert_eq!(pick_gpu(&[integrated, amd, nv.clone()], false), Some(nv));
     }
 
     #[test]
@@ -1090,11 +1218,8 @@ mod tests {
             (0xffff, 16 << 30, "fsr", "off", "high"),
         ] {
             atomic_write(&path(dir), stale.as_bytes()).unwrap();
-            let gpu = Some(GpuPresetProfile {
-                vendor_id,
-                vram_bytes,
-            });
-            let values = apply_ps5_pro_preset_for(dir, gpu).unwrap();
+            let gpu = Some(make_gpu(vendor_id, vram_bytes, ""));
+            let values = apply_ps5_pro_preset_for(dir, gpu.clone()).unwrap();
             assert_eq!(values, load(dir).unwrap());
             // The player's HDR with its calibration, gamma and exposure are kept.
             let screen =
@@ -1132,39 +1257,33 @@ mod tests {
     #[test]
     fn ps5_pro_preset_guards_upscaler_and_ray_reconstruction_by_gpu_and_vram() {
         let gib = 1024 * 1024 * 1024u64;
-        // 16 GB NVIDIA keeps DLSS + Ray Reconstruction
-        let nv16 = ps5_pro_values_for(Some(GpuPresetProfile {
-            vendor_id: VENDOR_NVIDIA,
-            vram_bytes: 16 * gib,
-        }));
+        // 16 GB RTX 40 NVIDIA keeps DLSS + DLSS FG + Ray Reconstruction
+        let nv16 = ps5_pro_values_for(Some(make_gpu(VENDOR_NVIDIA, 16 * gib, "NVIDIA GeForce RTX 4080")));
         assert_eq!(nv16["draw_scale"], "100%");
         assert_eq!(nv16["upscaler"], "dlss");
         assert_eq!(nv16["frame_generator"], "dlss");
         assert_eq!(nv16["ray_reconstruction"], "on");
 
-        // 8 GB NVIDIA keeps DLSS but turns Ray Reconstruction off
-        let nv8 = ps5_pro_values_for(Some(GpuPresetProfile {
-            vendor_id: VENDOR_NVIDIA,
-            vram_bytes: 8 * gib,
-        }));
+        // 12 GB RTX 3080 Ti keeps DLSS upscaler + Ray Reconstruction, switches frame_generator to XeSS
+        let rtx3080ti = ps5_pro_values_for(Some(make_gpu(VENDOR_NVIDIA, 12 * gib, "NVIDIA GeForce RTX 3080 Ti")));
+        assert_eq!(rtx3080ti["upscaler"], "dlss");
+        assert_eq!(rtx3080ti["frame_generator"], "xess");
+        assert_eq!(rtx3080ti["ray_reconstruction"], "on");
+
+        // 8 GB RTX 3070 keeps DLSS upscaler, switches frame_generator to XeSS and turns Ray Reconstruction off
+        let nv8 = ps5_pro_values_for(Some(make_gpu(VENDOR_NVIDIA, 8 * gib, "NVIDIA GeForce RTX 3070")));
         assert_eq!(nv8["upscaler"], "dlss");
-        assert_eq!(nv8["frame_generator"], "dlss");
+        assert_eq!(nv8["frame_generator"], "xess");
         assert_eq!(nv8["ray_reconstruction"], "off");
 
         // AMD switches to FSR and turns Ray Reconstruction off
-        let amd16 = ps5_pro_values_for(Some(GpuPresetProfile {
-            vendor_id: VENDOR_AMD,
-            vram_bytes: 16 * gib,
-        }));
+        let amd16 = ps5_pro_values_for(Some(make_gpu(VENDOR_AMD, 16 * gib, "AMD Radeon RX 7900 XTX")));
         assert_eq!(amd16["upscaler"], "fsr");
         assert_eq!(amd16["frame_generator"], "fsr");
         assert_eq!(amd16["ray_reconstruction"], "off");
 
         // Intel switches to XeSS and turns Ray Reconstruction off
-        let intel12 = ps5_pro_values_for(Some(GpuPresetProfile {
-            vendor_id: VENDOR_INTEL,
-            vram_bytes: 12 * gib,
-        }));
+        let intel12 = ps5_pro_values_for(Some(make_gpu(VENDOR_INTEL, 12 * gib, "Intel Arc B580")));
         assert_eq!(intel12["upscaler"], "xess");
         assert_eq!(intel12["frame_generator"], "xess");
         assert_eq!(intel12["ray_reconstruction"], "off");
@@ -1180,7 +1299,7 @@ mod tests {
 
     #[test]
     fn ps5_pro_has_max_ray_tracing_beside_ray_reconstruction() {
-        let card = |vendor_id, vram_bytes| Some(GpuPresetProfile { vendor_id, vram_bytes });
+        let card = |vendor_id, vram_bytes| Some(make_gpu(vendor_id, vram_bytes, ""));
         for vram in [11 << 30, 16 << 30, 32 << 30] {
             let pro = ps5_pro_values_for(card(VENDOR_NVIDIA, vram));
             let picked = ["upscaler", "ray_reconstruction", "beer_rr"].map(|key| pro[key].as_str());
@@ -1198,7 +1317,7 @@ mod tests {
 
     #[test]
     fn ps5_pro_changes_graphics_options_only() {
-        let nv16 = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 16 << 30 });
+        let nv16 = Some(make_gpu(VENDOR_NVIDIA, 16 << 30, "NVIDIA GeForce RTX 4080"));
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         // One line for every option that is no graphics quality, none of them the preset's own.
@@ -1218,11 +1337,11 @@ mod tests {
         let mut before = own.clone();
         before.extend([("tree_quality", "high"), ("upscaler", "fsr")].map(|(key, value)| (key.into(), value.into())));
         atomic_write(&path(dir), rewrite("; mine\r\nnewer_key = 1\r\n", &before).unwrap().as_bytes()).unwrap();
-        let applied = apply_ps5_pro_preset_for(dir, nv16).unwrap();
+        let applied = apply_ps5_pro_preset_for(dir, nv16.clone()).unwrap();
         for (key, value) in &own {
             assert_eq!(applied.get(key), Some(value), "{key} is the player's");
         }
-        for (key, value) in ps5_pro_values_for(nv16) {
+        for (key, value) in ps5_pro_values_for(nv16.clone()) {
             assert!(PLAYERS_OWN.contains(&key.as_str()) || applied[&key] == value, "{key}");
         }
         assert!(!applied.contains_key("tree_quality"), "a graphics quality the preset does not name");
@@ -1230,7 +1349,7 @@ mod tests {
         assert!(text.contains("; mine") && text.contains("newer_key = 1"));
         // A player without choices of their own gets the preset's: 60 FPS, Reflex on.
         atomic_write(&path(dir), b"").unwrap();
-        assert_eq!(apply_ps5_pro_preset_for(dir, nv16).unwrap(), ps5_pro_values_for(nv16));
+        assert_eq!(apply_ps5_pro_preset_for(dir, nv16.clone()).unwrap(), ps5_pro_values_for(nv16));
         assert!(ps5_pro_preset_values().unwrap().keys().all(|key| !PLAYERS_OWN.contains(&key.as_str())));
     }
 
@@ -1247,10 +1366,7 @@ mod tests {
         atomic_write(&path(dir), original.as_bytes()).unwrap();
         let backup = dir.join("7952987A/settings-old.ini");
         atomic_write(&backup, b"older backup").unwrap();
-        let nv16 = Some(GpuPresetProfile {
-            vendor_id: VENDOR_NVIDIA,
-            vram_bytes: 16 * 1024 * 1024 * 1024,
-        });
+        let nv16 = Some(make_gpu(VENDOR_NVIDIA, 16 * 1024 * 1024 * 1024, "NVIDIA GeForce RTX 4080"));
         // The player's HDR and frame rate, and every line that is no graphics option, are kept.
         let mut expected = ps5_pro_values();
         expected.extend([("hdr", "on"), ("frame_rate", "30")].map(|(key, value)| (key.into(), value.into())));

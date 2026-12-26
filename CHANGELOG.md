@@ -1,5 +1,15 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.3 (2026-12-27) — RTX 20/30 Frame Gen Performance Fix, CPU Profile Preservation & Full Fat-LTO Native Build
+
+- **GPU-Generation-Aware Frame Generation & `MFGUnlocker.dll` Guard (`settings.rs`, `process.rs`, `main.ts`):**
+  - Automatically detects NVIDIA GPU architecture (RTX 20/30 Turing & Ampere vs RTX 40/50 Ada & Blackwell).
+  - On **RTX 20 / RTX 30** (no hardware Optical Flow Accelerator for DLSS-G): presets and *Apply Best RTX Setup* now select **`frame_generator = xess`** (Intel XeSS 1.3.1 Frame Generation 2×) and set **`useMfgUnlocker = false`**.
+  - Added a hard runtime guard in `process.rs` so **`MFGUnlocker.dll` is never injected on RTX 20/30, AMD, Intel, or when XeSS/FSR Frame Generation is selected** — eliminating the Ampere/Turing `Present` stall (`3–5 ms` → `24–29 ms`), `+1.3 GiB` VRAM overhead, and 50% FPS drop on RTX 30-series GPUs.
+  - **RTX 40 / RTX 50** GPUs continue using native DLSS Frame Generation (`2×–4×` with `MFGUnlocker.dll` on RTX 40).
+- **Preserve User CPU Profile (`settings.rs`):** clicking hardware presets (`Low` / `Medium` / `PS5 Pro` / `Ultra`) no longer overwrites the player's chosen `cpuProfile` (such as `hybrid` on Intel P+E CPUs like `i9-12900K` / `i7-14700K`).
+- **Full `fat` LTO + Single Codegen Unit Native Build:** `rinphetamin_native.dll`, `rinphetamin-native.exe`, and `rinphetamin.exe` are now compiled with whole-program `CARGO_PROFILE_RELEASE_LTO=fat` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` (`target-cpu=x86-64-v3`) for maximum CPU frame-time parity.
+
 ## v0.9.2 (2026-12-27) — Native Compiler Auto-Retry (`0xc0000409`) & Shader Toolkit (Rebuild / Fix / Overwrite)
 
 - **Native Pipeline Compiler Auto-Retry & Thread Cap (`prepare.rs`):** caps automatic precompile worker threads at 16 on 24–32 thread CPUs (such as `i7-14700K` / `i9-14900K`) and automatically retries up to 3 times with stepped-down threads if `nvgpucomp64.dll` crashes mid-batch (`0xc0000409`), resuming cleanly from pipelines already saved on disk so precompilation finishes outside the game.

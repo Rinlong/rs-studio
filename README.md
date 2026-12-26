@@ -2,12 +2,12 @@
 
 **[Đọc bản Tiếng Việt (README.vi.md)](README.vi.md)** · **[Discord Community](https://discord.gg/nmjyD93DR)** · **[Support via PayPal](https://paypal.me/rinnin)** · **[MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
-![Version](https://img.shields.io/badge/version-v0.9.0-00aaff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.9.3-00aaff?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.0** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, synchronized multi-language **F10** in-game settings, and effortless mod management on NVIDIA RTX GPUs (8 GB to 16 GB+).
+**R&S Studio by rinphetamin v0.9.3** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, synchronized multi-language **F10** in-game settings, and effortless mod management on NVIDIA RTX GPUs (8 GB to 16 GB+).
 
 > **GPU support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are **not supported**.
 
@@ -18,7 +18,7 @@
 
 ## Screenshots
 
-![R&S Studio v0.9.0 — PS5 Pro Game Hub](docs/images/01-play-hub.png)
+![R&S Studio v0.9.3 — PS5 Pro Game Hub](docs/images/01-play-hub.png)
 
 <details>
 <summary><b>More screenshots (3D Intro, PC Setup, Settings, Runtimes, Mods, Console)</b></summary>
@@ -45,14 +45,18 @@ Pick **one** release — no extra merging needed:
 
 | Edition | Release Page | Download File | Best For |
 |---|---|---|---|
-| **Standard Edition (International)** | **[`v0.9.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.0)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, clean VODKA-compatible VISE mod loader, `shader-replace/`, `ultrawide/`). |
-| **Vietnamese All-in-One Edition** | **[`v0.9.0-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.0-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
+| **Standard Edition (International)** | **[`v0.9.3`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, clean VODKA-compatible VISE mod loader, `shader-replace/`, `ultrawide/`). |
+| **Vietnamese All-in-One Edition** | **[`v0.9.3-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
 
 Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each release.
 
 ---
 
-## Highlights in v0.9.0
+## Highlights in v0.9.3
+
+- **GPU-Generation-Aware Frame Generation & RTX 20/30 Fix:** automatically selects **Intel XeSS 2× Frame Generation** and disables `MFGUnlocker.dll` on RTX 20/30 (Ampere/Turing) to eliminate Present stalls and +1.3 GiB VRAM overhead, while keeping native DLSS Frame Gen (`2×–4×`) on RTX 40/50.
+- **Full Fat-LTO Native Build + CPU Profile Preservation:** `rinphetamin_native.dll` and `rinphetamin.exe` are built with `CARGO_PROFILE_RELEASE_LTO=fat` + `codegen-units = 1`, and hardware presets now keep your chosen `cpuProfile` (such as `hybrid` on Intel P+E CPUs).
+- **Shader Toolkit & Auto-Retry Precompiler:** 1-click **Rebuild / Fix / Overwrite Shaders** plus automatic pipeline compiler recovery on high-core CPUs (`0xc0000409`).
 
 - **PS5 Pro Game Hub + Activity Cards UI:** sleek desktop launcher loading artwork read-only from your game folder (`xbs_splash.png` / `xbs_logo_480.png`) with bundled PS5 Pro fallback art and large, legible typography.
 - **3D Flip-Zoom-Spin Intro:** animated `1080°` chrome emblem intro with orbital rings and flare transition.
@@ -80,7 +84,7 @@ Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each rel
 
 ## Quick Start (5 Steps)
 
-1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.0`) or `rs-studio-win64-viethoa.zip` (`v0.9.0-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
+1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.3`) or `rs-studio-win64-viethoa.zip` (`v0.9.3-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
 2. **Launch** `Start-RS-Studio.cmd` or `rinphetamin-launcher.exe`.
 3. **Select your game folder** in **Play / PC Setup**, then open the **Runtimes** tab and download the official GPU runtime packages (DLSS / FSR / XeSS / Streamline) in 1 click.
 4. *(Vietnamese All-in-One Edition only)* Open the **Mods** tab and click **Cài Việt hóa 1-Click** — everything is already inside the folder.
@@ -116,7 +120,7 @@ R&S Studio can run the game as a native Windows program built locally on your PC
 
 ## Building from Source (Windows x64)
 
-Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.0-source.zip` under [`v0.9.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.0).
+Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.3-source.zip` under [`v0.9.3`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3).
 
 Requirements: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ & `npm`.
 
