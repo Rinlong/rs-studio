@@ -1,6 +1,6 @@
 # R&S Studio by rinphetamin
 
-**[Đọc bản Tiếng Việt (README.vi.md)](README.vi.md)** · **[Discord Community](https://discord.gg/fbzK43NzhG)** · **[Support via PayPal](https://paypal.me/rinnin)** · **[MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
+**[Đọc bản Tiếng Việt (README.vi.md)](README.vi.md)** · **[Discord Community](https://discord.gg/nmjyD93DR)** · **[Support via PayPal](https://paypal.me/rinnin)** · **[MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
 ![Version](https://img.shields.io/badge/version-v0.8.0-00aaff?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)
@@ -150,5 +150,5 @@ Pop-Location
 ## License & Support
 
 - **License:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Third-party notices: [ATTRIBUTION.md](ATTRIBUTION.md)
-- **Discord:** https://discord.gg/fbzK43NzhG
+- **Discord:** https://discord.gg/nmjyD93DR
 - **Support development:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · VietQR (available directly inside the launcher's **Support** dialog)
