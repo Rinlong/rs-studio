@@ -7,12 +7,12 @@
 ![Nền tảng](https://img.shields.io/badge/nền%20tảng-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Ngôn ngữ](https://img.shields.io/badge/ngôn%20ngữ-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.8.0** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro** (phát triển tiếp từ **Tequila v0.7.1**), tập trung vào hình ảnh sắc nét, khung hình ổn định, các cấu hình phần cứng tinh chỉnh sẵn, menu **F10** đồng bộ ngôn ngữ trong game và quản lý mod / Việt hóa tiện lợi cho GPU **NVIDIA RTX** (từ 8 GB đến 16 GB+ VRAM).
+**R&S Studio by rinphetamin v0.8.0** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro**, tối ưu cho hình ảnh sắc nét, khung hình ổn định, cấu hình phần cứng tinh chỉnh sẵn, menu **F10** đồng bộ tiếng Việt trong game và quản lý mod tiện lợi cho GPU **NVIDIA RTX** (từ 8 GB đến 16 GB+ VRAM).
 
 > **Hỗ trợ GPU: chỉ NVIDIA RTX.** Card AMD Radeon và Intel Arc **không được hỗ trợ**.
 
-> **Mã nguồn mở miễn phí, GPL-3.0-or-later** ([LICENSE](LICENSE)). R&S Studio kế thừa từ **Tequila**, **VODKA**, **Hustler**, **Darner**, **LarpSandwich Native** và cộng đồng mã nguồn mở — danh sách ghi công đầy đủ xem tại [ATTRIBUTION.md](ATTRIBUTION.md).  
-> **Repository và gói tải chính (`rs-studio-win64.zip`) KHÔNG chứa file game, KHÔNG chứa tài nguyên bản quyền, KHÔNG chứa `render.pack`/`render.pipelines`, và KHÔNG phân phối sẵn DLL runtime độc quyền của NVIDIA/AMD/Intel.**
+> **Mã nguồn mở miễn phí, GPL-3.0-or-later** ([LICENSE](LICENSE)). Thông tin giấy phép và thư viện bên thứ ba xem tại [ATTRIBUTION.md](ATTRIBUTION.md).  
+> **KHÔNG chứa file game gốc, KHÔNG chứa `render.pack`/`render.pipelines`, KHÔNG kèm save cá nhân và KHÔNG phân phối sẵn DLL runtime độc quyền của NVIDIA/AMD/Intel.**
 
 ---
 
@@ -39,30 +39,29 @@
 
 ---
 
-## Nên tải file nào?
+## Chọn bản tải nào?
 
-Vào mục **[Releases](https://github.com/Rinlong/rs-studio/releases/latest)**:
+Chỉ cần tải **1 trong 2 bản dưới đây** — không phải tải lắt nhắt hay tự gộp thư mục:
 
-| Tên file | Bắt buộc? | Nội dung |
-|---|---|---|
-| **`rs-studio-win64.zip`** | **Có (bắt buộc cho mọi người)** | Bản portable sạch gồm `rinphetamin-launcher.exe`, `rinphetamin.exe`, lõi `native/` + `D3D12Core.dll`, `SDL3.dll`, lõi nạp mod tương thích VODKA (VISE/ASI/VFS), `shader-replace/`, `ultrawide/`, giấy phép và tài liệu. Không kèm save cá nhân, không kèm file game, không kèm DLL GPU độc quyền. |
-| **`RSStudio-VietHoa-v2.1.zip`** | Tùy chọn (cộng đồng Việt Nam) | Gói `packages/viethoa/` (`rinphetamin-VietHoa.dll`, font tiếng Việt, 3 file `.dtx` v2.1 đã chuẩn hóa nhân xưng và ngữ cảnh). Tách riêng khỏi mã nguồn Git. |
-| **`SHA256SUMS.txt`** | Khuyên dùng | Mã kiểm tra SHA-256 để xác minh tính toàn vẹn của hai file ZIP trước khi giải nén. |
+| Phiên bản | Trang tải (Release) | File tải về | Dành cho ai |
+|---|---|---|---|
+| **Bản Việt hóa Trọn gói (Khuyên dùng cho VN)** | **[`v0.8.0-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Tải 1 file duy nhất.** Đã tích hợp sẵn toàn bộ launcher, lõi chạy, bộ nạp mod sạch và gói **RSStudio-VietHoa v2.1** (chuẩn hóa nhân xưng Jason, Lucia & cảnh sát). Giải nén → mở launcher → bấm **Cài Việt hóa 1-Click** là chơi luôn. |
+| **Bản Tiêu chuẩn (Quốc tế)** | **[`v0.8.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0)** | **`rs-studio-win64.zip`** | Bản core gọn nhẹ không kèm gói Việt hóa, phù hợp người chơi quốc tế hoặc chơi nguyên bản tiếng Anh. |
+
+Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn trước khi giải nén.
 
 ---
 
-## Điểm mới ở v0.8.0
+## Điểm nổi bật ở v0.8.0
 
-- **Giao diện PS5 Pro Game Hub + Activity Cards:** thiết kế lại hoàn toàn, tự đọc artwork chỉ-đọc từ thư mục game của người chơi (`xbs_splash.png` / `xbs_logo_480.png`) và có ảnh nền PS5 Pro dự phòng sẵn.
+- **Giao diện PS5 Pro Game Hub + Activity Cards:** thiết kế mới gọn đẹp, cỡ chữ lớn dễ nhìn, tự đọc ảnh artwork chỉ-đọc từ thư mục game (`xbs_splash.png` / `xbs_logo_480.png`) và có ảnh nền PS5 Pro dự phòng sẵn.
 - **Intro logo 3D:** hiệu ứng lật phóng xoay `1080°` với vòng quỹ đạo và ánh lóe mượt mà.
-- **Hồ sơ phần cứng (Hardware Profiles):** tinh chỉnh sẵn cho máy **Cấu hình thấp (8–10 GB VRAM)**, **Trung bình (12 GB VRAM)** và **Cấu hình cao (16 GB+ VRAM)** bên cạnh preset **Series S / Series X / PS5 Pro**.
-- **6 ngôn ngữ & đồng bộ menu F10:** hỗ trợ Tiếng Việt, English, 中文, Русский, Español, Français — đặt ngôn ngữ ở launcher là menu **F10** trong game tự động đổi theo đồng nhất.
+- **Tự động cập nhật 1-Click:** kết nối sẵn với GitHub Releases `Rinlong/rs-studio`, kiểm tra SHA-256 và cập nhật sạch không mất save, mod hay cấu hình.
+- **Hồ sơ phần cứng (Hardware Profiles):** tinh chỉnh sẵn cho **Phổ thông (8–10 GB VRAM)**, **Trung bình (12 GB VRAM)** và **Cao cấp (16 GB+ VRAM)** bên cạnh preset **Series S / Series X / PS5 Pro**.
+- **6 ngôn ngữ & đồng bộ menu F10:** Tiếng Việt, English, 中文, Русский, Español, Français — chọn Tiếng Việt ở launcher là menu **F10** trong game tự đổi Tiếng Việt đồng nhất.
 - **Quản lý gói Việt hóa 1-Click (`viethoa-dll/`):** cài, bật, tắt hoặc gỡ gói `RSStudio-VietHoa` v2.1 ngay trong tab **Quản lý Mod** mà không đụng vào thư mục game gốc.
 - **Tương thích mod kiểu VODKA:** tích hợp lõi `xinput1_4.dll`, `vise_core.dll`, `vise-luau.asi`, `vise-textures.asi`, `vise-vfs.asi` sạch, không kèm sẵn mod gameplay cá nhân.
-- **Chuyển dữ liệu từ VODKA / Tequila:** hỗ trợ sao chép save game và thiết lập cũ an toàn.
-- **Discord Rich Presence:** tự hiển thị trạng thái đang chơi *Grand Theft Auto VI* (có thể tắt trong Cài đặt).
-
-Xem lịch sử thay đổi đầy đủ (bao gồm các bản Tequila trước đó) tại [CHANGELOG.md](CHANGELOG.md).
+- **Chuyển save game & Discord Rich Presence:** hỗ trợ nhập save/cấu hình cũ an toàn và tự hiển thị trạng thái *Grand Theft Auto VI* trên Discord.
 
 ---
 
@@ -78,25 +77,13 @@ Xem lịch sử thay đổi đầy đủ (bao gồm các bản Tequila trước 
 
 ---
 
-## Hướng dẫn cài đặt nhanh (5 bước)
+## Hướng dẫn cài đặt nhanh (chỉ 1 file ZIP)
 
-1. **Giải nén** `rs-studio-win64.zip` ra thư mục ngắn, có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
-2. **Kiểm tra mã băm (khuyên dùng):** đối chiếu `Get-FileHash .\rs-studio-win64.zip -Algorithm SHA256` với file `SHA256SUMS.txt`.
-3. **Mở launcher** bằng `Start-RS-Studio.cmd` hoặc `rinphetamin-launcher.exe`.
-4. **Chọn thư mục game của bạn** trong tab **Chơi / Tối ưu PC**, sau đó vào tab **Thư viện lõi** để tải 1-click các gói runtime chính hãng (DLSS / FSR / XeSS / Streamline).
-5. **Chọn hồ sơ phần cứng** (hoặc Series S / Series X / PS5 Pro), kiểm tra thông số ở **Tối ưu PC**, rồi bấm **Chơi**.
-
-- **Chuyển save từ VODKA hoặc Tequila:** dùng chức năng chuyển dữ liệu trong launcher để đưa `data\7952987A` và cấu hình qua an toàn.
-- **Cập nhật bản mới:** giải nén đè file `rs-studio-win64.zip` mới (hoặc dùng nút cập nhật trong app nếu repo đã cấu hình `RS_STUDIO_UPDATE_REPO`). Dữ liệu `data\`, `mods\` và `launcher-config.json` sẽ được giữ nguyên.
-
----
-
-## Cài gói Việt hóa v2.1 (Tùy chọn)
-
-1. Tải **`RSStudio-VietHoa-v2.1.zip`** từ mục Releases.
-2. Giải nén trực tiếp vào **cùng thư mục với `rinphetamin-launcher.exe`** (đảm bảo có đúng đường dẫn `packages\viethoa\rinphetamin-VietHoa.dll` và `packages\viethoa\RSStudio-VietHoa\`).
-3. Mở launcher → vào tab **Quản lý Mod** → bấm nút **Cài Việt hóa 1-Click**.
-4. Đặt ngôn ngữ launcher là **Tiếng Việt** để đồng bộ cả giao diện launcher lẫn menu **F10** trong game.
+1. **Tải và giải nén** [`rs-studio-win64-viethoa.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0-viethoa) (hoặc bản quốc tế [`rs-studio-win64.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0)) ra một thư mục ngắn có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
+2. **Mở launcher** bằng `Start-RS-Studio.cmd` hoặc `rinphetamin-launcher.exe`.
+3. **Chọn thư mục game của bạn** trong tab **Chơi / Tối ưu PC**, sau đó vào tab **Thư viện lõi** để tải 1-click các gói runtime chính hãng (DLSS / FSR / XeSS / Streamline).
+4. **Cài Việt hóa 1-Click** *(với bản Việt hóa trọn gói)*: mở tab **Quản lý Mod** → bấm **Cài Việt hóa 1-Click** → đặt ngôn ngữ launcher sang **Tiếng Việt** để đồng bộ luôn menu **F10** trong game.
+5. **Chọn hồ sơ phần cứng** (hoặc Series S / Series X / PS5 Pro), kiểm tra nhanh ở **Tối ưu PC**, rồi bấm **Chơi**.
 
 ---
 
@@ -117,72 +104,17 @@ R&S Studio có thể dựng game thành chương trình Windows gốc ngay trên
 ## Phím tắt F10 & Xử lý lỗi thường gặp
 
 - **Phím tắt:** `F10` mở/đóng menu cài đặt trong game (đồng bộ ngôn ngữ với launcher), `F9` bật/tắt bảng FPS & frametime, `F11` ẩn thông báo.
-- **Giật nhẹ lần đầu vào game:** bình thường khi pipeline đang biên dịch; hãy chờ hoàn tất ở tab **Chơi** hoặc bật prewarm.
+- **Giật nhẹ lần đầu vào game:** bình thường khi pipeline đang biên dịch; hãy chờ hoàn tất ở tab **Chơi**.
 - **Card 8–10 GB VRAM bị tụt FPS / tràn VRAM:** chọn hồ sơ **Phổ thông (8–10 GB)**, bật **DLSS Quality/Balanced**, chọn **Series S** hoặc tắt **Max Ray Tracing**, và tắt giữ pipeline trong RAM nếu máy chỉ có 16 GB RAM.
 - **Resizable BAR:** bật *Above 4G Decoding* và *Resizable BAR* trong BIOS để bản Native đạt hiệu năng tốt nhất.
 - **Màn hình siêu rộng (21:9 / 32:9):** chọn tỉ lệ hoặc độ phân giải (`2560×1080`, `3440×1440`, `3840×1600`, `5120×1440`) trong **Cài đặt → Đồ họa**; đã kèm sẵn `ultrawide\uw-options.ini`.
-- **Lỗi thiếu file / nghi ngờ antivirus:** kiểm tra tab **Nhật ký → Mở thư mục Logs** (`rinphetamin.log`, `rinphetamin-native.log`) và thêm thư mục launcher vào danh sách loại trừ của Windows Defender nếu cần.
+- **Kiểm tra lỗi / Antivirus:** mở tab **Nhật ký → Mở thư mục Logs** (`rinphetamin.log`, `rinphetamin-native.log`) và thêm thư mục launcher vào danh sách loại trừ của Windows Defender nếu cần.
 
 ---
 
-## Tự biên dịch từ mã nguồn (Windows x64)
+## Giấy phép & Cộng đồng
 
-Yêu cầu: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ và `npm`.
-
-```powershell
-# Tùy chọn: trỏ tới repo GitHub của bạn để bật cập nhật tự động
-$env:RS_STUDIO_UPDATE_REPO = "Rinlong/rs-studio"
-$env:TEQUILA_BUILD_ID = "rsstudio0080-20261226000000"
-
-# 1. Runtime Classic
-cargo build --release --locked --target x86_64-pc-windows-msvc -p larp --bin rinphetamin
-
-# 2. Launcher UI + Tauri
-Push-Location launcher
-npm.cmd install
-npm.cmd run build
-Push-Location src-tauri
-cargo build --release
-Pop-Location; Pop-Location
-
-# 3. Native workspace
-Push-Location native
-cargo build --release --target x86_64-pc-windows-msvc
-Pop-Location
-
-# 4. DLL móc Việt hóa (viethoa-dll/)
-Push-Location viethoa-dll
-cargo build --release --target x86_64-pc-windows-msvc
-Pop-Location
-```
-
----
-
-## Cấu trúc thư mục
-
-| Thư mục / File | Mô tả |
-|---|---|
-| `apps/` | Ứng dụng runtime chính (`larp` / `rinphetamin.exe`) |
-| `crates/` | Các crate lõi: dịch D3D12, shader translator, overlay GPU, âm thanh, đóng gói |
-| `launcher/` | Desktop launcher Tauri v2 + TypeScript (PS5 Pro Game Hub, đa ngôn ngữ, updater, Discord RPC) |
-| `native/` | Workspace trình kết xuất Native PC (kế thừa Hustler, Darner, LarpSandwich Native) |
-| `viethoa-dll/` | Mã nguồn DLL Việt hóa (`rinphetamin-VietHoa.dll`) — không kèm file `.dtx` |
-| `shaders/` | Shader thay thế và mã HLSL |
-| `docs/` | Tài liệu kỹ thuật và ảnh chụp màn hình README (`docs/images/`) |
-| `scripts/` | Script build, kiểm tra, hỗ trợ mod và tải runtime |
-| `third-party/` | Thư viện mã nguồn mở bên thứ ba |
-| `ATTRIBUTION.md` | Danh sách ghi công đầy đủ các dự án gốc và cộng đồng |
-| `CHANGELOG.md` | Lịch sử phiên bản đầy đủ |
-| `LICENSE` | Giấy phép GNU GPL-3.0-or-later |
-
----
-
-## Ghi công & Giấy phép
-
-Phân phối theo giấy phép **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)).
-
-- **R&S Studio v0.8.0:** **rinphetamin**
-- **Nền tảng gốc:** **Tequila** (`recompdev`, `Xmarc`, đến v0.7.1)
-- **Các dự án nền móng:** **VODKA** (`skuza-oss/vodka`), **larp-more-better (LMB)**, **Hustler** (CoinTosser), **Darner** (TrustNo1), **LarpSandwich Native** (MochaMishu), **Whiskey**, **NEAT**, **VI-Ultrawide** (outcome), **D3D12MA** (AMD), **Unbounded**, **Opus 1.5.2**.
-
-Chi tiết đầy đủ xem tại [ATTRIBUTION.md](ATTRIBUTION.md).
+- **Giấy phép:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Ghi công mã nguồn mở: [ATTRIBUTION.md](ATTRIBUTION.md)
+- **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.8.0-source.zip` tại Release [`v0.8.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0)
+- **Discord cộng đồng:** https://discord.gg/fbzK43NzhG
+- **Ủng hộ duy trì dự án:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · Chuyển khoản **VietQR (VietinBank)** ngay trong nút **Ủng hộ** trên launcher
