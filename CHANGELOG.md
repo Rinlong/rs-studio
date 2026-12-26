@@ -1,5 +1,12 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.0 (2026-12-27) — 1-Click Auto-Download Việt hóa, Fixed Auto-Updater, Support Modal & Typography Polish
+
+- **1-Click Online Auto-Download Việt hóa:** clicking **Download & Install** (*Tải & cài*) automatically fetches `RSStudio-VietHoa-v2.1.zip` from GitHub Releases, verifies its SHA-256 digest, extracts `packages\viethoa\`, and installs into `mods\` at load position #1—even on the lightweight Standard Edition.
+- **Self-Updating Auto-Updater Fixed (`updater.rs`):** updated release extraction and self-replacement allowlists to `rinphetamin-launcher.exe`, `rinphetamin.exe`, `README.vi.md`, and `native/*` so 1-click updates from `v0.9.0` onward upgrade cleanly and preserve saves, mods, and native caches.
+- **Top Bar & Support Modal:** pixel-centered Discord (`https://discord.gg/nmjyD93DR`) and Theme toggle buttons, replaced static avatar pill with an interactive **Support / Ủng hộ** dialog (PayPal `paypal.me/rinnin`, MoMo, and offline VietinBank VietQR card with copyable account details).
+- **Upscaled Typography:** increased and balanced font sizes across top bar, squircle tiles, hero, activity cards, Settings, PC Setup, Runtimes, Mods, and Console.
+
 ## v0.8.0 (2026-12-26) — PS5 Pro Game Hub UI, 3D Flip-Zoom-Spin Intro, Multi-Language F10 & 1-Click Việt hóa
 
 Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is preserved below.
