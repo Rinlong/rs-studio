@@ -89,7 +89,7 @@ fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
 
     let result = (|| -> Result<()> {
         for i in 0..archive.len() {
-            let mut entry = archive.by_index(i)?;
+            let entry = archive.by_index(i)?;
             if entry.is_dir() {
                 continue;
             }
