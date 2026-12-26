@@ -2,19 +2,31 @@
 //! for R&S Studio by rinphetamin.
 
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Component, Path, PathBuf},
+    time::Duration,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use reqwest::blocking::Client;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
+use zip::ZipArchive;
 
 use crate::{Reply, config::Config, process, reply};
 
 pub const DLL_NAME: &str = "rinphetamin-VietHoa.dll";
 pub const PACK_DIR_NAME: &str = "RSStudio-VietHoa";
-pub const VERSION_LABEL: &str = "v1.0 · Pronoun & Context Overhaul (rinphetamin)";
+pub const VERSION_LABEL: &str = "v2.1";
 pub const KNOWN_STRING_COUNT: u64 = 579_495;
+const VIETHOA_BUNDLE_URL: &str =
+    "https://github.com/Rinlong/rs-studio/releases/download/v0.8.0-viethoa/RSStudio-VietHoa-v2.1.zip";
+const VIETHOA_BUNDLE_SHA256: &str =
+    "01a54fccf121d6bb4099101a24fdc7f2523d6b63a8d0f82fecf8ade78e7dab78";
+const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_VIETHOA_ENTRY_BYTES: u64 = 96 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,9 +49,144 @@ fn find_package_dir(root: &Path) -> Option<PathBuf> {
     {
         candidates.push(dir.join("packages").join("viethoa"));
     }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("packages").join("viethoa"));
+    }
     candidates.into_iter().find(|dir| {
         dir.join(DLL_NAME).is_file() && dir.join(PACK_DIR_NAME).join("text").is_dir()
     })
+}
+
+fn safe_relative_package_path(entry_name: &str) -> Option<PathBuf> {
+    let normalized = entry_name.replace('\\', "/");
+    let stripped = normalized
+        .strip_prefix("packages/viethoa/")
+        .unwrap_or(&normalized);
+    let rel = Path::new(stripped);
+    let mut clean = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
+}
+
+fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
+    let file = File::open(zip_path).with_context(|| format!("Opening {}", zip_path.display()))?;
+    let mut archive = ZipArchive::new(file).context("Reading RSStudio-VietHoa archive")?;
+    let stage = dst_pkg.with_extension("staging");
+    if stage.exists() {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    fs::create_dir_all(&stage).with_context(|| format!("Creating {}", stage.display()))?;
+
+    let result = (|| -> Result<()> {
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i)?;
+            if entry.is_dir() {
+                continue;
+            }
+            ensure!(
+                entry.size() <= MAX_VIETHOA_ENTRY_BYTES,
+                "Archive entry {} exceeds size limit",
+                entry.name()
+            );
+            let Some(rel) = safe_relative_package_path(entry.name()) else {
+                continue;
+            };
+            let target = stage.join(&rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out = File::create(&target)
+                .with_context(|| format!("Writing {}", target.display()))?;
+            let mut limited = entry.take(MAX_VIETHOA_ENTRY_BYTES + 1);
+            let written = io::copy(&mut limited, &mut out)?;
+            ensure!(
+                written <= MAX_VIETHOA_ENTRY_BYTES,
+                "Archive entry {} exceeded limit while extracting",
+                rel.display()
+            );
+        }
+        ensure!(
+            stage.join(DLL_NAME).is_file() && stage.join(PACK_DIR_NAME).join("text").is_dir(),
+            "Downloaded VietHoa archive is missing required files"
+        );
+        Ok(())
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(err);
+    }
+
+    if let Some(parent) = dst_pkg.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if dst_pkg.exists() {
+        fs::remove_dir_all(dst_pkg)
+            .with_context(|| format!("Replacing {}", dst_pkg.display()))?;
+    }
+    fs::rename(&stage, dst_pkg)
+        .with_context(|| format!("Moving {} -> {}", stage.display(), dst_pkg.display()))?;
+    Ok(())
+}
+
+fn download_and_extract_bundle(root: &Path) -> Result<PathBuf> {
+    let client = Client::builder()
+        .user_agent("RS-Studio-Launcher/0.8.0")
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .context("Creating HTTP client for VietHoa download")?;
+
+    let mut resp = client
+        .get(VIETHOA_BUNDLE_URL)
+        .send()
+        .context("Downloading RSStudio-VietHoa bundle from GitHub")?;
+    if !resp.status().is_success() {
+        bail!(
+            "Failed downloading VietHoa bundle (HTTP {})",
+            resp.status().as_u16()
+        );
+    }
+
+    let mut tmp = NamedTempFile::new().context("Creating temporary file for VietHoa bundle")?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let n = resp.read(&mut buf).context("Reading VietHoa download stream")?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        ensure!(
+            total <= MAX_VIETHOA_ZIP_BYTES,
+            "VietHoa download exceeded 128 MiB safety limit"
+        );
+        hasher.update(&buf[..n]);
+        tmp.write_all(&buf[..n])
+            .context("Writing VietHoa temporary archive")?;
+    }
+    tmp.flush()?;
+
+    let actual_hex = format!("{:x}", hasher.finalize());
+    ensure!(
+        actual_hex == VIETHOA_BUNDLE_SHA256,
+        "VietHoa bundle SHA-256 mismatch (got {actual_hex}, expected {VIETHOA_BUNDLE_SHA256})"
+    );
+
+    let dst_pkg = root.join("packages").join("viethoa");
+    extract_verified_bundle(tmp.path(), &dst_pkg)?;
+    Ok(dst_pkg)
 }
 
 fn count_pack_assets(pack_dir: &Path) -> (usize, bool) {
@@ -122,14 +269,19 @@ pub fn status_for(root: &Path) -> VietHoaStatus {
 }
 
 pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
-    let pkg = find_package_dir(root).context(
-        "VietHoa bundle not found in packages\\viethoa (missing rinphetamin-VietHoa.dll or RSStudio-VietHoa\\text)",
-    )?;
     let mods = root.join("mods");
     ensure!(
         larp_modman::game_folder_of(&mods).is_none(),
         "Cannot install VietHoa inside the game folder"
     );
+    let pkg = match find_package_dir(root) {
+        Some(existing) => existing,
+        None => download_and_extract_bundle(root).map_err(|e| {
+            anyhow!(
+                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v0.8.0-viethoa)."
+            )
+        })?,
+    };
     fs::create_dir_all(&mods)?;
 
     // Copy overhauled RSStudio-VietHoa assets (.dtx + .gfx)
@@ -179,8 +331,12 @@ pub fn viethoa_status(config: Config) -> Reply<VietHoaStatus> {
 }
 
 #[tauri::command]
-pub fn install_viethoa(config: Config) -> Reply<VietHoaStatus> {
-    reply(runtime_root(&config).and_then(|root| install_into(&root)))
+pub async fn install_viethoa(config: Config) -> Reply<VietHoaStatus> {
+    tauri::async_runtime::spawn_blocking(move || {
+        reply(runtime_root(&config).and_then(|root| install_into(&root)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
