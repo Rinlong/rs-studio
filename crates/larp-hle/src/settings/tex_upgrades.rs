@@ -6,7 +6,7 @@
 //! title's. How many bytes of them leave in one frame is bounded apart (`PACE_BUDGET_MB` in
 //! `larp_gpu::mips`).
 //!
-//! Native follows the same rule (`native/crates/tequila-pc/src/settings/held/tex_upgrades.rs`).
+//! Native follows the same rule (`native/crates/rinphetamin-pc/src/settings/held/tex_upgrades.rs`).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};

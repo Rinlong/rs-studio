@@ -78,7 +78,7 @@ pub enum Target {
     BeerRr,
     /// How bright the interface's white is on an HDR10 output, in nits.
     HdrPaperWhite,
-    /// Rain under roofs (`tequila-pc` `engine::rain`): 0 as the title has it, 1 kept out; not chosen: as the launcher says.
+    /// Rain under roofs (`rinphetamin-pc` `engine::rain`): 0 as the title has it, 1 kept out; not chosen: as the launcher says.
     RainFix,
     /// When warnings lie over the game: 0 never, 1 when they are due, 2 always.
     PerfAlerts,
@@ -784,7 +784,7 @@ pub const SETTINGS: &[Setting] = &[
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
         // every apply. Above 60 nothing else asks for a slower clock here:
-        // the renderer's own limiter holds the rate (tequila-pc
+        // the renderer's own limiter holds the rate (rinphetamin-pc
         // render/frames.rs).
         target: field(0x660, Kind::U32),
         choices: &[

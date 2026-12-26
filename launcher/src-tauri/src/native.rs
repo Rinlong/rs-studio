@@ -799,8 +799,8 @@ mod tests {
         has("apps/larp/src/native.rs", &[&format!("\"{CLASSIC_CHOSEN}\""), NOT_USED, &format!("\"{BUILD}\""), "SPARE: u64 = 4 << 30", "PROGRAMS: u64 = 512 << 20"]);
         has("apps/larp/src/native/making.rs", &["file: \"render.pack\"", "room: 3 << 30"]);
         has("apps/larp/src/native/prepare.rs", &["ROOM: u64 = 3 << 30", LATER_LOCK, LATER_STOP]);
-        has("native/crates/tequila-pc/src/system/program.rs", &["*b\"HUSTLER2\"", "b\".pcdata\\0\"", LIBRARY]);
-        has("native/crates/tequila-pc/src/system/ending.rs", &["ASIDE: Duration = Duration::from_secs(1)", "SAVES: Duration = Duration::from_secs(8)"]);
+        has("native/crates/rinphetamin-pc/src/system/program.rs", &["*b\"HUSTLER2\"", "b\".pcdata\\0\"", LIBRARY]);
+        has("native/crates/rinphetamin-pc/src/system/ending.rs", &["ASIDE: Duration = Duration::from_secs(1)", "SAVES: Duration = Duration::from_secs(8)"]);
     }
 
     #[test]

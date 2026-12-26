@@ -1,4 +1,4 @@
-//! The library the game's PC program begins in (`tequila_pc::system::program`, docs/PC_SYSTEM.md): Windows starts the program, whose first
+//! The library the game's PC program begins in (`rinphetamin_pc::system::program`, docs/PC_SYSTEM.md): Windows starts the program, whose first
 //! instruction jumps to [`tequila_start`].
 
 /// Memory for our own code: every thread takes it from a store of its own, so the threads that record, read files and make pipelines do not wait for
@@ -33,5 +33,5 @@ extern "system" fn begin() -> usize {
     }
     // SAFETY: that library's function, before anything else is asked of it.
     let large = unsafe { larp_core::large_pages::init(mi_manage_os_memory) };
-    tequila_pc::start::begin(large)
+    rinphetamin_pc::start::begin(large)
 }

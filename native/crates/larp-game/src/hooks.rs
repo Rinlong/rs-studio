@@ -1258,7 +1258,7 @@ pub struct Code {
     pub bytes: &'static [u8],
 }
 
-/// The title's record sets, whose 16-bit capacity overflows (`tequila-pc`
+/// The title's record sets, whose 16-bit capacity overflows (`rinphetamin-pc`
 /// `engine/record_guard.rs`).
 ///
 /// A set is 0x30 bytes; its records lie at the top of its buffer, the
@@ -1305,7 +1305,7 @@ pub struct RecordSetGuard {
 }
 
 /// The 48-byte record pool's storage layout and the allocator's hand-out site
-/// (`tequila-pc` `engine/record_room.rs`).
+/// (`rinphetamin-pc` `engine/record_room.rs`).
 ///
 /// The title makes the pool once behind the frame heaps, inside a region it
 /// reserves and commits as a whole. The globals below hold the region's base
@@ -1447,7 +1447,7 @@ pub struct Hooks {
     /// says (from larp-more-better v0.8.1, GPL-3.0-or-later).
     pub lod_scale: Option<usize>,
     /// The three hottest title CPU functions, replaced with host versions
-    /// that spin politely (`tequila-pc` `engine/spins.rs`,
+    /// that spin politely (`rinphetamin-pc` `engine/spins.rs`,
     /// `LARP_TTAS_SPINFIX`).
     pub spin_fixes: Option<SpinFixes>,
     /// Where a record set is kept from passing its 16-bit capacity.
@@ -2601,7 +2601,7 @@ pub struct WeatherGlobals {
     pub weather_set_count: usize,
     pub active_cycle_idx: usize,
     pub active_season_idx: usize,
-    /// The weather types' records: a u32 count and the table (layout in `tequila-pc` `engine/rain.rs`).
+    /// The weather types' records: a u32 count and the table (layout in `rinphetamin-pc` `engine/rain.rs`).
     pub type_count: usize,
     pub types_ptr: usize,
     /// The weather on screen: a type, the type it turns to (-1: none) and how far (f32, 0 to 1).

@@ -53,7 +53,7 @@ struct Status {
 }
 
 /// Progress emitted by the native preparation steps (`apps/larp/src/native/window.rs` and
-/// `native/crates/tequila-pc/src/panels/waiting.rs`) when embedded in the launcher.
+/// `native/crates/rinphetamin-pc/src/panels/waiting.rs`) when embedded in the launcher.
 pub const NATIVE_EMBED_ENV: &str = "TEQUILA_NATIVE_EMBED_DIR";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

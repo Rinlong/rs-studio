@@ -100,7 +100,7 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
 }
 
 /// The process's own program as a title image: Windows started it
-/// (`tequila-pc`, `system::program`), so it is mapped, has the first
+/// (`rinphetamin-pc`, `system::program`), so it is mapped, has the first
 /// thread-local index and hears of threads from Windows itself. `info` tells
 /// what the original asks for; its slots are not bound yet. `path` is the
 /// original's file.

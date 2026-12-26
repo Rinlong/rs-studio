@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-# The game on a PC: `apps/game` is the library its program begins in, `crates/tequila-*` are ours, `crates/larp-*` the neutral parts below them.
+# The game on a PC: `apps/game` is the library its program begins in, `crates/rinphetamin-*` are ours, `crates/larp-*` the neutral parts below them.
 members = [
     "apps/game",
-    "crates/tequila-*",
+    "crates/rinphetamin-*",
     "crates/larp-core",
     "crates/larp-deflate",
     "crates/larp-formats",
@@ -23,10 +23,10 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-tequila-input = { path = "crates/tequila-input" }
-tequila-overlay = { path = "crates/tequila-overlay" }
-tequila-pc = { path = "crates/tequila-pc" }
-tequila-sound = { path = "crates/tequila-sound" }
+rinphetamin-input = { path = "crates/rinphetamin-input" }
+rinphetamin-overlay = { path = "crates/rinphetamin-overlay" }
+rinphetamin-pc = { path = "crates/rinphetamin-pc" }
+rinphetamin-sound = { path = "crates/rinphetamin-sound" }
 larp-core = { path = "crates/larp-core" }
 larp-pe = { path = "crates/larp-pe" }
 larp-loader = { path = "crates/larp-loader" }

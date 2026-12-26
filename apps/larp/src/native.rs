@@ -727,7 +727,7 @@ mod tests {
     fn a_game_that_ends_while_starting_says_why() {
         let at = Scratch::new("watch");
         let log = at.0.join("game.log");
-        std::fs::write(&log, "INFO one\nERROR tequila_pc::start: the game cannot start: there is no card\nINFO gone\n").unwrap();
+        std::fs::write(&log, "INFO one\nERROR rinphetamin_pc::start: the game cannot start: there is no card\nINFO gone\n").unwrap();
         let ends = |code: &str| Command::new("cmd").args(["/c", "exit", code]).spawn().unwrap();
         let why = watch(&mut ends("1"), &log).map(|_| ()).unwrap_err().to_string();
         assert!(why.starts_with("the game ended while starting: there is no card (its log: "), "{why}");

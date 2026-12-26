@@ -1,5 +1,5 @@
 [package]
-name = "tequila-game"
+name = "rinphetamin-game"
 description = "The library the game's own PC program begins in, and the tool that makes that program (docs/PC_SYSTEM.md)."
 version = "0.1.0"
 edition.workspace = true
@@ -15,7 +15,7 @@ test = false
 doctest = false
 
 # (Both targets are the crate `rinphetamin_native` to the compiler, which names its passing files after that alone: built at once, one links the other's.
-# So `cargo build --release -p tequila-game --lib`, and then the same with `--bin rinphetamin-native`.)
+# So `cargo build --release -p rinphetamin-game --lib`, and then the same with `--bin rinphetamin-native`.)
 [[bin]]
 name = "rinphetamin-native"
 path = "src/main.rs"
@@ -23,7 +23,7 @@ path = "src/main.rs"
 [dependencies]
 blake3.workspace = true
 larp-core.workspace = true
-tequila-pc.workspace = true
+rinphetamin-pc.workspace = true
 mimalloc.workspace = true
 
 [lints]
