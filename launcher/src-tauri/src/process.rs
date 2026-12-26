@@ -929,7 +929,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if let Some(explicit) = env::var_os("LARP_MODS_KEEP_JOB_HOOKS") {
         child.env("LARP_MODS_KEEP_JOB_HOOKS", explicit);
-    } else if crate::mods::only_builtin_localization_mods(root)
+    } else if (launch.keep_mod_job_hooks || crate::mods::only_builtin_localization_mods(root))
         && !mod_job_hooks_disabled_by_env()
     {
         child.env("LARP_MODS_KEEP_JOB_HOOKS", "1");
@@ -2776,5 +2776,9 @@ mod tests {
         fs::write(mods.join("dxgi.dll"), b"proxy").unwrap();
         let with_third_party = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert_eq!(keep_env(&with_third_party), None);
+
+        cfg.launch.keep_mod_job_hooks = true;
+        let forced = prepare_command(&cfg, root, Kind::Play).unwrap();
+        assert_eq!(keep_env(&forced).as_deref(), Some("1"));
     }
 }

@@ -147,6 +147,8 @@ pub struct LaunchOptions {
     pub async_bvh_builds: String,
     /// Performance & GPU timing telemetry mode: `"off"`, `"standard"`, or `"detailed"`.
     pub perf_telemetry: String,
+    /// Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled.
+    pub keep_mod_job_hooks: bool,
 }
 
 fn deserialize_mip_bias<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -270,6 +272,7 @@ impl Default for LaunchOptions {
             lighting_split: "auto".into(),
             async_bvh_builds: "auto".into(),
             perf_telemetry: "off".into(),
+            keep_mod_job_hooks: false,
         }
     }
 }
@@ -1677,6 +1680,7 @@ mod tests {
         assert_eq!(defaults.lighting_split, "auto");
         assert_eq!(defaults.async_bvh_builds, "auto");
         assert_eq!(defaults.perf_telemetry, "off");
+        assert!(!defaults.keep_mod_job_hooks);
 
         let mut cfg = Config::initial(dir.path());
         cfg.launch.raw_shadows = "both".into();
@@ -1687,6 +1691,7 @@ mod tests {
         cfg.launch.lighting_split = "on".into();
         cfg.launch.async_bvh_builds = "off".into();
         cfg.launch.perf_telemetry = "detailed".into();
+        cfg.launch.keep_mod_job_hooks = true;
         cfg.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).unwrap().launch, cfg.launch);
 

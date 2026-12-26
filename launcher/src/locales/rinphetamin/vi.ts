@@ -871,4 +871,6 @@ export default {
   "Switch to Native": "Chuyển sang Native",
   "Dismiss": "Ẩn gợi ý",
   "Switched to Native PC Engine. First launch will prepare shaders once.": "Đã chuyển sang Native PC Engine. Lần mở đầu tiên sẽ chuẩn bị shader một lần.",
+  "Keep CPU Optimizations with Mods": "Giữ tối ưu CPU khi dùng Mod",
+  "Keep engine CPU job-system hooks active even when third-party mods are enabled (VietHoa alone already keeps them on). Turn this off if a mod causes crashes.": "Giữ nguyên bộ tối ưu đa luồng CPU (JOB_HOOKS) ngay cả khi bật mod bên thứ 3 (chỉ bật Việt Hóa đã tự giữ sẵn). Nếu cài mod bị crash game thì tắt nút này.",
 }

@@ -4259,6 +4259,24 @@ function renderMods(): string {
       </section>
       ${renderVietHoaCard()}
       ${renderModConflictCallout()}
+      <section class="card" aria-label="Keep CPU Optimizations with Mods">
+        <article class="runtime-row">
+          <div class="runtime-info">
+            <div class="runtime-title-line">
+              <span id="mod-job-hooks-dot" class="dot ${config.launch.keepModJobHooks ? 'ok' : 'hollow'}"></span>
+              <h2 class="runtime-title">Keep CPU Optimizations with Mods</h2>
+              <span class="runtime-folder-tag">LARP_MODS_KEEP_JOB_HOOKS</span>
+            </div>
+            <p class="runtime-detail">Keep engine CPU job-system hooks active even when third-party mods are enabled (VietHoa alone already keeps them on). Turn this off if a mod causes crashes.</p>
+          </div>
+          <div class="runtime-actions">
+            <label class="switch" title="Keep CPU Optimizations with Mods">
+              <input type="checkbox" data-option="keepModJobHooks" aria-label="Keep CPU Optimizations with Mods"${config.launch.keepModJobHooks ? ' checked' : ''}>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </article>
+      </section>
       ${list ? `
       <section class="rs-mod-core-bar" aria-label="Vodka-compatible mod loader core">
         <div class="rs-core-chip"><span class="rs-core-chip-label">VISE Core</span><span class="rs-core-chip-val"><span class="dot ${list.viseReady ? 'ok' : 'warn'}"></span>${list.viseReady ? 'Ready' : 'Missing'}</span></div>
@@ -4782,12 +4800,23 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   // console, Series S lighter, Series X with the finest textures (↺ restores).
   if (consoleChange) void replaceSettings('apply_console_preset', value as string)
   const field = launchFields.find(f => f.key === key)
-  const label = key === 'resolution' ? 'Resolution' : key === 'engine' ? 'Native PC renderer' : field?.label ?? key
+  const label =
+    key === 'resolution'
+      ? 'Resolution'
+      : key === 'engine'
+        ? 'Native PC renderer'
+        : key === 'keepModJobHooks'
+          ? 'Keep CPU Optimizations with Mods'
+          : field?.label ?? key
   const choiceLabel = field?.choices?.find(([v]) => v === value)?.[1]
   const on = field?.words ? value === field.words[1] : value
   const valStr = key === 'subrenderWorkers' && value === 0 ? 'Auto' : key === 'cpuProfile' && choiceLabel ? choiceLabel : typeof on === 'boolean' ? (on ? 'On' : 'Off') : value == null ? 'Default' : formatChoiceLabel(String(value))
   void saveConfig(`${label}: ${valStr}`).catch(() => undefined)
   refreshSettingsViewPreservingFocus()
+  if (key === 'keepModJobHooks') {
+    const dot = el('mod-job-hooks-dot')
+    if (dot) dot.className = `dot ${config.launch.keepModJobHooks ? 'ok' : 'hollow'}`
+  }
   if (key === 'engine') void refreshMfgStatus()
 }
 

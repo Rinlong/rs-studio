@@ -128,6 +128,8 @@ export interface LaunchOptions {
   asyncBvhBuilds: string
   /** Performance & GPU timing telemetry: `off`, `standard`, or `detailed`. */
   perfTelemetry: string
+  /** Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled. */
+  keepModJobHooks: boolean
 }
 
 export interface Theme {
