@@ -39,7 +39,7 @@ export const PALETTE_PRESETS: PalettePreset[] = [
     id: 'ps5pro',
     backendPreset: 'ps5pro',
     name: 'R&S Chrome',
-    tagline: 'R&S Studio v0.8 — Midnight Glass, Chrome Cyan & Vice Pink',
+    tagline: 'R&S Studio — Midnight Glass, Chrome Cyan & Vice Pink',
     scheme: 'dark',
     tokens: {
       bg: '#060816',
