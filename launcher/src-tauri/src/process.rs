@@ -1,7 +1,8 @@
 use std::{
     collections::VecDeque,
+    env,
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
@@ -515,6 +516,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_SHARPEN_RCAS_TILE",
     "LARP_LIGHTING_SPLIT",
     "LARP_T4_P78_BUILDS",
+    "LARP_MODS_KEEP_JOB_HOOKS",
     "LARP_CARD_TIMES",
     "LARP_PC_RENDER_TIMES",
     "LARP_PC_RENDER_TIMES_NAMED",
@@ -546,6 +548,11 @@ fn prepare_args(mode: &str) -> &'static [&'static str] {
 // This diagnostic override is inherited, never written by the launcher.
 fn software_preparation() -> bool {
     std::env::var_os("LARP_WARP").is_some_and(|v| v == "1")
+}
+
+// This diagnostic override is inherited, never written by the launcher.
+fn mod_job_hooks_disabled_by_env() -> bool {
+    env::var_os("LARP_MODS_DISABLE_JOB_HOOKS").is_some()
 }
 
 /// Rotates `frame-times.log` to `frame-times-prev.log` and configures runtime telemetry
@@ -920,6 +927,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
         _ => {}
     }
+    if let Some(explicit) = env::var_os("LARP_MODS_KEEP_JOB_HOOKS") {
+        child.env("LARP_MODS_KEEP_JOB_HOOKS", explicit);
+    } else if crate::mods::only_builtin_localization_mods(root)
+        && !mod_job_hooks_disabled_by_env()
+    {
+        child.env("LARP_MODS_KEEP_JOB_HOOKS", "1");
+    }
 
     child
         .arg("run")
@@ -1209,6 +1223,7 @@ impl Runner {
     pub fn stop(&self) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         if active.kind.is_some() {
+            let was_play = active.kind == Some(Kind::Play);
             active.cancelled = true;
             active.stopped.get_or_insert_with(Instant::now);
             if let Some(dir) = &active.embed_dir {
@@ -1222,6 +1237,9 @@ impl Runner {
                 for helper in helpers {
                     let _ = helper.stop();
                 }
+            }
+            if was_play {
+                let _ = clear_nr_session_lock();
             }
             // (The native game sees that `tequila.exe` is gone, saves and ends: `Runner::follow` waits for that.)
         }
@@ -1879,6 +1897,37 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
     };
     message.push_str(hint);
     message
+}
+
+fn nr_session_lock_path() -> Option<PathBuf> {
+    let root = env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    if !root.is_absolute() {
+        return None;
+    }
+    Some(root.join("LARP").join("nr-session.lock"))
+}
+
+fn nr_session_locked_at(path: &Path) -> bool {
+    path.is_file()
+}
+
+fn clear_nr_session_lock_at(path: &Path) -> Result<bool> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err).with_context(|| format!("Removing {}", path.display())),
+    }
+}
+
+pub fn nr_session_locked() -> bool {
+    nr_session_lock_path().is_some_and(|p| nr_session_locked_at(&p))
+}
+
+pub fn clear_nr_session_lock() -> Result<bool> {
+    let Some(path) = nr_session_lock_path() else {
+        return Ok(false);
+    };
+    clear_nr_session_lock_at(&path)
 }
 
 #[cfg(test)]
@@ -2684,5 +2733,48 @@ mod tests {
         ] {
             assert!(is_managed_larp_env(key), "{key} must be managed");
         }
+    }
+
+    #[test]
+    fn nr_session_lock_detects_and_clears_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = temp.path().join("LARP").join("nr-session.lock");
+        assert!(!nr_session_locked_at(&lock));
+        assert!(!clear_nr_session_lock_at(&lock).unwrap());
+        fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        fs::write(&lock, "build=0.9.3\n").unwrap();
+        assert!(nr_session_locked_at(&lock));
+        assert!(clear_nr_session_lock_at(&lock).unwrap());
+        assert!(!nr_session_locked_at(&lock));
+    }
+
+    #[test]
+    fn viethoa_only_keeps_job_system_hooks_while_third_party_mods_do_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join(GAME_EXE), b"exe").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        fs::write(root.join("shader-replace/0123456789abcdef.compute.dxil"), b"x").unwrap();
+        let mods = root.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join(crate::viethoa::DLL_NAME), b"vh").unwrap();
+
+        let mut cfg = Config::default();
+        cfg.paths.game_dir = root.into();
+        cfg.paths.larp_exe = root.join("rinphetamin.exe");
+        cfg.paths.cache_dir = root.join("cache");
+        cfg.paths.data_dir = root.join("data");
+
+        let keep_env = |cmd: &Command| {
+            cmd.get_envs()
+                .find(|(k, _)| *k == "LARP_MODS_KEEP_JOB_HOOKS")
+                .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+        };
+        let only_vh = prepare_command(&cfg, root, Kind::Play).unwrap();
+        assert_eq!(keep_env(&only_vh).as_deref(), Some("1"));
+
+        fs::write(mods.join("dxgi.dll"), b"proxy").unwrap();
+        let with_third_party = prepare_command(&cfg, root, Kind::Play).unwrap();
+        assert_eq!(keep_env(&with_third_party), None);
     }
 }

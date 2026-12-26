@@ -28,7 +28,16 @@ pub struct ModList {
     scripts_count: usize,
     textures_count: usize,
     vise_plugins: Vec<String>,
+    conflicting_mods: Vec<String>,
 }
+
+const CONFLICTING_GRAPHICS_MODS: &[&str] = &[
+    "dxgi.dll",
+    "d3d12.dll",
+    "nvngx_dlss.dll",
+    "nvngx_dlssg.dll",
+    "sl.interposer.dll",
+];
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +86,7 @@ fn list_vise_plugins(root: &Path) -> Vec<String> {
             e.path().is_file()
                 && e.path()
                     .extension()
+                    .and_then(|x| x.to_str())
                     .is_some_and(|x| x.eq_ignore_ascii_case("asi"))
         })
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
@@ -85,9 +95,32 @@ fn list_vise_plugins(root: &Path) -> Vec<String> {
     out
 }
 
+pub fn only_builtin_localization_mods(root: &Path) -> bool {
+    if larp_modman::env_off() || !list_vise_plugins(root).is_empty() {
+        return false;
+    }
+    let dir = root.join("mods");
+    if larp_modman::is_all_off(&dir) {
+        return false;
+    }
+    let Ok(entries) = larp_modman::list(&dir) else {
+        return false;
+    };
+    let mut enabled = entries.into_iter().filter(|entry| entry.enabled);
+    let Some(first) = enabled.next() else {
+        return false;
+    };
+    if !first.name.eq_ignore_ascii_case(crate::viethoa::DLL_NAME) {
+        return false;
+    }
+    enabled.all(|entry| entry.name.eq_ignore_ascii_case(crate::viethoa::DLL_NAME))
+}
+
 fn snapshot(dir: PathBuf) -> Result<ModList> {
     let root = dir.parent().unwrap_or(&dir);
-    let mods = larp_modman::list(&dir)
+    let all_off = larp_modman::is_all_off(&dir);
+    let env_off = larp_modman::env_off();
+    let mods: Vec<ModRow> = larp_modman::list(&dir)
         .with_context(|| format!("Reading {}", dir.display()))?
         .into_iter()
         .map(|entry| ModRow {
@@ -99,6 +132,19 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
             position: entry.position,
         })
         .collect();
+    let conflicting_mods = if all_off || env_off {
+        Vec::new()
+    } else {
+        mods.iter()
+            .filter(|m| {
+                m.enabled
+                    && CONFLICTING_GRAPHICS_MODS
+                        .iter()
+                        .any(|bad| m.name.eq_ignore_ascii_case(bad))
+            })
+            .map(|m| m.name.clone())
+            .collect()
+    };
     let vise_plugins = list_vise_plugins(root);
     let vise_ready = root.join("vise_core.dll").is_file()
         && root.join("xinput1_4.dll").is_file()
@@ -106,8 +152,8 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
     let vice_hook_ready = dir.join("ViceHook.dll").is_file()
         || dir.join("disabled").join("ViceHook.dll").is_file();
     Ok(ModList {
-        all_off: larp_modman::is_all_off(&dir),
-        env_off: larp_modman::env_off(),
+        all_off,
+        env_off,
         game_folder: larp_modman::game_folder_of(&dir),
         mods,
         vise_ready,
@@ -115,6 +161,7 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
         scripts_count: count_ext_files(&root.join("scripts"), &["lua", "luau"]),
         textures_count: count_ext_files(&dir.join("textures"), &["dgtex"]),
         vise_plugins,
+        conflicting_mods,
         dir,
     })
 }
@@ -557,5 +604,60 @@ mod tests {
         assert!(list_mods(config.clone()).unwrap().game_folder.is_some());
         assert!(add_mod(config.clone(), source, false).is_err());
         assert!(folder_to_open(&config).is_err());
+    }
+
+    #[test]
+    fn detects_conflicting_graphics_proxy_mods_only_when_enabled() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, _) = setup(root.path());
+        let mods = root.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join("DXGI.dll"), b"proxy").unwrap();
+        fs::write(mods.join(crate::viethoa::DLL_NAME), b"vh").unwrap();
+        let disabled = mods.join("disabled");
+        fs::create_dir_all(&disabled).unwrap();
+        fs::write(disabled.join("d3d12.dll"), b"off").unwrap();
+
+        let listed = list_mods(config.clone()).unwrap();
+        assert_eq!(listed.conflicting_mods, vec!["DXGI.dll".to_owned()]);
+
+        set_mods_off(config, true).unwrap();
+        let listed_off = list_mods(setup_cfg(root.path())).unwrap();
+        assert!(listed_off.conflicting_mods.is_empty());
+    }
+
+    fn setup_cfg(root: &Path) -> Config {
+        let mut config = Config::default();
+        config.paths.larp_exe = root.join("rinphetamin.exe");
+        config
+    }
+
+    #[test]
+    fn only_builtin_localization_mods_keeps_job_hooks_only_for_viethoa_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let mods = root.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        assert!(!only_builtin_localization_mods(root.path()));
+
+        fs::write(mods.join(crate::viethoa::DLL_NAME), b"vh").unwrap();
+        assert!(only_builtin_localization_mods(root.path()));
+
+        // Disabled third-party mod does not disqualify VietHoa-only fast path.
+        let disabled = mods.join("disabled");
+        fs::create_dir_all(&disabled).unwrap();
+        fs::write(disabled.join("homestead.dll"), b"off").unwrap();
+        assert!(only_builtin_localization_mods(root.path()));
+
+        // Enabling a third-party DLL turns the fast path off.
+        fs::write(mods.join("homestead.dll"), b"on").unwrap();
+        assert!(!only_builtin_localization_mods(root.path()));
+        fs::remove_file(mods.join("homestead.dll")).unwrap();
+        assert!(only_builtin_localization_mods(root.path()));
+
+        // A VISE ASI plugin in plugins/ also turns the fast path off.
+        let plugins = root.path().join("plugins");
+        fs::create_dir_all(&plugins).unwrap();
+        fs::write(plugins.join("Extra.asi"), b"asi").unwrap();
+        assert!(!only_builtin_localization_mods(root.path()));
     }
 }

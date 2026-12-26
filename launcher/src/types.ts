@@ -24,6 +24,7 @@ export interface ModList {
   scriptsCount: number
   texturesCount: number
   visePlugins: string[]
+  conflictingMods?: string[]
 }
 
 export interface InstallPackageReport {
@@ -163,6 +164,7 @@ export interface Config {
   theme: Theme
   discord?: DiscordRpcConfig
   language?: string
+  hardwareProfile?: string
 }
 
 export interface Definition {

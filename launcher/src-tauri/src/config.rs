@@ -350,6 +350,8 @@ pub struct Config {
     pub discord: DiscordRpc,
     #[serde(default = "default_language")]
     pub language: String,
+    #[serde(default, rename = "hardwareProfile")]
+    pub hardware_profile: String,
 }
 
 impl Default for Config {
@@ -360,6 +362,7 @@ impl Default for Config {
             theme: Theme::default(),
             discord: DiscordRpc::default(),
             language: default_language(),
+            hardware_profile: String::new(),
         }
     }
 }
@@ -721,6 +724,12 @@ impl Config {
         }
         if !language_supported(&self.language) {
             self.language = default_language();
+        }
+        if !matches!(
+            self.hardware_profile.as_str(),
+            "" | "low" | "medium" | "ps5_pro" | "ultra"
+        ) {
+            self.hardware_profile.clear();
         }
         self.theme.colors.retain(|key, value| theme_color_supported(key, value));
         *self != before

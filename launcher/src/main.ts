@@ -236,6 +236,14 @@ let vietHoaStatus: VietHoaStatus | undefined
 let vietHoaBusy = false
 let activeProfileId: string | undefined
 let profileBusy = false
+let nrLockActive = false
+let nativeHintDismissed = (() => {
+  try {
+    return localStorage.getItem('rsstudio.nativeHintDismissed') === '1'
+  } catch {
+    return false
+  }
+})()
 let settingsRequest = 0
 let hasSettingsBackup = false
 let presetBusy = false
@@ -1768,6 +1776,7 @@ function renderNrVramWarningOnPlay(): string {
 function updateQuickGraphics(): void {
   const host = el('quick-graphics-body')
   if (host) host.innerHTML = renderQuickGraphicsInner()
+  syncNrLockCallout()
   updateChrome()
 }
 
@@ -2038,7 +2047,7 @@ async function applyHardwareProfile(profileId: HardwareProfileCard['id']): Promi
     values = reply.values
     config = reply.config
     hasSettingsBackup = true
-    activeProfileId = profileId
+    activeProfileId = reply.config.hardwareProfile || profileId
     const label = HARDWARE_PROFILES.find(p => p.id === profileId)?.name ?? profileId
     setNotice(`Applied hardware profile: ${label} (${reply.console}). Previous settings backed up.`)
     if (tab === 'Play') renderPane()
@@ -2183,6 +2192,75 @@ function renderPlayActivityCards(): string {
     </section>`
 }
 
+function renderNrLockCallout(): string {
+  if (!nrLockActive || settingValue('neural_rendering') !== 'on') return ''
+  return `
+    <div class="callout" role="note">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.info}</span>
+        <p class="callout-text"><strong>DLSS 5 paused after previous exit:</strong> A stale nr-session.lock file will turn DLSS 5 off on the next launch. Clear it now so DLSS 5 starts immediately.</p>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="unlock-dlss5">Unlock DLSS 5</button>
+      </div>
+    </div>`
+}
+
+function renderModConflictCallout(): string {
+  const conflicts = modList && !modList.allOff && !modList.envOff ? (modList.conflictingMods ?? []) : []
+  if (!conflicts.length) return ''
+  return `
+    <div class="callout" role="note">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.info}</span>
+        <p class="callout-text"><strong>Conflicting graphics proxy mod detected:</strong> <code>${esc(conflicts.join(', '))}</code> conflicts with built-in Streamline, DLSS 5 (openNR), and DXGI hooks, causing frame stalls or crashes.</p>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="disable-conflicting-mods"${modsBusy ? ' disabled' : ''}>Disable conflicting mods</button>
+      </div>
+    </div>`
+}
+
+function renderNativeRecommendCallout(): string {
+  if (
+    config.launch.engine !== 'classic' ||
+    config.launch.console !== 'series-x' ||
+    nativeHintDismissed ||
+    (hardware?.vramBytes ?? 0) < 11 * 1024 ** 3
+  ) {
+    return ''
+  }
+  return `
+    <div class="callout" role="note">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.spark}</span>
+        <p class="callout-text"><strong>Native PC Engine recommended:</strong> Your GPU has 12 GB+ VRAM. Native PC avoids Classic CPU bottlenecks (especially with mods) and runs much smoother after one-time shader preparation.</p>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="switch-to-native">Switch to Native</button>
+        <button type="button" class="btn sm ghost" data-action="dismiss-native-hint">Dismiss</button>
+      </div>
+    </div>`
+}
+
+function syncNrLockCallout(): void {
+  const host = el('nr-lock-callout-host')
+  if (host) {
+    const html = renderNrLockCallout()
+    host.innerHTML = html
+    host.hidden = !html
+  } else if (tab === 'Settings' && settingsTab === 'upscaling') {
+    drawSettingsTabContent()
+  }
+}
+
+async function refreshNrLock(): Promise<void> {
+  const next = (await invoke<boolean>('nr_lock_status').catch(() => false)) === true
+  if (next === nrLockActive) return
+  nrLockActive = next
+  syncNrLockCallout()
+}
+
 function renderPlay(): string {
   if (!ready) {
     return `
@@ -2191,8 +2269,12 @@ function renderPlay(): string {
       </div>`
   }
 
+  const nrCallout = renderNrLockCallout()
   return `
     <div class="play-stack">
+      <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
+      ${renderModConflictCallout()}
+      ${renderNativeRecommendCallout()}
       ${renderPlayActivityCards()}
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
@@ -3387,6 +3469,7 @@ function drawSettingsTabContent(): void {
 
   if (settingsTab === 'upscaling') {
     host.innerHTML = `
+      ${renderNrLockCallout()}
       ${renderUpscalingCallout()}
       ${renderDlssRuntimeCallouts()}
       <div class="flat-rows">${upscalingTabFields.map(renderFieldByKey).join('')}</div>`
@@ -4175,6 +4258,7 @@ function renderMods(): string {
         </div>
       </section>
       ${renderVietHoaCard()}
+      ${renderModConflictCallout()}
       ${list ? `
       <section class="rs-mod-core-bar" aria-label="Vodka-compatible mod loader core">
         <div class="rs-core-chip"><span class="rs-core-chip-label">VISE Core</span><span class="rs-core-chip-val"><span class="dot ${list.viseReady ? 'ok' : 'warn'}"></span>${list.viseReady ? 'Ready' : 'Missing'}</span></div>
@@ -4204,6 +4288,7 @@ function renderMods(): string {
 }
 
 async function refreshMods(): Promise<void> {
+  const prevConflicts = JSON.stringify(modList?.conflictingMods ?? [])
   const request = ++modsRequest
   try {
     const next = await invoke<ModList>('list_mods', { config })
@@ -4215,7 +4300,8 @@ async function refreshMods(): Promise<void> {
     modList = undefined
     modsError = String(error)
   }
-  if (tab === 'Mods') renderPane()
+  const nextConflicts = JSON.stringify(modList?.conflictingMods ?? [])
+  if (tab === 'Mods' || (tab === 'Play' && nextConflicts !== prevConflicts)) renderPane()
 }
 
 /** Runs one command that changes the mods folder and shows the list it returns. */
@@ -5836,6 +5922,63 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       updateQuickGraphics()
       break
     }
+    case 'unlock-dlss5': {
+      try {
+        await invoke<boolean>('clear_nr_session_lock')
+        nrLockActive = false
+        syncNrLockCallout()
+        setNotice('DLSS 5 session lock cleared. DLSS 5 will run on the next launch.')
+      } catch (error) {
+        setNotice(error, true)
+      }
+      break
+    }
+    case 'disable-conflicting-mods': {
+      const names = [...(modList?.conflictingMods ?? [])]
+      if (!names.length || modsBusy) break
+      modsBusy = true
+      const request = ++modsRequest
+      const disabled: string[] = []
+      let failed = false
+      if (tab === 'Play' || tab === 'Mods') renderPane()
+      try {
+        for (const modName of names) {
+          const next = await invoke<ModList>('set_mod_enabled', { config, name: modName, enabled: false })
+          disabled.push(modName)
+          if (request === modsRequest) {
+            modList = next
+            modsError = undefined
+          }
+        }
+      } catch (error) {
+        failed = true
+        setNotice(error, true)
+      } finally {
+        modsBusy = false
+      }
+      if (failed) await refreshMods()
+      if (tab === 'Play' || tab === 'Mods') renderPane()
+      if (!failed && disabled.length) {
+        setNotice(`Disabled conflicting graphics mod(s): ${disabled.join(', ')}`)
+      }
+      break
+    }
+    case 'switch-to-native': {
+      setLaunchOptionValue('engine', 'native')
+      if (tab === 'Play') renderPane()
+      setNotice('Switched to Native PC Engine. First launch will prepare shaders once.')
+      break
+    }
+    case 'dismiss-native-hint': {
+      nativeHintDismissed = true
+      try {
+        localStorage.setItem('rsstudio.nativeHintDismissed', '1')
+      } catch {
+        // Ignore unavailable localStorage.
+      }
+      if (tab === 'Play') renderPane()
+      break
+    }
     case 'setup-recheck':
       nativeAsked = false
       nativeResult = ''
@@ -7004,6 +7147,7 @@ async function main(): Promise<void> {
   ])
   boot = started
   config = boot.config
+  activeProfileId = config.hardwareProfile || undefined
   if (config.language && config.language !== 'auto' && (!hadStoredLang || getLanguagePreference() === 'auto')) {
     await setLanguage(config.language).catch(() => {})
     document.querySelectorAll<HTMLSelectElement>('select[data-language]').forEach(s => {
@@ -7048,6 +7192,7 @@ async function main(): Promise<void> {
         if (process.kind === 'play') {
           void refreshBenchmark()
           void refreshSettings()
+          void refreshNrLock()
           if (tab === 'Setup') void refreshSetup()
         }
       }
@@ -7121,9 +7266,11 @@ async function main(): Promise<void> {
   void refreshReady()
   void refreshGameArtwork()
   void refreshSettings()
+  void refreshNrLock()
   void refreshBindings()
   void refreshVietHoa()
   void loadPs5PresetValues()
+  whenIdle('mods', () => void refreshMods())
   if (config.paths.larpExe) {
     whenIdle('runtimes', () => void refreshRuntimes(false))
   }

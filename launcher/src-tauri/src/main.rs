@@ -345,6 +345,16 @@ fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
 }
 
 #[tauri::command]
+fn nr_lock_status() -> bool {
+    process::nr_session_locked()
+}
+
+#[tauri::command]
+fn clear_nr_session_lock() -> Reply<bool> {
+    reply(process::clear_nr_session_lock())
+}
+
+#[tauri::command]
 async fn runtime_status(larp_exe: PathBuf) -> Reply<Vec<runtimes::Status>> {
     async_runtime::spawn_blocking(move || {
         let root = process::runtime_dir(&larp_exe).ok();
@@ -924,6 +934,8 @@ fn main() {
             reset_bindings,
             start_process,
             stop_process,
+            nr_lock_status,
+            clear_nr_session_lock,
             native_progress_action,
             runtime_status,
             install_runtimes,

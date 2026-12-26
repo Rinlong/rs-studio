@@ -848,6 +848,7 @@ pub(crate) fn apply_hardware_profile_for(
         .as_ref()
         .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && g.vram_bytes >= HIGH_STREAMING_MIN_VRAM_BYTES);
     let (profile_vals, console) = hardware_profile_values_for(profile_id, gpu)?;
+    let existing = load(data_dir).unwrap_or_default();
     let mut full: Values = SETTINGS
         .iter()
         .filter(|def| !def.ini_only() && !def.at_launch())
@@ -855,8 +856,20 @@ pub(crate) fn apply_hardware_profile_for(
         .map(|def| (def.key.into(), DEFAULT.into()))
         .collect();
     full.extend(profile_vals);
+    if matches!(profile_id, "ps5_pro" | "ultra")
+        && is_nvidia_12g
+        && existing.get("neural_rendering").map(String::as_str) == Some("on")
+    {
+        full.insert("neural_rendering".into(), "on".into());
+        if let Some(scale) = existing.get("neural_rendering_scale")
+            && valid_choice("neural_rendering_scale", scale)
+        {
+            full.insert("neural_rendering_scale".into(), scale.clone());
+        }
+    }
     let saved = backup_and_write(data_dir, |text| rewrite(&without_native_quality(text), &full))?;
 
+    config.hardware_profile = profile_id.into();
     config.launch.console = console.into();
     config.launch.mip_bias = None;
     config.launch.mip_bias_mode = "stable".into();
@@ -1572,5 +1585,41 @@ mod tests {
             assert_eq!(config.launch.lighting_split, "on", "{profile}");
             assert_eq!(config.launch.async_bvh_builds, "off", "{profile}");
         }
+    }
+
+    #[test]
+    fn apply_hardware_profile_persists_profile_id_and_preserves_dlss5_on_high_vram_rtx() {
+        let rtx4090 = Some(GpuPresetProfile {
+            vendor_id: VENDOR_NVIDIA,
+            vram_bytes: 24 << 30,
+            name: "NVIDIA GeForce RTX 4090".into(),
+        });
+        for profile in ["ps5_pro", "ultra"] {
+            let temp = tempfile::tempdir().unwrap();
+            let initial = Values::from([
+                ("neural_rendering".into(), "on".into()),
+                ("neural_rendering_scale".into(), "75%".into()),
+            ]);
+            save(temp.path(), &initial).unwrap();
+            let mut config = crate::config::Config::default();
+            let (saved, _) = apply_hardware_profile_for(temp.path(), &mut config, profile, rtx4090.clone()).unwrap();
+            assert_eq!(config.hardware_profile, profile);
+            let round_trip: crate::config::Config =
+                serde_json::from_slice(&serde_json::to_vec(&config).unwrap()).unwrap();
+            assert_eq!(round_trip.hardware_profile, profile);
+            assert_eq!(saved.get("neural_rendering").map(String::as_str), Some("on"), "{profile}");
+            assert_eq!(saved.get("neural_rendering_scale").map(String::as_str), Some("75%"), "{profile}");
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let initial = Values::from([
+            ("neural_rendering".into(), "on".into()),
+            ("neural_rendering_scale".into(), "75%".into()),
+        ]);
+        save(temp.path(), &initial).unwrap();
+        let mut config = crate::config::Config::default();
+        let (saved, _) = apply_hardware_profile_for(temp.path(), &mut config, "low", rtx4090).unwrap();
+        assert_eq!(config.hardware_profile, "low");
+        assert!(!saved.contains_key("neural_rendering"));
     }
 }
