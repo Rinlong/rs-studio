@@ -1,6 +1,6 @@
 # R&S Studio by rinphetamin
 
-**[Read in English (README.md)](README.md)** · **[Discord Cộng đồng](https://discord.gg/fbzK43NzhG)** · **[Ủng hộ PayPal](https://paypal.me/rinnin)** · **[Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
+**[Read in English (README.md)](README.md)** · **[Discord Cộng đồng](https://discord.gg/nmjyD93DR)** · **[Ủng hộ PayPal](https://paypal.me/rinnin)** · **[Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
 ![Phiên bản](https://img.shields.io/badge/phiên%20bản-v0.8.0-00aaff?style=flat-square)
 ![Giấy phép](https://img.shields.io/badge/giấy%20phép-GPL--3.0--or--later-blue?style=flat-square)
@@ -116,5 +116,5 @@ R&S Studio có thể dựng game thành chương trình Windows gốc ngay trên
 
 - **Giấy phép:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Ghi công mã nguồn mở: [ATTRIBUTION.md](ATTRIBUTION.md)
 - **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.8.0-source.zip` tại Release [`v0.8.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0)
-- **Discord cộng đồng:** https://discord.gg/fbzK43NzhG
+- **Discord cộng đồng:** https://discord.gg/nmjyD93DR
 - **Ủng hộ duy trì dự án:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · Chuyển khoản **VietQR (VietinBank)** ngay trong nút **Ủng hộ** trên launcher
