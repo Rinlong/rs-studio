@@ -220,11 +220,14 @@ fn forwarder() {
         arg.push(path);
         ["-C".into(), arg]
     });
-    let status = std::process::Command::new(var("RUSTC"))
-        .args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
-        .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
+    let mut cmd = std::process::Command::new(var("RUSTC"));
+    cmd.args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
+        .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"]);
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // (A debug record would name this machine's folders in the program.)
-        .args(["-C", "link-arg=/DEBUG:NONE"])
+        cmd.args(["-C", "link-arg=/DEBUG:NONE"]);
+    }
+    let status = cmd
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
@@ -242,7 +245,11 @@ fn main() {
     forwarder();
     // (What stands between AMD's compiler and the program: `src/render/guard.rs`.)
     println!("cargo:rerun-if-changed=guard");
-    cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+    {
+        cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
+    }
     let dir = Path::new("../../locales");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = std::fs::read_dir(dir)

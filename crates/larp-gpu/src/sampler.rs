@@ -26,14 +26,54 @@ pub(crate) fn aniso16_enabled() -> bool {
     *ON.get_or_init(|| parse_aniso16(std::env::var("LARP_ANISO_16").ok().as_deref()))
 }
 
+fn parse_aniso_all(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        ["1", "on", "true", "yes"]
+            .iter()
+            .any(|on| v.trim().eq_ignore_ascii_case(on))
+    })
+}
+
+pub(crate) fn aniso_all_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = parse_aniso_all(std::env::var("LARP_ANISO_ALL").ok().as_deref());
+        if on {
+            tracing::info!("samplers: upgrading trilinear mip samplers to 16x anisotropic (LARP_ANISO_ALL=1)");
+        }
+        on
+    })
+}
+
+/// Raises plain anisotropic samplers only, and when `aniso_all` is also enabled,
+/// upgrades plain trilinear mip samplers (`MinLOD < MaxLOD`) to 16x anisotropic.
+/// Comparison, minimum and maximum samplers keep the title's filter and ratio.
+/// (VODKA v0.9.0 951d0324e, larp-more-better, GPL-3.0-or-later).
+pub(crate) fn promote_with(
+    mut desc: D3D12_SAMPLER_DESC,
+    aniso16: bool,
+    aniso_all: bool,
+) -> D3D12_SAMPLER_DESC {
+    if aniso16 {
+        if desc.Filter == D3D12_FILTER_ANISOTROPIC {
+            desc.MaxAnisotropy = 16;
+        } else if aniso_all
+            && desc.Filter == D3D12_FILTER_MIN_MAG_MIP_LINEAR
+            && desc.MinLOD < desc.MaxLOD
+        {
+            desc.Filter = D3D12_FILTER_ANISOTROPIC;
+            desc.MaxAnisotropy = 16;
+        }
+    }
+    desc
+}
+
 /// Raises plain anisotropic samplers only: comparison, minimum and maximum
 /// ones keep the title's ratio (VODKA v0.9.0 951d0324e, larp-more-better,
 /// GPL-3.0-or-later).
-pub(crate) fn promote(mut desc: D3D12_SAMPLER_DESC, enabled: bool) -> D3D12_SAMPLER_DESC {
-    if enabled && desc.Filter == D3D12_FILTER_ANISOTROPIC {
-        desc.MaxAnisotropy = 16;
-    }
-    desc
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn promote(desc: D3D12_SAMPLER_DESC, enabled: bool) -> D3D12_SAMPLER_DESC {
+    promote_with(desc, enabled, false)
 }
 
 /// Signed 2.4 fixed-point secondary bias, already decoded by the title.
@@ -416,7 +456,7 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
         border: [f(17), f(18), f(19), f(20)],
     }
     .host();
-    promote(desc, aniso16_enabled())
+    promote_with(desc, aniso16_enabled(), aniso_all_enabled())
 }
 
 /// `desc`, made of `words` and biased, as a point sampler if the title asks
@@ -576,6 +616,44 @@ mod tests {
             assert_eq!(promote(d, false).MaxAnisotropy, 4);
             assert_eq!(promote(d, true).MaxAnisotropy, expected);
             assert_eq!(promote(d, true).Filter, filter);
+        }
+    }
+
+    #[test]
+    fn aniso_all_upgrades_only_plain_trilinear_mip_samplers() {
+        for raw in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no")] {
+            assert!(!parse_aniso_all(raw));
+        }
+        for raw in ["1", " ON ", "true", "Yes"] {
+            assert!(parse_aniso_all(Some(raw)));
+        }
+        let trilinear = D3D12_SAMPLER_DESC {
+            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            MaxAnisotropy: 1,
+            MinLOD: 0.0,
+            MaxLOD: 12.0,
+            ..Default::default()
+        };
+        // Default aniso_all=false leaves trilinear untouched.
+        let kept = promote_with(trilinear, true, false);
+        assert_eq!((kept.Filter, kept.MaxAnisotropy), (D3D12_FILTER_MIN_MAG_MIP_LINEAR, 1));
+        // Enabling aniso_all without aniso16 also leaves it untouched.
+        let no16 = promote_with(trilinear, false, true);
+        assert_eq!((no16.Filter, no16.MaxAnisotropy), (D3D12_FILTER_MIN_MAG_MIP_LINEAR, 1));
+        // Both enabled promotes plain trilinear mip sampler to 16x anisotropic.
+        let upgraded = promote_with(trilinear, true, true);
+        assert_eq!((upgraded.Filter, upgraded.MaxAnisotropy), (D3D12_FILTER_ANISOTROPIC, 16));
+        // Single-mip, point, bilinear-no-mip, comparison, minimum, and maximum stay untouched.
+        for d in [
+            D3D12_SAMPLER_DESC { MinLOD: 0.0, MaxLOD: 0.0, ..trilinear },
+            D3D12_SAMPLER_DESC { Filter: D3D12_FILTER_MIN_MAG_MIP_POINT, ..trilinear },
+            D3D12_SAMPLER_DESC { Filter: D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT, ..trilinear },
+            D3D12_SAMPLER_DESC { Filter: D3D12_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR, ..trilinear },
+            D3D12_SAMPLER_DESC { Filter: D3D12_FILTER_MINIMUM_MIN_MAG_MIP_LINEAR, ..trilinear },
+            D3D12_SAMPLER_DESC { Filter: D3D12_FILTER_MAXIMUM_MIN_MAG_MIP_LINEAR, ..trilinear },
+        ] {
+            let out = promote_with(d, true, true);
+            assert_eq!((out.Filter, out.MaxAnisotropy), (d.Filter, d.MaxAnisotropy));
         }
     }
 

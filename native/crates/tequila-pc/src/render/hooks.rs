@@ -26,7 +26,7 @@ use super::on256;
 use super::pool::{MORE, Pool};
 use super::present::FrameEnd;
 use super::screen::Screen;
-use super::recorder::{Inbox, Recorder, Renderer, Said, Work, waiting};
+use super::recorder::{Inbox, Recorder, Renderer, Said, Work};
 use super::sheet::Sheets;
 use super::stock::Stock;
 use super::submit::Submission;
@@ -301,10 +301,9 @@ fn barriers(b: usize, back: usize) {
     if unsafe { get::<u32>(b + block::GROUP_COUNT) } == 0 {
         return;
     }
-    // SAFETY: as above.
-    let said: Vec<Said> = unsafe { waiting(b) };
     if let Some(c) = STATE.get().and_then(|s| s.context(b - back)) {
-        c.inbox.put(said);
+        // SAFETY: as above.
+        unsafe { c.inbox.put_waiting(b) };
     }
 }
 

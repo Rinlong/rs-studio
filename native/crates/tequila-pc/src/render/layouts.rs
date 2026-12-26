@@ -272,27 +272,40 @@ fn barrier(resource: usize, from: Layout, to: Layout, range: Option<Range>) -> D
 
 /// One call's barriers: these waits, and these layouts change.
 fn put(list: &ID3D12GraphicsCommandList7, waits: &Waits, textures: &[D3D12_TEXTURE_BARRIER]) -> bool {
-    let waits: Vec<_> = waits.api().collect();
-    let mut groups = Vec::with_capacity(2);
-    if !waits.is_empty() {
-        groups.push(D3D12_BARRIER_GROUP {
+    let mut global = [D3D12_GLOBAL_BARRIER::default(); super::waits::MOST];
+    let mut nw = 0;
+    for g in waits.api() {
+        global[nw] = g;
+        nw += 1;
+    }
+    let empty_group = || D3D12_BARRIER_GROUP {
+        Type: D3D12_BARRIER_TYPE_GLOBAL,
+        NumBarriers: 0,
+        Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: std::ptr::null() },
+    };
+    let mut groups = [empty_group(), empty_group()];
+    let mut ng = 0;
+    if nw != 0 {
+        groups[ng] = D3D12_BARRIER_GROUP {
             Type: D3D12_BARRIER_TYPE_GLOBAL,
-            NumBarriers: waits.len() as u32,
-            Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: waits.as_ptr() },
-        });
+            NumBarriers: nw as u32,
+            Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: global.as_ptr() },
+        };
+        ng += 1;
     }
     if !textures.is_empty() {
-        groups.push(D3D12_BARRIER_GROUP {
+        groups[ng] = D3D12_BARRIER_GROUP {
             Type: D3D12_BARRIER_TYPE_TEXTURE,
             NumBarriers: textures.len() as u32,
             Anonymous: D3D12_BARRIER_GROUP_0 { pTextureBarriers: textures.as_ptr() },
-        });
+        };
+        ng += 1;
     }
-    if !groups.is_empty() {
+    if ng != 0 {
         // SAFETY: the arrays live for the call, the textures in the tracker's states.
-        unsafe { list.Barrier(&groups) };
+        unsafe { list.Barrier(&groups[..ng]) };
     }
-    !groups.is_empty()
+    ng != 0
 }
 
 /// Copies the parts of a texture whose twins take over, or give back.
@@ -405,41 +418,66 @@ pub(crate) struct Tracker {
     emitted: bool,
     /// Textures with a plane that is not where the title said, because the dispatch before did nothing to it ([`Self::does`]).
     behind: Vec<u32>,
+    /// Reusable buffers for `emit_said` and `bind` to avoid per-draw heap allocations.
+    scratch_starts: Vec<usize>,
+    scratch_before: Vec<D3D12_TEXTURE_BARRIER>,
+    scratch_after: Vec<D3D12_TEXTURE_BARRIER>,
+    scratch_bound: Vec<Bound>,
     pub(crate) counts: Counts,
 }
 
 impl Tracker {
-    /// Changes the layout of a part: one barrier where all of it was in one layout, else one for each subresource.
-    fn turn(pending: &mut Pending, waits: &mut Waits, state: &mut State, range: Range, to: impl Fn(usize) -> Layout) {
-        let [mips, slices, _] = shape(&state.tex);
-        let resource = windows::core::Interface::as_raw(&state.tex.resource) as usize;
-        let twins = state.tex.twins.each_ref().map(|t| t.as_ref().map_or(0, |t| windows::core::Interface::as_raw(t) as usize));
+    /// Changes the layout of a part using disjoint fields so callers can read `state.want` without cloning.
+    #[expect(clippy::too_many_arguments, reason = "disjoint borrow of State fields avoids cloning want")]
+    fn turn_parts(
+        pending: &mut Pending,
+        waits: &mut Waits,
+        tex: &Tex,
+        now: &mut [Layout],
+        wrote: &mut bool,
+        drawn: &mut bool,
+        tested: &mut bool,
+        range: Range,
+        to: impl Fn(usize) -> Layout,
+    ) {
+        let [mips, slices, _] = shape(tex);
+        let resource = windows::core::Interface::as_raw(&tex.resource) as usize;
+        let twins = tex.twins.each_ref().map(|t| t.as_ref().map_or(0, |t| windows::core::Interface::as_raw(t) as usize));
         let of = [mips, slices];
         let mut each = range.each(mips, slices);
         let Some(first) = each.next() else { return };
-        state.wrote |= range.each(mips, slices).any(|i| to(i) != Layout::Home);
-        range.each(mips, slices).for_each(|i| state.marks(to(i)));
-        let (from, target) = (state.now[first], to(first));
-        let alike = each.all(|i| state.now[i] == from && to(i) == target);
+        *wrote |= range.each(mips, slices).any(|i| to(i) != Layout::Home);
+        for i in range.each(mips, slices) {
+            let layout = to(i);
+            *drawn |= matches!(layout, Layout::Written | Layout::Target | Layout::Depth);
+            *tested |= layout == Layout::DepthRead;
+        }
+        let (from, target) = (now[first], to(first));
+        let alike = each.all(|i| now[i] == from && to(i) == target);
         if alike {
             if from != target {
-                let whole = range == Range::whole(&state.tex);
+                let whole = range == Range::whole(tex);
                 if pending.push(Change { resource, twins, of, from, to: target, range: (!whole).then_some(range), anew: [false; 2] }) {
                     waits.all();
                 }
-                range.each(mips, slices).for_each(|i| state.now[i] = target);
+                range.each(mips, slices).for_each(|i| now[i] = target);
             }
             return;
         }
         for i in range.each(mips, slices) {
-            let (from, to) = (state.now[i], to(i));
+            let (from, to) = (now[i], to(i));
             if from != to {
                 if pending.push(Change { resource, twins, of, from, to, range: Some(Range::one(i as u32, mips, slices)), anew: [false; 2] }) {
                     waits.all();
                 }
-                state.now[i] = to;
+                now[i] = to;
             }
         }
+    }
+
+    /// Changes the layout of a part: one barrier where all of it was in one layout, else one for each subresource.
+    fn turn(pending: &mut Pending, waits: &mut Waits, state: &mut State, range: Range, to: impl Fn(usize) -> Layout) {
+        Self::turn_parts(pending, waits, &state.tex, &mut state.now, &mut state.wrote, &mut state.drawn, &mut state.tested, range, to);
     }
 
     fn entry(&mut self, tex: &Arc<Tex>) -> &mut State {
@@ -532,11 +570,15 @@ impl Tracker {
         }
         if !same {
             // What is no target any more goes back; what stays one keeps its layout.
-            let before = std::mem::take(&mut self.bound);
+            let mut before = std::mem::take(&mut self.scratch_bound);
+            std::mem::swap(&mut self.bound, &mut before);
             for b in before.iter().filter(|b| !targets.iter().any(|t| t.tex.id == b.tex.id && t.range == b.range)) {
                 self.back(b);
             }
-            self.bound = targets.to_vec();
+            before.clear();
+            self.scratch_bound = before;
+            self.bound.clear();
+            self.bound.extend_from_slice(targets);
         }
         for b in targets {
             self.entry(&b.tex);
@@ -557,8 +599,18 @@ impl Tracker {
 
     fn back(&mut self, b: &Bound) {
         if let Some(state) = self.states.get_mut(&b.tex.id) {
-            let want = state.want.clone();
-            Self::turn(&mut self.pending, &mut self.waits, state, b.range, |i| want[i]);
+            let want = &state.want;
+            Self::turn_parts(
+                &mut self.pending,
+                &mut self.waits,
+                &state.tex,
+                &mut state.now,
+                &mut state.wrote,
+                &mut state.drawn,
+                &mut state.tested,
+                b.range,
+                |i| want[i],
+            );
         }
     }
 
@@ -572,8 +624,18 @@ impl Tracker {
     /// What was at home for a command goes back to what the engine said.
     pub(crate) fn after_visit(&mut self, tex: &Arc<Tex>, range: Range) {
         if let Some(state) = self.states.get_mut(&tex.id) {
-            let want = state.want.clone();
-            Self::turn(&mut self.pending, &mut self.waits, state, range, |i| want[i]);
+            let want = &state.want;
+            Self::turn_parts(
+                &mut self.pending,
+                &mut self.waits,
+                &state.tex,
+                &mut state.now,
+                &mut state.wrote,
+                &mut state.drawn,
+                &mut state.tested,
+                range,
+                |i| want[i],
+            );
         }
         if self.bound.iter().any(|b| b.tex.id == tex.id) {
             self.settled = false;
@@ -613,8 +675,19 @@ impl Tracker {
         for state in self.states.values_mut() {
             if state.want.iter().any(|w| *w != Layout::Home) {
                 self.counts.entered += 1;
-                let (whole, want) = (Range::whole(&state.tex), state.want.clone());
-                Self::turn(&mut self.pending, &mut self.waits, state, whole, |i| want[i]);
+                let whole = Range::whole(&state.tex);
+                let want = &state.want;
+                Self::turn_parts(
+                    &mut self.pending,
+                    &mut self.waits,
+                    &state.tex,
+                    &mut state.now,
+                    &mut state.wrote,
+                    &mut state.drawn,
+                    &mut state.tested,
+                    whole,
+                    |i| want[i],
+                );
             }
         }
     }
@@ -670,7 +743,9 @@ impl Tracker {
 
     /// Nothing recorded in the list is worth running: it is as if it had not begun (nothing was sent, everything is at home).
     pub(crate) fn forget(&mut self) {
-        self.pending = Pending::default();
+        self.pending.changes.clear();
+        self.pending.before.clear();
+        self.pending.batch = 0;
         self.waits.clear();
     }
 
@@ -706,13 +781,16 @@ impl Tracker {
             return;
         }
         self.emitted = true;
-        let changes = std::mem::take(&mut self.pending.changes);
-        let mut starts = std::mem::take(&mut self.pending.before);
-        starts.push(self.pending.batch);
+        let Tracker { pending, waits, scratch_starts: starts, scratch_before: before, scratch_after: after, counts, .. } = self;
+        let changes = &pending.changes;
+        starts.clear();
+        starts.extend_from_slice(&pending.before);
+        starts.push(pending.batch);
         for (n, &from) in starts.iter().enumerate() {
             let of = &changes[from..starts.get(n + 1).copied().unwrap_or(changes.len())];
             // What hands texels to twins or back has the copy between two barriers: both sides at home, then where they go.
-            let (mut before, mut after) = (Vec::with_capacity(of.len()), Vec::new());
+            before.clear();
+            after.clear();
             for c in of {
                 if !c.hands_over() {
                     before.push(barrier(c.resource, c.from, c.to, c.range));
@@ -735,23 +813,25 @@ impl Tracker {
             }
             let hands = of.iter().filter(|c| c.copies()).count() as u64;
             if hands == 0 {
-                before.append(&mut after);
+                before.append(after);
             } else {
-                self.waits.all();
+                waits.all();
             }
-            self.counts.emitted += u64::from(put(list, &self.waits, &before));
-            self.waits.clear();
+            counts.emitted += u64::from(put(list, waits, before));
+            waits.clear();
             if hands != 0 {
                 of.iter().filter(|c| c.copies()).for_each(|c| hand_over(list, c));
-                self.counts.handed += hands;
-                self.waits.all();
-                self.counts.emitted += u64::from(put(list, &self.waits, &after));
-                self.waits.clear();
+                counts.handed += hands;
+                waits.all();
+                counts.emitted += u64::from(put(list, waits, after));
+                waits.clear();
             }
         }
-        self.counts.textures += changes.len() as u64;
-        self.waits.clear();
-        self.pending.batch = 0;
+        counts.textures += changes.len() as u64;
+        waits.clear();
+        pending.changes.clear();
+        pending.before.clear();
+        pending.batch = 0;
     }
 }
 

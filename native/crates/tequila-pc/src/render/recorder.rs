@@ -135,22 +135,37 @@ impl Inbox {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).extend(said);
         self.1.store(true, Release);
     }
-    fn take(&self) -> Vec<Said> {
-        if self.1.swap(false, Acquire) { std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner())) } else { Vec::new() }
+    /// Drains barriers straight from the engine's block into the inbox queue without a temporary `Vec`.
+    ///
+    /// # Safety
+    /// `b` is a block of a context of the engine's, on the thread that records into it.
+    pub(crate) unsafe fn put_waiting(&self, b: usize) {
+        let mut queue = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let before = queue.len();
+        // SAFETY: the caller's.
+        unsafe { waiting_into(b, &mut queue) };
+        if queue.len() > before {
+            self.1.store(true, Release);
+        }
+    }
+    fn drain_into(&self, dst: &mut Vec<Said>) {
+        if self.1.load(Acquire) && self.1.swap(false, Acquire) {
+            let mut queue = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            dst.append(&mut queue);
+        }
     }
 }
 
-/// The barriers that wait in the engine's block at `b`; they are taken out of it.
+/// Appends the barriers that wait in the engine's block at `b` into `said`; they are taken out of it.
 ///
 /// # Safety
 /// `b` is a block of a context of the engine's, on the thread that records into it.
-pub(crate) unsafe fn waiting(b: usize) -> Vec<Said> {
+pub(crate) unsafe fn waiting_into(b: usize, said: &mut Vec<Said>) {
     // SAFETY: the caller's; groups and records as the engine wrote them ([`block`]).
     unsafe {
         let groups = get::<u32>(b + block::GROUP_COUNT);
-        let mut said = Vec::new();
         if groups == 0 {
-            return said;
+            return;
         }
         for g in 0..groups as usize {
             let group = b + block::GROUPS + 16 * g;
@@ -174,8 +189,19 @@ pub(crate) unsafe fn waiting(b: usize) -> Vec<Said> {
         }
         ((b + block::GROUP_COUNT) as *mut [u64; 2]).write([0; 2]);
         ((b + block::GROUP_ROOM) as *mut u64).write(0);
-        said
     }
+}
+
+/// The barriers that wait in the engine's block at `b`; they are taken out of it.
+///
+/// # Safety
+/// `b` is a block of a context of the engine's, on the thread that records into it.
+#[allow(dead_code)]
+pub(crate) unsafe fn waiting(b: usize) -> Vec<Said> {
+    let mut said = Vec::new();
+    // SAFETY: the caller's.
+    unsafe { waiting_into(b, &mut said) };
+    said
 }
 
 /// Who keeps our lists and runs them in the engine's order ([`super::submit`]).
@@ -702,6 +728,10 @@ pub(crate) struct Recorder {
     apart: Vec<Vec<structures::Build>>,
     /// The copies programs read in place of textures, and which state of them this is ([`overlap::known_since`]).
     known: (u64, Arc<overlap::Known>),
+    /// Reusable buffer for draining barrier records in [`Self::barriers`].
+    said: Vec<Said>,
+    /// Reusable buffer for assembling table words in [`Self::words`].
+    scratch_words: Vec<u32>,
 }
 
 /// Reads a `T` of the context.
@@ -777,6 +807,8 @@ impl Recorder {
             bench: None,
             apart: Vec::new(),
             known: Default::default(),
+            said: Vec::new(),
+            scratch_words: Vec::new(),
         })
     }
 
@@ -1255,10 +1287,12 @@ impl Recorder {
     /// See [`Self::begin`].
     pub(crate) unsafe fn barriers(&mut self) {
         // (What was written down came before any barrier that waits now.)
-        let mut said = self.inbox.take();
+        let mut said = std::mem::take(&mut self.said);
+        said.clear();
+        self.inbox.drain_into(&mut said);
         // SAFETY: the caller's.
-        said.extend(unsafe { waiting(self.block) });
-        for s in said {
+        unsafe { waiting_into(self.block, &mut said) };
+        for s in said.drain(..) {
             self.note(|| format!("SAID {s:x?}"));
             match s {
                 Said::First { object, range, written } => self.first_use(object, range, written),
@@ -1277,6 +1311,7 @@ impl Recorder {
                 Said::Everything => self.tracker.memory(),
             }
         }
+        self.said = said;
     }
 
     /// What comes waits for what was before it.
@@ -2177,7 +2212,14 @@ impl Recorder {
     /// Brings table `i` of a pipe up to date: a ready one of the engine's, or the entries of what is bound to the engine's slots now.
     unsafe fn table(&mut self, pipe: Pipe, n: usize, i: usize, roots: &Roots) {
         let Some(layout) = roots.layout(i) else {
-            self.tables[n][i] = Table { dirty: true, run: NONE, ..Default::default() };
+            let t = &mut self.tables[n][i];
+            t.layout = 0;
+            t.ready = 0;
+            t.dirty = true;
+            t.run = NONE;
+            t.stamp = 0;
+            t.cells.clear();
+            t.words.clear();
             return;
         };
         let ready: u64 = ctx!(self, pipe.values().0 + 8 * i);
@@ -2572,7 +2614,9 @@ impl Recorder {
                 self.tables[n][i].cells.len() as u32
             };
             // (Looked up first: a view made on the way takes room of the ring, not of the words.)
-            let mut words = Vec::with_capacity(count as usize);
+            let mut words = std::mem::take(&mut self.scratch_words);
+            words.clear();
+            words.reserve(count as usize);
             for e in 0..count {
                 let c = self.cell(n, i, e);
                 let word = if let Some(&(_, to)) = copies.iter().find(|c| c.0 == e) {
@@ -2599,6 +2643,7 @@ impl Recorder {
             }
             let (at, to) = self.room(u64::from(count.max(1)) * 4, 16);
             std::ptr::copy_nonoverlapping(words.as_ptr(), to, words.len());
+            self.scratch_words = words;
             self.tally.table_words += u64::from(count);
             if copies.is_empty() {
                 self.tables[n][i].words.push((packed, whose, at));

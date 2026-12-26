@@ -41,7 +41,7 @@ const ACCESSES: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x200 
 const TOGETHER: [u32; 5] = [0x80 | 0x400 | 0x800 | 0x10, 0x80 | 0x800 | 0x40 | 0x2000 | 0x1_0000, 0x8, 0x20 | 0x40, 0x1000];
 
 /// More different waits than this at one place, and it is waited for everything.
-const MOST: usize = 6;
+pub(crate) const MOST: usize = 6;
 
 /// The engine's bits, by the stages Direct3D takes them with. A union of stages permits the union of their accesses.
 fn valid(sync: u32, access: u32) -> bool {
@@ -174,40 +174,62 @@ pub(crate) fn exact() -> bool {
 }
 
 /// The waits in front of the next command.
-#[derive(Default)]
-pub(crate) struct Waits(Vec<Wait>);
+#[derive(Clone, Copy)]
+pub(crate) struct Waits {
+    items: [Wait; MOST],
+    len: usize,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self { items: [Wait::FULL; MOST], len: 0 }
+    }
+}
 
 impl Waits {
     pub(crate) fn add(&mut self, w: Wait) {
-        if self.0.iter().any(|o| o.covers(&w)) {
+        if self.items[..self.len].iter().any(|o| o.covers(&w)) {
             return;
         }
-        self.0.retain(|o| !w.covers(o));
-        if let Some((o, both)) = self.0.iter_mut().find_map(|o| o.with(&w).map(|both| (o, both))) {
+        let mut keep = 0;
+        for i in 0..self.len {
+            if !w.covers(&self.items[i]) {
+                self.items[keep] = self.items[i];
+                keep += 1;
+            }
+        }
+        self.len = keep;
+        if let Some((o, both)) = self.items[..self.len].iter_mut().find_map(|o| o.with(&w).map(|both| (o, both))) {
             *o = both;
-        } else if self.0.len() == MOST {
+        } else if self.len == MOST {
             self.all();
         } else {
-            self.0.push(w);
+            self.items[self.len] = w;
+            self.len += 1;
         }
     }
 
     /// For everything.
     pub(crate) fn all(&mut self) {
-        self.0.clear();
-        self.0.push(Wait::FULL);
+        self.items[0] = Wait::FULL;
+        self.len = 1;
     }
 
     pub(crate) fn none(&self) -> bool {
-        self.0.is_empty()
+        self.len == 0
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.len = 0;
     }
 
     pub(crate) fn api(&self) -> impl Iterator<Item = D3D12_GLOBAL_BARRIER> + '_ {
-        self.0.iter().map(Wait::api)
+        self.items[..self.len].iter().map(Wait::api)
+    }
+
+    #[cfg(test)]
+    fn as_slice(&self) -> &[Wait] {
+        &self.items[..self.len]
     }
 }
 
@@ -256,27 +278,55 @@ mod tests {
     #[test]
     fn waits_of_one_place_become_few_and_none_is_lost() {
         let mut all = Waits::default();
+        assert!(all.none());
         let one = Wait::of([COMPUTE, COMPUTE], [WRITTEN, READ]).unwrap();
         all.add(one);
         all.add(one);
-        assert_eq!(all.0, [one]);
+        assert_eq!(all.as_slice(), [one]);
         all.add(Wait::of([COMPUTE, COMPUTE], [WRITTEN, WRITTEN]).unwrap());
-        assert_eq!(all.0, [Wait { sync: [COMPUTE; 2], access: [WRITTEN, READ | WRITTEN] }]);
+        assert_eq!(all.as_slice(), [Wait { sync: [COMPUTE; 2], access: [WRITTEN, READ | WRITTEN] }]);
         // Other stages: beside it.
         all.add(Wait::of([COMPUTE, PIXEL], [WRITTEN, READ]).unwrap());
-        assert_eq!(all.0.len(), 2);
+        assert_eq!(all.as_slice().len(), 2);
         // All shaders' covers both.
         all.add(Wait::of([SHADING, SHADING], [WRITTEN, READ | WRITTEN]).unwrap());
-        assert_eq!(all.0.len(), 1);
+        assert_eq!(all.as_slice().len(), 1);
         all.add(Wait::FULL);
-        assert_eq!(all.0, [Wait::FULL]);
+        assert_eq!(all.as_slice(), [Wait::FULL]);
         all.add(one);
-        assert_eq!(all.0, [Wait::FULL]);
+        assert_eq!(all.as_slice(), [Wait::FULL]);
         all.clear();
         assert!(all.none());
         for i in 0..=MOST as u32 {
             all.add(Wait { sync: [1 << [2, 3, 4, 5, 6, 7, 9][i as usize], 0x400], access: [0, 0] });
         }
-        assert_eq!(all.0, [Wait::FULL]);
+        assert_eq!(all.as_slice(), [Wait::FULL]);
+    }
+
+    #[test]
+    fn inline_waits_subsumes_multiple_and_keeps_exact_capacity_before_full() {
+        let mut all = Waits::default();
+        let stages = [4u32, 8, 16, 32, 64, 128];
+        for (i, &s) in stages.iter().enumerate() {
+            all.add(Wait { sync: [s, 0x400], access: [0, 0] });
+            assert_eq!(all.as_slice().len(), i + 1);
+            assert!(!all.none());
+        }
+        // Adding one more distinct wait escalates to Wait::FULL.
+        all.add(Wait { sync: [0x200, 0x400], access: [0, 0] });
+        assert_eq!(all.as_slice(), [Wait::FULL]);
+        // Clearing resets len without disturbing subsequent additions.
+        all.clear();
+        assert!(all.none());
+        assert_eq!(all.api().count(), 0);
+        // Subsuming two distinct entries collapses them into one.
+        let a = Wait::of([VERTEX, PIXEL], [READ, WRITTEN]).unwrap();
+        let b = Wait::of([COMPUTE, PIXEL], [READ, WRITTEN]).unwrap();
+        all.add(a);
+        all.add(b);
+        assert_eq!(all.as_slice().len(), 2);
+        let covering = Wait::of([SHADING, PIXEL], [READ, WRITTEN]).unwrap();
+        all.add(covering);
+        assert_eq!(all.as_slice(), [covering]);
     }
 }
