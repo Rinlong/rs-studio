@@ -7,12 +7,12 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.8.0** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher (forked from **Tequila v0.7.1**), built for clean visuals, stable frame pacing, tuned hardware profiles, synchronized multi-language **F10** in-game settings, and easy mod/localization management on NVIDIA RTX GPUs (8 GB to 16 GB+).
+**R&S Studio by rinphetamin v0.8.0** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, synchronized multi-language **F10** in-game settings, and effortless mod management on NVIDIA RTX GPUs (8 GB to 16 GB+).
 
 > **GPU support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are **not supported**.
 
-> **Free and open-source, GPL-3.0-or-later** ([LICENSE](LICENSE)). R&S Studio builds on **Tequila**, **VODKA**, **Hustler**, **Darner**, **LarpSandwich Native**, and other open-source projects: full credit is recorded in [ATTRIBUTION.md](ATTRIBUTION.md).  
-> **No game files, copyrighted assets, `render.pack`/`render.pipelines`, or proprietary NVIDIA/AMD/Intel runtime DLLs are distributed in this repository or its core release ZIP.**
+> **Free and open-source, GPL-3.0-or-later** ([LICENSE](LICENSE)). Full third-party and open-source credits are listed in [ATTRIBUTION.md](ATTRIBUTION.md).  
+> **No game files, `render.pack`/`render.pipelines`, personal saves, or proprietary NVIDIA/AMD/Intel runtime DLLs are distributed in this repository or its core release.**
 
 ---
 
@@ -39,32 +39,30 @@
 
 ---
 
-## Which Download Should I Pick?
+## Which Release Should I Download?
 
-Go to **[Releases](https://github.com/Rinlong/rs-studio/releases/latest)**:
+Pick **one** release — no extra merging needed:
 
-| File | Required? | Size | What's inside |
+| Edition | Release Page | Download File | Best For |
 |---|---|---|---|
-| **`rs-studio-win64.zip`** | **Yes (everyone)** | Portable core | `rinphetamin-launcher.exe`, `rinphetamin.exe`, `native/` core DLL/tool + `D3D12Core.dll`, `SDL3.dll`, clean VODKA-compatible VISE mod loader core, `shader-replace/`, `ultrawide/`, licenses & docs. Zero personal saves, zero game data, zero proprietary GPU DLLs. |
-| **`RSStudio-VietHoa-v2.1.zip`** | Optional (VN players) | Separate addon | `packages/viethoa/` (`rinphetamin-VietHoa.dll`, Vietnamese font, and v2.1 localized `.dtx` databases). Excluded from the Git source tree. |
-| **`SHA256SUMS.txt`** | Recommended | Tiny text | SHA-256 checksums to verify both ZIP archives before extracting. |
+| **Standard Edition (International)** | **[`v0.8.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, clean VODKA-compatible VISE mod loader, `shader-replace/`, `ultrawide/`). |
+| **Vietnamese All-in-One Edition** | **[`v0.8.0-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
+
+Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each release.
 
 ---
 
-## What's New in v0.8.0
+## Highlights in v0.8.0
 
-No upstream shader rebuild is required when updating from compatible builds; your saves and `settings.ini` stay safe.
-
-- **PS5 Pro Game Hub + Activity Cards UI:** redesigned launcher layout with read-only artwork loading from your own game folder (`xbs_splash.png` / `xbs_logo_480.png`) and bundled PS5 Pro fallback art.
-- **3D Flip-Zoom-Spin Intro:** `1080°` animated chrome emblem intro with orbital rings and flare transition.
+- **PS5 Pro Game Hub + Activity Cards UI:** sleek desktop launcher loading artwork read-only from your game folder (`xbs_splash.png` / `xbs_logo_480.png`) with bundled PS5 Pro fallback art and large, legible typography.
+- **3D Flip-Zoom-Spin Intro:** animated `1080°` chrome emblem intro with orbital rings and flare transition.
+- **Built-in 1-Click Auto-Updater:** checks `Rinlong/rs-studio` GitHub Releases, verifies SHA-256 checksums, and updates cleanly while keeping your saves, mods, and settings.
 - **Hardware Profiles:** tuned presets for **Entry (8–10 GB)**, **Balanced (12 GB)**, and **High-End (16 GB+)** alongside **Series S / Series X / PS5 Pro** console profiles.
 - **6 Launcher Languages + Synchronized F10 Overlay:** `vi`, `en`, `zh`, `ru`, `es`, `fr` synchronized directly between the launcher and the in-game `F10` settings menu.
-- **1-Click Vietnamese Pack Manager (`viethoa-dll/`):** enable, disable, install, or uninstall the optional `RSStudio-VietHoa` v2.1 pack from the **Mods** tab without modifying the game folder.
+- **1-Click Vietnamese Pack Manager (`viethoa-dll/`):** install, toggle, or uninstall `RSStudio-VietHoa` v2.1 right from the **Mods** tab without modifying the game folder.
 - **VODKA-Compatible Mod Core:** includes clean `xinput1_4.dll`, `vise_core.dll`, `vise-luau.asi`, `vise-textures.asi`, and `vise-vfs.asi` with zero bundled personal gameplay mods.
-- **Save & Config Migration:** import saves and settings from **VODKA** or **Tequila**.
-- **Discord Rich Presence:** displays *Grand Theft Auto VI* activity natively (can be disabled in Settings).
-
-Full release history (including Tequila v0.7.1 and earlier): [CHANGELOG.md](CHANGELOG.md).
+- **Save & Config Migration:** import existing saves (`data\7952987A`) and settings safely.
+- **Discord Rich Presence & Community:** native *Grand Theft Auto VI* activity status and quick Discord / Support access in the top bar.
 
 ---
 
@@ -82,14 +80,11 @@ Full release history (including Tequila v0.7.1 and earlier): [CHANGELOG.md](CHAN
 
 ## Quick Start (5 Steps)
 
-1. **Extract** `rs-studio-win64.zip` into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract it into the game folder or `Program Files`.
-2. **Verify (optional):** compare `Get-FileHash .\rs-studio-win64.zip -Algorithm SHA256` against `SHA256SUMS.txt`.
-3. **Launch** `Start-RS-Studio.cmd` or `rinphetamin-launcher.exe`.
-4. **Select your game folder** in **Play / PC Setup**, then open the **Runtimes** tab and download the official GPU runtime packages (DLSS / FSR / XeSS / Streamline) in 1 click directly from NVIDIA / AMD / Intel / GitHub.
-5. **Choose a Hardware Profile** (or Console Profile: Series S / Series X / PS5 Pro), verify diagnostics in **PC Setup**, and press **Play**.
-
-- **Migrating from VODKA or Tequila:** use the migration option inside the launcher to copy your existing saves (`data\7952987A`) and settings safely.
-- **Updating later:** extract the new `rs-studio-win64.zip` over the existing folder (or use the in-app updater if `RS_STUDIO_UPDATE_REPO` is configured). Your `data\`, `mods\`, and `launcher-config.json` are kept.
+1. **Download & extract** either `rs-studio-win64.zip` (`v0.8.0`) or `rs-studio-win64-viethoa.zip` (`v0.8.0-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
+2. **Launch** `Start-RS-Studio.cmd` or `rinphetamin-launcher.exe`.
+3. **Select your game folder** in **Play / PC Setup**, then open the **Runtimes** tab and download the official GPU runtime packages (DLSS / FSR / XeSS / Streamline) in 1 click.
+4. *(Vietnamese All-in-One Edition only)* Open the **Mods** tab and click **Cài Việt hóa 1-Click** — everything is already inside the folder.
+5. **Choose a Hardware Profile** (or Series S / Series X / PS5 Pro), verify diagnostics in **PC Setup**, and press **Play**.
 
 ---
 
@@ -108,43 +103,27 @@ R&S Studio can run the game as a native Windows program built locally on your PC
 
 ---
 
-## Mods & Optional Vietnamese Localization Pack
-
-- **General `.asi` / Luau / VFS mods:** drop VODKA-compatible mods into `mods\` or `plugins\`. Toggle and manage them from the **Mods** tab.
-- **Optional `RSStudio-VietHoa-v2.1.zip`:**
-  1. Extract `RSStudio-VietHoa-v2.1.zip` directly into your `RS-Studio` folder (so `packages\viethoa\rinphetamin-VietHoa.dll` and `packages\viethoa\RSStudio-VietHoa\` are in place).
-  2. Open `rinphetamin-launcher.exe` → **Mods** tab → click **Install 1-Click Việt hóa** (*Cài Việt hóa 1-Click*).
-  3. Set the launcher language to **Tiếng Việt** so both the launcher UI and in-game `F10` overlay match automatically.
-
----
-
 ## In-Game Settings (`F10`) & Troubleshooting
 
 - **Keys:** `F10` opens/closes the in-game settings overlay (synchronized with the launcher language). `F9` toggles the performance overlay. `F11` dismisses alerts.
-- **First-session stutter:** normal while pipelines warm up; let **Building pipelines** finish or enable the prewarmed pipeline flow in Native mode.
-- **Low FPS / VRAM spikes on 8–10 GB cards:** switch to the **Entry (8–10 GB)** hardware profile, use **DLSS Quality/Balanced**, keep **Series S** or lower **Max Ray Tracing**, and disable pipeline RAM retention if system RAM is 16 GB.
+- **First-session stutter:** normal while pipelines warm up; let **Building pipelines** finish in Native mode.
+- **Low FPS / VRAM spikes on 8–10 GB cards:** switch to the **Entry (8–10 GB)** hardware profile, use **DLSS Quality/Balanced**, keep **Series S** or turn off **Max Ray Tracing**, and disable pipeline RAM retention if system RAM is 16 GB.
 - **Resizable BAR:** enable Above 4G Decoding and Resizable BAR in BIOS for best native renderer throughput.
 - **Ultrawide (21:9 / 32:9):** pick your aspect ratio or resolution (`2560×1080`, `3440×1440`, `3840×1600`, `5120×1440`) in **Settings → Graphics**; `ultrawide\uw-options.ini` is bundled.
-- **Windows ASLR / low-address errors:** keep Windows memory integrity defaults or add the launcher folder to antivirus exclusions if a mod DLL is quarantined.
-- **Logs & diagnostics:** open the **Console** tab → **Open Logs Folder** to inspect `rinphetamin.log` and `rinphetamin-native.log` before reporting an issue.
-
-Further technical docs: [docs/mods.md](docs/mods.md), [docs/frame-warp.md](docs/frame-warp.md), [docs/native-version.md](docs/native-version.md), [docs/RECOMMENDED_CONFIG.md](docs/RECOMMENDED_CONFIG.md).
+- **Antivirus / logs:** open **Console → Open Logs Folder** (`rinphetamin.log`, `rinphetamin-native.log`) and add the launcher folder to Windows Defender exclusions if any mod DLL is flagged.
 
 ---
 
 ## Building from Source (Windows x64)
 
-Requirements:
-- Rust toolchain (`x86_64-pc-windows-msvc`) — see `rust-toolchain.toml`
-- LLVM / Clang, Windows SDK (`dxc.exe`)
-- Node.js 22+ & `npm` (for the Tauri launcher UI)
+Full GPL-3.0 corresponding source code is published in `rs-studio-v0.8.0-source.zip` under [`v0.8.0`](https://github.com/Rinlong/rs-studio/releases/tag/v0.8.0).
+
+Requirements: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ & `npm`.
 
 ```powershell
-# Optional: enable in-launcher GitHub updater for your fork
 $env:RS_STUDIO_UPDATE_REPO = "Rinlong/rs-studio"
-$env:TEQUILA_BUILD_ID = "rsstudio0080-20261226000000"
 
-# 1. Classic runtime binary
+# 1. Classic runtime
 cargo build --release --locked --target x86_64-pc-windows-msvc -p larp --bin rinphetamin
 
 # 2. Launcher frontend + Tauri binary
@@ -155,46 +134,21 @@ Push-Location src-tauri
 cargo build --release
 Pop-Location; Pop-Location
 
-# 3. Native workspace (native/)
+# 3. Native workspace
 Push-Location native
 cargo build --release --target x86_64-pc-windows-msvc
 Pop-Location
 
-# 4. Optional Vietnamese localization hook DLL
+# 4. Vietnamese localization hook DLL
 Push-Location viethoa-dll
 cargo build --release --target x86_64-pc-windows-msvc
 Pop-Location
 ```
 
-For clean release archive staging & verification, see `../tools/package_github_release.ps1` (outside the upstream `src/` tree) or `scripts/build-release.ps1`.
-
 ---
 
-## Repository Layout
+## License & Support
 
-| Path | Description |
-|---|---|
-| `apps/` | Main runtime executable (`larp` / `rinphetamin.exe`) |
-| `crates/` | Core D3D12 translation, shader translator, GPU overlay, audio, and pack crates |
-| `launcher/` | Tauri v2 + TypeScript desktop launcher (PS5 Pro Game Hub UI, i18n, updater, Discord RPC) |
-| `native/` | Standalone native PC renderer workspace (from Hustler, Darner & LarpSandwich Native) |
-| `viethoa-dll/` | Optional Vietnamese localization hook DLL (`rinphetamin-VietHoa.dll`) — source only |
-| `shaders/` | Custom shader replacements and HLSL sources |
-| `docs/` | Technical notes, guides, and README screenshots (`docs/images/`) |
-| `scripts/` | Build, verification, mod helper, and runtime download scripts |
-| `third-party/` | Vendored third-party open-source dependencies |
-| `ATTRIBUTION.md` | Complete upstream and contributor credits |
-| `CHANGELOG.md` | Full version history including Tequila upstream releases |
-| `LICENSE` | GNU General Public License v3.0 or later |
-
----
-
-## Credits & License
-
-Distributed under **GPL-3.0-or-later** ([LICENSE](LICENSE)).
-
-- **R&S Studio v0.8.0:** **rinphetamin**
-- **Upstream base:** **Tequila** (`recompdev`, `Xmarc`, up to v0.7.1)
-- **Foundational projects:** **VODKA** (`skuza-oss/vodka`), **larp-more-better (LMB)**, **Hustler** (CoinTosser), **Darner** (TrustNo1), **LarpSandwich Native** (MochaMishu), **Whiskey**, **NEAT**, **VI-Ultrawide** (outcome), **D3D12MA** (AMD), **Unbounded**, **Opus 1.5.2**.
-
-See [ATTRIBUTION.md](ATTRIBUTION.md) for the complete attribution list.
+- **License:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Third-party notices: [ATTRIBUTION.md](ATTRIBUTION.md)
+- **Discord:** https://discord.gg/fbzK43NzhG
+- **Support development:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · VietQR (available directly inside the launcher's **Support** dialog)
