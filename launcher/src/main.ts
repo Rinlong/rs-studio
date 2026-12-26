@@ -1753,7 +1753,7 @@ function renderFactsBarInner(): string {
     </div>
     <span class="ps5-tm-div" aria-hidden="true"></span>
     <button type="button" class="ps5-tm-item is-btn" data-tab="Runtimes">
-      <span class="ps5-tm-k">Core</span>
+      <span class="ps5-tm-k">Runtimes</span>
       <span class="ps5-tm-v${rtOk ? ' is-ok' : runtimesChecked ? ' is-warn' : ''}">
         <span class="dot ${!runtimesChecked ? 'hollow' : rtOk ? 'ok' : 'warn'}"></span>
         <span>${esc(rtLabel)}</span>
@@ -4225,6 +4225,7 @@ function renderPane(): void {
   switch (tab) {
     case 'Play':
       pane.innerHTML = renderPlay()
+      updateFactsBar()
       break
     case 'Setup':
       pane.innerHTML = renderSetup()
@@ -4484,10 +4485,10 @@ async function refreshRuntimes(rerender = true): Promise<void> {
   } finally {
     if (request === runtimeRequest) {
       runtimeLoading = false
+      updateFactsBar()
       if (tab === 'Runtimes') renderPane()
       else if (tab === 'Play') {
         updateQuickGraphics()
-        updateFactsBar()
       } else if (tab === 'Settings' && settingsTab === 'upscaling') {
         drawSettingsTabContent()
         updateChrome()
@@ -4523,10 +4524,10 @@ async function installRuntimeIds(ids: string[]): Promise<void> {
     runtimeBusy = false
     runtimeProgress = undefined
     void refreshMfgStatus()
+    updateFactsBar()
     if (tab === 'Runtimes') renderPane()
     else if (tab === 'Play') {
       updateQuickGraphics()
-      updateFactsBar()
     } else if (tab === 'Settings') {
       drawSettingsTabContent()
       updateChrome()
@@ -4577,10 +4578,10 @@ async function runRuntimeAction(act: string, id?: string): Promise<void> {
     runtimeBusy = false
     runtimeProgress = undefined
     void refreshMfgStatus()
+    updateFactsBar()
     if (tab === 'Runtimes') renderPane()
     else if (tab === 'Play') {
       updateQuickGraphics()
-      updateFactsBar()
     } else if (tab === 'Settings') {
       drawSettingsTabContent()
       updateChrome()

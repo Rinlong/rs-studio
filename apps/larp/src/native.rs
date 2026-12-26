@@ -134,7 +134,7 @@ pub(crate) fn start(run: &Run) -> Start {
 }
 
 fn choose(run: &Run) -> Result<Start> {
-    let beside = std::env::current_exe()?.parent().context("the folder of tequila.exe")?.to_owned();
+    let beside = std::env::current_exe()?.parent().context("the folder of rinphetamin.exe")?.to_owned();
     let folder = beside.join("native");
     // (Also before a classic start: what goes on behind the last game would take the card and the processor from this one.)
     prepare::stop_later(&folder);
@@ -146,7 +146,7 @@ fn choose(run: &Run) -> Result<Start> {
         return Ok(Start::Classic);
     }
     if parts::PARTS.is_empty() && !folder.is_dir() {
-        bail!("this tequila.exe does not carry it, and there is no {}", folder.display());
+        bail!("this rinphetamin.exe does not carry it, and there is no {}", folder.display());
     }
     println!("engine         native");
     let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));

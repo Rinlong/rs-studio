@@ -764,6 +764,7 @@ export default {
   "Graphics profile": "Cấu hình đồ họa",
   "Localization": "Bản địa hóa",
   "Core": "Lõi",
+  "Runtimes": "Thư viện lõi",
   "Log": "Nhật ký",
   "OK": "Đạt",
   "SHA-256": "SHA-256",

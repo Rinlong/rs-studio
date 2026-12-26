@@ -1,5 +1,11 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.1 (2026-12-27) — Native PC Pack Builder (`native-pack`), Carried Pipeline List & Live Telemetry Sync
+
+- **Native PC Renderer First-Run Fixed (`--features native-pack`):** `rinphetamin.exe` is now built with `native-pack` enabled and embeds `rinphetamin_native.dll`, `rinphetamin-native.exe`, `D3D12Core.dll` (Agility SDK 1.620.2), and the carried pipeline-hash list (`render.pipelines`), allowing fresh PCs without an existing `native\render.pack` to generate it cleanly from their own game files instead of falling back to Classic mode.
+- **Play Telemetry Bar Live Sync:** fixed stale runtime missing counter on the Play tab (`#play-facts`) after installing runtimes from the Runtimes tab, and renamed the Vietnamese telemetry label to `Thư viện lõi` for clarity.
+- **Native Progress & Diagnostics Branding:** updated native builder window title and error strings to `R&S Studio` / `rinphetamin.exe`.
+
 ## v0.9.0 (2026-12-27) — 1-Click Auto-Download Việt hóa, Fixed Auto-Updater, Support Modal & Typography Polish
 
 - **1-Click Online Auto-Download Việt hóa:** clicking **Download & Install** (*Tải & cài*) automatically fetches `RSStudio-VietHoa-v2.1.zip` from GitHub Releases, verifies its SHA-256 digest, extracts `packages\viethoa\`, and installs into `mods\` at load position #1—even on the lightweight Standard Edition.

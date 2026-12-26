@@ -1174,9 +1174,9 @@ pub(crate) fn repair_bundled_sidecars(config: &Config, dir: &Path) -> Result<usi
             None => "has no readable release ID and may be from an older or different release",
         };
         anyhow::bail!(
-            "The configured tequila.exe ({}) {reason}. Missing declarations were not restored. \
+            "The configured rinphetamin.exe ({}) {reason}. Missing declarations were not restored. \
              Re-extract the full rs-studio-win64.zip for this launcher, including shader-replace/, \
-             into a new folder and select the matching tequila.exe from that folder.",
+             into a new folder and select the matching rinphetamin.exe from that folder.",
             path.display()
         )
     };
@@ -1263,7 +1263,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "Missing shader-replace folder next to tequila.exe. Extract the full rs-studio-win64.zip archive (including shader-replace) into one folder.",
+            "Missing shader-replace folder next to rinphetamin.exe. Extract the full rs-studio-win64.zip archive (including shader-replace) into one folder.",
         );
     };
     // An explicit override can be a deliberately partial custom pack.
@@ -1475,7 +1475,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
                     bail!("Windows refused the GPU preference.");
                 }
             }
-            Ok("tequila.exe now runs on the High performance GPU.".into())
+            Ok("rinphetamin.exe now runs on the High performance GPU.".into())
         }
         "shaders" => {
             let dir = resolve_shader_replace_dir(config, root)
@@ -1775,7 +1775,7 @@ mod tests {
         assert!(check.detail.contains("is from an older or different release"));
         assert!(check.detail.contains("rs-studio-win64.zip"));
         assert!(check.detail.contains("including shader-replace/"));
-        assert!(check.detail.contains("select the matching tequila.exe"));
+        assert!(check.detail.contains("select the matching rinphetamin.exe"));
         assert!(!missing.exists());
     }
 
