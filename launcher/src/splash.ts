@@ -4,6 +4,10 @@
  * Click or press any key to skip immediately.
  */
 
+import { version as packageVersion } from '../package.json'
+
+const SPLASH_VER = 'v' + packageVersion.replace(/\.0$/, '')
+
 let cut: (() => void) | null = null
 let played = false
 
@@ -45,7 +49,7 @@ function open(host: HTMLElement, logoUrl: string, backdropUrl?: string): void {
         <div class="rs-splash-flare" aria-hidden="true"></div>
       </div>
       <div class="rs-splash-bar" aria-hidden="true"><span></span></div>
-      <div class="rs-splash-caption" data-no-i18n>R&amp;S STUDIO · v0.8 · BY RINPHETAMIN</div>
+      <div class="rs-splash-caption" data-no-i18n>R&amp;S STUDIO · ${SPLASH_VER} · BY RINPHETAMIN</div>
     </div>
     <div class="teq-splash-skip">Click anywhere to skip</div>`
 
