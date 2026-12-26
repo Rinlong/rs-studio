@@ -417,6 +417,80 @@ export const launchFields: LaunchFieldMeta[] = [
     description: 'Owned add-on entitlement · 9PLVSSH8849X',
     control: 'toggle',
   },
+  {
+    key: 'rawShadows',
+    label: 'Raw Shadows (Ray Reconstruction)',
+    description: 'Sends raw ray-traced shadow rays straight into DLSS Ray Reconstruction for sharper, cleaner shadows. Requires DLSS and Ray Reconstruction (best on 12 GB+ RTX GPUs).',
+    control: 'select',
+    choices: [
+      ['off', 'Off'],
+      ['sun', 'Sun only'],
+      ['both', 'Sun + Lamps'],
+    ],
+  },
+  {
+    key: 'sunLeafShadows',
+    label: 'Alpha-Tested Sun Leaf Shadows',
+    description: 'Uses foliage alpha cutouts for sharper sun shadows through leaves and trees when Raw Shadows are active.',
+    control: 'toggle',
+  },
+  {
+    key: 'rtUltra',
+    label: 'RT Ultra Denoiser Preset',
+    description: 'Experimental ray-tracing denoiser preset. Crisp sharpens reflections and GI slightly; Max and Raw demand more GPU time and VRAM (16 GB+ recommended).',
+    control: 'select',
+    choices: [
+      ['off', 'Off (Stock)'],
+      ['crisp', 'Crisp'],
+      ['max', 'Max'],
+      ['raw', 'Raw'],
+    ],
+  },
+  {
+    key: 'anisoAll',
+    label: 'Force 16× Anisotropic (All Trilinear)',
+    description: 'Upgrades plain trilinear mip-filtered samplers to 16× anisotropic for crisper angled roads, terrain, and signage with minimal GPU cost.',
+    control: 'toggle',
+  },
+  {
+    key: 'rcasTiled',
+    label: 'Tile-Aware RCAS Sharpening',
+    description: 'Shares each 8×8 group texture load inside RCAS for identical visual output with lower memory bandwidth cost.',
+    control: 'toggle',
+  },
+  {
+    key: 'lightingSplit',
+    label: 'Lighting Split',
+    description: 'Splits heavy lighting jobs across threads on the Native PC engine. Auto keeps the engine default.',
+    control: 'select',
+    choices: [
+      ['auto', 'Auto'],
+      ['on', 'On'],
+      ['off', 'Off'],
+    ],
+  },
+  {
+    key: 'asyncBvhBuilds',
+    label: 'Async BVH Builds',
+    description: 'Runs ray-tracing acceleration-structure builds on a dedicated compute queue alongside graphics work. Auto keeps each engine default.',
+    control: 'select',
+    choices: [
+      ['auto', 'Auto'],
+      ['on', 'On'],
+      ['off', 'Off'],
+    ],
+  },
+  {
+    key: 'perfTelemetry',
+    label: 'Performance Telemetry',
+    description: 'Records per-frame times (frame-times.log), GPU pass timings, and hitch root causes into support-bundle.txt for diagnosing performance.',
+    control: 'select',
+    choices: [
+      ['off', 'Off'],
+      ['standard', 'Standard'],
+      ['detailed', 'Detailed'],
+    ],
+  },
 ]
 
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
@@ -533,6 +607,9 @@ export const keybindGroups: KeybindGroupMeta[] = [
 export const graphicsTabFields: string[] = [
   'console',
   'beer_rr',
+  'rawShadows',
+  'sunLeafShadows',
+  'rtUltra',
   'display_mode',
   'hdr',
   'aspectRatio',
@@ -542,6 +619,7 @@ export const graphicsTabFields: string[] = [
   'vsync',
   'frame_rate',
   'texture_detail',
+  'anisoAll',
   'gamma',
   'perfOverlay',
   'hidePipelineBanner',
@@ -622,6 +700,7 @@ export const upscalingTabFields: string[] = [
   'dlssInt8',
   'upscaler_sharpening',
   'upscaler_sharpener',
+  'rcasTiled',
   'frame_generation',
   'frame_generator',
   'useMfgUnlocker',
@@ -637,8 +716,11 @@ export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir'
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */
 export const advancedEngineFields: string[] = [
+  'perfTelemetry',
   'cpuProfile',
   'asyncCompute',
+  'lightingSplit',
+  'asyncBvhBuilds',
   'lazyPipelines',
   'subrenderWorkers',
   'prepareMode',

@@ -131,6 +131,22 @@ pub struct LaunchOptions {
     pub mfg_unlocker: PathBuf,
     /// [`FG_CAMERA_REAL`] or [`FG_CAMERA_PROJECTION`]. Missing in files from before 0.7.0: real.
     pub fg_camera: String,
+    /// Raw shadow reconstruction mode (`LARP_RAW_SHADOWS`): `"off"`, `"sun"`, or `"both"`.
+    pub raw_shadows: String,
+    /// High-resolution sun leaf shadows (`LARP_SUN_LEAF_SHADOWS`).
+    pub sun_leaf_shadows: bool,
+    /// RT Ultra quality preset (`LARP_RT_ULTRA`): `"off"`, `"crisp"`, `"max"`, or `"raw"`.
+    pub rt_ultra: String,
+    /// Upgrade plain trilinear mip samplers to 16x anisotropic (`LARP_ANISO_ALL`).
+    pub aniso_all: bool,
+    /// Tile-aware RCAS sharpening (`LARP_SHARPEN_RCAS_TILE`). Default on in launcher profiles.
+    pub rcas_tiled: bool,
+    /// Lighting split pass mode (`LARP_LIGHTING_SPLIT`): `"auto"`, `"on"`, or `"off"`.
+    pub lighting_split: String,
+    /// Async BVH builds mode (`LARP_T4_P78_BUILDS`): `"auto"`, `"on"`, or `"off"`.
+    pub async_bvh_builds: String,
+    /// Performance & GPU timing telemetry mode: `"off"`, `"standard"`, or `"detailed"`.
+    pub perf_telemetry: String,
 }
 
 fn deserialize_mip_bias<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -246,6 +262,14 @@ impl Default for LaunchOptions {
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
             fg_camera: FG_CAMERA_REAL.into(),
+            raw_shadows: "off".into(),
+            sun_leaf_shadows: true,
+            rt_ultra: "off".into(),
+            aniso_all: false,
+            rcas_tiled: true,
+            lighting_split: "auto".into(),
+            async_bvh_builds: "auto".into(),
+            perf_telemetry: "off".into(),
         }
     }
 }
@@ -670,6 +694,21 @@ impl Config {
         if !fg_camera_supported(&launch.fg_camera) {
             launch.fg_camera = defaults.fg_camera;
         }
+        if !raw_shadows_supported(&launch.raw_shadows) {
+            launch.raw_shadows = defaults.raw_shadows;
+        }
+        if !rt_ultra_supported(&launch.rt_ultra) {
+            launch.rt_ultra = defaults.rt_ultra;
+        }
+        if !tri_mode_supported(&launch.lighting_split) {
+            launch.lighting_split = defaults.lighting_split;
+        }
+        if !tri_mode_supported(&launch.async_bvh_builds) {
+            launch.async_bvh_builds = defaults.async_bvh_builds;
+        }
+        if !perf_telemetry_supported(&launch.perf_telemetry) {
+            launch.perf_telemetry = defaults.perf_telemetry;
+        }
         launch.mip_bias = launch.mip_bias.filter(|value| value.is_finite());
         launch.texture_policy = launch.texture_policy.take().filter(|v| texture_policy_supported(v));
         launch.rain_barriers = launch.rain_barriers.take().filter(|v| rain_barriers_supported(v));
@@ -714,6 +753,11 @@ impl Config {
             "Choose a supported CPU profile"
         );
         ensure!(fg_camera_supported(&options.fg_camera), "Choose a supported Frame Generation camera");
+        ensure!(raw_shadows_supported(&options.raw_shadows), "Choose a supported raw shadows mode");
+        ensure!(rt_ultra_supported(&options.rt_ultra), "Choose a supported RT Ultra preset");
+        ensure!(tri_mode_supported(&options.lighting_split), "Choose a supported lighting split mode");
+        ensure!(tri_mode_supported(&options.async_bvh_builds), "Choose a supported async BVH build mode");
+        ensure!(perf_telemetry_supported(&options.perf_telemetry), "Choose a supported performance telemetry mode");
         for (label, value) in [
             ("Stream budget", options.stream_budget),
             ("Card budget", options.card_budget),
@@ -756,6 +800,22 @@ fn engine_supported(engine: &str) -> bool {
 
 fn fg_camera_supported(value: &str) -> bool {
     matches!(value, FG_CAMERA_REAL | FG_CAMERA_PROJECTION)
+}
+
+fn raw_shadows_supported(value: &str) -> bool {
+    matches!(value, "off" | "sun" | "both")
+}
+
+fn rt_ultra_supported(value: &str) -> bool {
+    matches!(value, "off" | "crisp" | "max" | "raw")
+}
+
+fn tri_mode_supported(value: &str) -> bool {
+    matches!(value, "auto" | "on" | "off")
+}
+
+fn perf_telemetry_supported(value: &str) -> bool {
+    matches!(value, "off" | "standard" | "detailed")
 }
 
 fn console_supported(value: &str) -> bool {
@@ -1594,5 +1654,69 @@ mod tests {
             assert_eq!(cfg.effective_language(), expected, "input={input}");
         }
         assert_eq!(normalize_language_tag("xx-YY"), None);
+    }
+
+    #[test]
+    fn new_perf_visual_options_round_trip_validate_and_repair() {
+        let dir = tempfile::tempdir().unwrap();
+        let defaults = LaunchOptions::default();
+        assert_eq!(defaults.raw_shadows, "off");
+        assert!(defaults.sun_leaf_shadows);
+        assert_eq!(defaults.rt_ultra, "off");
+        assert!(!defaults.aniso_all);
+        assert!(defaults.rcas_tiled);
+        assert_eq!(defaults.lighting_split, "auto");
+        assert_eq!(defaults.async_bvh_builds, "auto");
+        assert_eq!(defaults.perf_telemetry, "off");
+
+        let mut cfg = Config::initial(dir.path());
+        cfg.launch.raw_shadows = "both".into();
+        cfg.launch.sun_leaf_shadows = false;
+        cfg.launch.rt_ultra = "crisp".into();
+        cfg.launch.aniso_all = true;
+        cfg.launch.rcas_tiled = false;
+        cfg.launch.lighting_split = "on".into();
+        cfg.launch.async_bvh_builds = "off".into();
+        cfg.launch.perf_telemetry = "detailed".into();
+        cfg.save(dir.path()).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap().launch, cfg.launch);
+
+        // Invalid enum values fail validate() and are repaired to defaults on load.
+        let mut bad = cfg.clone();
+        bad.launch.raw_shadows = "bogus".into();
+        assert!(bad.validate().is_err());
+        bad.launch.raw_shadows = "sun".into();
+        bad.launch.rt_ultra = "bogus".into();
+        assert!(bad.validate().is_err());
+        bad.launch.rt_ultra = "max".into();
+        bad.launch.lighting_split = "maybe".into();
+        assert!(bad.validate().is_err());
+        bad.launch.lighting_split = "auto".into();
+        bad.launch.async_bvh_builds = "maybe".into();
+        assert!(bad.validate().is_err());
+        bad.launch.async_bvh_builds = "auto".into();
+        bad.launch.perf_telemetry = "verbose".into();
+        assert!(bad.validate().is_err());
+
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "launch": {
+                    "rawShadows": "bogus",
+                    "rtUltra": "bogus",
+                    "lightingSplit": "maybe",
+                    "asyncBvhBuilds": "maybe",
+                    "perfTelemetry": "verbose"
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let repaired = Config::load(dir.path()).unwrap().launch;
+        assert_eq!(repaired.raw_shadows, "off");
+        assert_eq!(repaired.rt_ultra, "off");
+        assert_eq!(repaired.lighting_split, "auto");
+        assert_eq!(repaired.async_bvh_builds, "auto");
+        assert_eq!(repaired.perf_telemetry, "off");
     }
 }

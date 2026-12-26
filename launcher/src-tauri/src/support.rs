@@ -28,6 +28,8 @@ const NATIVE_TAIL_LINES: usize = 100;
 const MOST_NATIVE_LOGS: usize = 4;
 /// Lines longer than this are cut in the summary.
 const LINE_CUT: usize = 400;
+/// Card timing summary lines can exceed LINE_CUT when listing many GPU passes.
+const PERF_LINE_CUT: usize = 4096;
 const SESSION_START: &str = "[launcher] Play \u{2022} ";
 const KEY_MARKERS: &[&str] = &[
     "[launcher] ",
@@ -40,6 +42,17 @@ const KEY_MARKERS: &[&str] = &[
     "DLSS: NGX core",
     "frame generation by",
     "neural rendering:",
+    "raw shadows:",
+    "sun shadows:",
+    "RT Ultra:",
+    "sharpening:",
+    "perf: groupshared",
+    "barriers with ",
+    "fps with generated ones",
+    "the card's time per frame over ",
+    "long frame ",
+    "the game stands still:",
+    "the driver took ",
     "panicked",
     "crash",
     "device removed",
@@ -52,6 +65,7 @@ const KEY_MARKERS: &[&str] = &[
     "this version:",
     "the PC: ",
     "PC renderer: the card:",
+    "PC renderer: structures",
     "recording threads:",
     "threads: the processors",
     "upscaler: ",
@@ -312,10 +326,15 @@ fn level(line: &str) -> Option<&'static str> {
 }
 
 fn cut(line: &str) -> String {
-    if line.chars().count() <= LINE_CUT {
+    let limit = if line.contains("the card's time per frame over ") || line.contains("(LARP_CARD_TIMES)") {
+        PERF_LINE_CUT
+    } else {
+        LINE_CUT
+    };
+    if line.chars().count() <= limit {
         return line.to_owned();
     }
-    let mut out: String = line.chars().take(LINE_CUT).collect();
+    let mut out: String = line.chars().take(limit).collect();
     out.push_str(" [...]");
     out
 }
@@ -591,6 +610,107 @@ pub fn inherited_larp_env() -> Vec<(String, String)> {
     env
 }
 
+/// Summarizes microsecond frame times written by `LARP_FRAME_TIMES` (`<epoch_ms> <us_1> <us_2> ...`).
+pub fn frame_times_summary(path: &Path) -> Option<String> {
+    let text = read_end(path)?;
+    let mut samples: Vec<u64> = Vec::new();
+    let mut paused_spikes = 0usize;
+    for line in text.lines() {
+        let mut tokens = line.split_whitespace();
+        // First column is epoch milliseconds.
+        let Some(_) = tokens.next() else { continue };
+        for tok in tokens {
+            let Ok(us) = tok.parse::<u64>() else { continue };
+            if us == 0 {
+                continue;
+            }
+            if us > 10_000_000 {
+                paused_spikes += 1;
+            } else {
+                samples.push(us);
+            }
+        }
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let total_us: u128 = samples.iter().map(|&v| u128::from(v)).sum();
+    let total_sec = total_us as f64 / 1_000_000.0;
+    let count = samples.len();
+    let mean_ms = (total_us as f64 / count as f64) / 1000.0;
+    let hitches_33 = samples.iter().filter(|&&us| us > 33_300).count();
+    let hitches_50 = samples.iter().filter(|&&us| us > 50_000).count();
+    let hitches_100 = samples.iter().filter(|&&us| us > 100_000).count();
+    samples.sort_unstable();
+    let pct = |p: f64| -> f64 {
+        let idx = ((count - 1) as f64 * p).round() as usize;
+        samples[idx.min(count - 1)] as f64 / 1000.0
+    };
+    let fps = |ms: f64| if ms > 0.0 { 1000.0 / ms } else { 0.0 };
+    let p50 = pct(0.50);
+    let p95 = pct(0.95);
+    let p99 = pct(0.99);
+    let p999 = pct(0.999);
+    let max_ms = samples[count - 1] as f64 / 1000.0;
+    let mut out = String::new();
+    let _ = writeln!(out, "Samples: {count} ({total_sec:.1} s)");
+    let _ = writeln!(out, "Mean: {mean_ms:.2} ms ({:.1} FPS)", fps(mean_ms));
+    let _ = writeln!(out, "P50: {p50:.2} ms ({:.1} FPS)", fps(p50));
+    let _ = writeln!(out, "P95: {p95:.2} ms");
+    let _ = writeln!(out, "P99: {p99:.2} ms (1% low: {:.1} FPS)", fps(p99));
+    let _ = writeln!(out, "P99.9: {p999:.2} ms (0.1% low: {:.1} FPS)", fps(p999));
+    let _ = writeln!(out, "Max: {max_ms:.2} ms");
+    let _ = writeln!(out, "Hitches: >33.3 ms: {hitches_33}, >50 ms: {hitches_50}, >100 ms: {hitches_100}");
+    if paused_spikes > 0 {
+        let _ = writeln!(out, "Ignored >10s paused/suspended spikes: {paused_spikes}");
+    }
+    Some(out)
+}
+
+/// Extracts the latest GPU card-timing breakdown and recent long-frame lines from session logs.
+fn gpu_timings_section(logs: &Path, native_logs: &[std::path::PathBuf]) -> Option<String> {
+    let mut latest_card: Option<(String, String)> = None;
+    let mut long_frames: Vec<(String, String)> = Vec::new();
+    let mut sources: Vec<(String, std::path::PathBuf)> = vec![("launcher.log".into(), logs.join("launcher.log"))];
+    for p in native_logs.iter().take(MOST_NATIVE_LOGS) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        sources.push((name, p.clone()));
+    }
+    for (name, path) in sources {
+        let Some(text) = read_end(&path) else { continue };
+        let session = last_session(&text);
+        for line in session.lines() {
+            if line.contains("the card's time per frame over ") || line.contains("(LARP_CARD_TIMES)") {
+                latest_card = Some((name.clone(), cut(line)));
+            } else if line.contains("long frame ") {
+                long_frames.push((name.clone(), cut(line)));
+            }
+        }
+    }
+    if latest_card.is_none() && long_frames.is_empty() {
+        return None;
+    }
+    let mut out = String::from("\n== Performance & GPU Timing ==\n");
+    if let Some((source, line)) = latest_card {
+        let _ = writeln!(out, "Latest GPU timing ({source}):");
+        for (i, part) in line.split(" | ").enumerate() {
+            if i == 0 {
+                let _ = writeln!(out, "{part}");
+            } else {
+                let _ = writeln!(out, "  | {part}");
+            }
+        }
+    }
+    if !long_frames.is_empty() {
+        let start = long_frames.len().saturating_sub(20);
+        let _ = writeln!(out, "\nRecent long frames ({} shown of {}):", long_frames.len() - start, long_frames.len());
+        for (source, line) in &long_frames[start..] {
+            let _ = writeln!(out, "[{source}] {line}");
+        }
+    }
+    Some(out)
+}
+
 /// Writes the bundle to `<base>/logs/support-bundle.txt` and returns it with
 /// the saved path (anonymized for display).
 pub fn collect(
@@ -624,6 +744,17 @@ pub fn collect(
     let mut text = build(&inputs, &anonymizer);
     if let Some(native) = config.as_ref().and_then(|config| native_section(config, &logs)) {
         text += &(anonymizer.clean(&native) + "\n");
+    }
+    let start_log = std::env::var_os("LARP_LOG_FILE")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| logs.join(native::START_LOG), Into::into);
+    let native_logs = native::logs(&native::log_beside(&start_log));
+    if let Some(gpu_section) = gpu_timings_section(&logs, &native_logs) {
+        text += &(anonymizer.clean(&gpu_section) + "\n");
+    }
+    if let Some(summary) = frame_times_summary(&logs.join("frame-times.log")) {
+        let block = format!("\n== Frame Time Statistics (frame-times.log) ==\n{summary}");
+        text += &(anonymizer.clean(&block) + "\n");
     }
     fs::create_dir_all(&logs).context("Creating the logs folder")?;
     let path = logs.join("support-bundle.txt");
@@ -785,5 +916,52 @@ mod tests {
         assert!(s.contains("LARP_TOKEN=<REDACTED>"));
         assert!(s.contains("LARP_ASYNC_COMPUTE=0"));
         assert!(!s.contains("Somewhere"));
+    }
+
+    #[test]
+    fn frame_times_summary_computes_percentiles_hitches_and_filters_paused_spikes() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("frame-times.log");
+        let mut content = String::from("1700000000000 ");
+        // 100 samples: 95x 16ms (16000us), 3x 35ms (35000us), 1x 60ms (60000us), 1x 120ms (120000us), plus 1x 15s pause spike.
+        for _ in 0..95 {
+            content.push_str("16000 ");
+        }
+        for _ in 0..3 {
+            content.push_str("35000 ");
+        }
+        content.push_str("60000 120000 15000000\n");
+        fs::write(&file, content).unwrap();
+        let summary = frame_times_summary(&file).unwrap();
+        assert!(summary.contains("Samples: 100 "), "{summary}");
+        assert!(summary.contains("P50: 16.00 ms (62.5 FPS)"), "{summary}");
+        assert!(summary.contains("P99: 60.00 ms (1% low: 16.7 FPS)"), "{summary}");
+        assert!(summary.contains("P99.9: 120.00 ms (0.1% low: 8.3 FPS)"), "{summary}");
+        assert!(summary.contains("Max: 120.00 ms"), "{summary}");
+        assert!(summary.contains("Hitches: >33.3 ms: 5, >50 ms: 2, >100 ms: 1"), "{summary}");
+        assert!(summary.contains("Ignored >10s paused/suspended spikes: 1"), "{summary}");
+    }
+
+    #[test]
+    fn gpu_timings_section_preserves_long_card_line_and_splits_passes() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        let passes: String = (0..40)
+            .map(|i| format!("{:.3} ms (1.0x) pass_name_{i}_with_detail", 1.25 + i as f64 * 0.01))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let card_line = format!(
+            "2026-12-26T10:00:00.000000Z  INFO clock: the card's time per frame over 120 frames (0 lists had no clock): the graphics queue worked 12.34 ms of 16.50 in 45 lists, 0.20 ms of it in 3 kinds more than these: | {passes} | no queue had work 1 times for 1 ms or longer, 1.2 ms in all; by queue 12.34 ms, 2.50 ms of the graphics queue's beside another;"
+        );
+        assert!(card_line.len() > LINE_CUT && card_line.len() < PERF_LINE_CUT);
+        let slow_line = "2026-12-26T10:00:01.000000Z  INFO slow: long frame 42: 65.4 ms, usual 16.5; the longest of each kind: compile pipeline 40.2 ms (1), unexplained 25.2 ms";
+        fs::write(logs.join("launcher.log"), format!("{card_line}\n{slow_line}\n")).unwrap();
+        let section = gpu_timings_section(&logs, &[]).unwrap();
+        assert!(section.contains("Latest GPU timing (launcher.log):"), "{section}");
+        assert!(section.contains("\n  | 1.250 ms (1.0x) pass_name_0_with_detail"), "{section}");
+        assert!(section.contains("pass_name_39_with_detail"), "{section}");
+        assert!(section.contains("Recent long frames (1 shown of 1):"), "{section}");
+        assert!(section.contains("long frame 42: 65.4 ms"), "{section}");
     }
 }

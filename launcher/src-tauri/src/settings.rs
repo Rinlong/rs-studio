@@ -841,6 +841,12 @@ pub(crate) fn apply_hardware_profile_for(
     let dlss_fg_ok = gpu
         .as_ref()
         .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss_fg(&g.name));
+    let is_nvidia_12g = gpu
+        .as_ref()
+        .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && g.vram_bytes >= RR_PRESET_MIN_VRAM_BYTES);
+    let is_nvidia_16g = gpu
+        .as_ref()
+        .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && g.vram_bytes >= HIGH_STREAMING_MIN_VRAM_BYTES);
     let (profile_vals, console) = hardware_profile_values_for(profile_id, gpu)?;
     let mut full: Values = SETTINGS
         .iter()
@@ -856,6 +862,8 @@ pub(crate) fn apply_hardware_profile_for(
     config.launch.mip_bias_mode = "stable".into();
     config.launch.weather_fix = true;
     config.launch.use_mfg_unlocker = dlss_fg_ok;
+    config.launch.rcas_tiled = true;
+    config.launch.sun_leaf_shadows = true;
     if config.launch.cpu_profile.trim().is_empty()
         || !crate::cpu_profile::is_known(&config.launch.cpu_profile)
     {
@@ -866,21 +874,33 @@ pub(crate) fn apply_hardware_profile_for(
             config.launch.kept_mips_mb = Some(256);
             config.launch.texture_policy = Some("vram".into());
             config.launch.stream_budget = Some(3600);
+            config.launch.raw_shadows = "off".into();
+            config.launch.rt_ultra = "off".into();
+            config.launch.aniso_all = false;
         }
         "medium" => {
             config.launch.kept_mips_mb = Some(512);
             config.launch.texture_policy = Some("vram".into());
             config.launch.stream_budget = None;
+            config.launch.raw_shadows = "off".into();
+            config.launch.rt_ultra = "off".into();
+            config.launch.aniso_all = false;
         }
         "ps5_pro" => {
             config.launch.kept_mips_mb = None;
             config.launch.texture_policy = None;
             config.launch.stream_budget = None;
+            config.launch.aniso_all = true;
+            config.launch.raw_shadows = if is_nvidia_12g { "sun" } else { "off" }.into();
+            config.launch.rt_ultra = "off".into();
         }
         "ultra" => {
             config.launch.kept_mips_mb = Some(2048);
             config.launch.texture_policy = Some("full".into());
             config.launch.stream_budget = None;
+            config.launch.aniso_all = true;
+            config.launch.raw_shadows = if is_nvidia_12g { "both" } else { "off" }.into();
+            config.launch.rt_ultra = if is_nvidia_16g { "crisp" } else { "off" }.into();
         }
         _ => {}
     }
@@ -1517,5 +1537,40 @@ mod tests {
             assert_eq!(loaded.get(key).map(String::as_str), Some("off"), "{key}");
         }
         assert!(rewrite("", &Values::from([("resolution".into(), "1920x1080".into())])).is_err());
+    }
+
+    #[test]
+    fn apply_hardware_profile_tunes_new_visual_options_by_nvidia_vram() {
+        let gpu_8g = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 8 << 30, name: "NVIDIA GeForce RTX 4060".into() });
+        let gpu_12g = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 12 << 30, name: "NVIDIA GeForce RTX 4070 SUPER".into() });
+        let gpu_16g = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 16 << 30, name: "NVIDIA GeForce RTX 4080".into() });
+        for (profile, gpu, expected_raw, expected_rt, expected_aniso) in [
+            ("low", gpu_16g.clone(), "off", "off", false),
+            ("medium", gpu_16g.clone(), "off", "off", false),
+            ("ps5_pro", gpu_8g.clone(), "off", "off", true),
+            ("ps5_pro", gpu_12g.clone(), "sun", "off", true),
+            ("ultra", gpu_8g, "off", "off", true),
+            ("ultra", gpu_12g, "both", "off", true),
+            ("ultra", gpu_16g, "both", "crisp", true),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let mut config = crate::config::Config::default();
+            config.launch.cpu_profile = "hybrid".into();
+            config.launch.perf_telemetry = "standard".into();
+            config.launch.lighting_split = "on".into();
+            config.launch.async_bvh_builds = "off".into();
+            config.launch.rcas_tiled = false;
+            config.launch.sun_leaf_shadows = false;
+            apply_hardware_profile_for(temp.path(), &mut config, profile, gpu).unwrap();
+            assert_eq!(config.launch.raw_shadows, expected_raw, "{profile}");
+            assert_eq!(config.launch.rt_ultra, expected_rt, "{profile}");
+            assert_eq!(config.launch.aniso_all, expected_aniso, "{profile}");
+            assert!(config.launch.rcas_tiled, "{profile}");
+            assert!(config.launch.sun_leaf_shadows, "{profile}");
+            assert_eq!(config.launch.cpu_profile, "hybrid", "{profile}");
+            assert_eq!(config.launch.perf_telemetry, "standard", "{profile}");
+            assert_eq!(config.launch.lighting_split, "on", "{profile}");
+            assert_eq!(config.launch.async_bvh_builds, "off", "{profile}");
+        }
     }
 }

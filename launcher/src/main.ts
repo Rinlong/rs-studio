@@ -509,6 +509,22 @@ function getFieldDimState(key: string): DimState {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to change its camera.' }
     if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
+  if (key === 'rawShadows') {
+    const rrOn = settingValue('ray_reconstruction') === 'on'
+    if (up === 'off' || up === 'fsr' || up === 'xess' || !rrOn) {
+      return { disabled: true, offHint: 'Requires DLSS and Ray Reconstruction.' }
+    }
+  }
+  if (key === 'sunLeafShadows' && config.launch.rawShadows === 'off') {
+    return { disabled: true, offHint: 'Only applies when Raw Shadows is enabled.' }
+  }
+  if (key === 'rcasTiled') {
+    const sharp = settingValue('upscaler_sharpening')
+    const sharpener = settingValue('upscaler_sharpener')
+    if (up === 'off' || sharp === 'off' || sharpener === 'cas') {
+      return { disabled: true, offHint: 'Only applies when Upscaler Sharpening uses RCAS.' }
+    }
+  }
   return { disabled: false }
 }
 
@@ -2049,7 +2065,7 @@ function renderPlayActivityCards(): string {
   const resText = config.launch.resolution === 'default' ? 'Auto' : config.launch.resolution.replace('x', ' × ')
   const resAsp = resolutionAspect(config.launch.resolution)
   const hdrOn = settingValue('hdr') === 'on'
-  const capVal = settingValue('frame_rate_cap')
+  const capVal = settingValue('frame_rate')
   const capText = capVal === 'default' || capVal === 'off' ? 'Auto' : `${capVal} FPS`
 
   const shortLabels: Record<HardwareProfileCard['id'], string> = {

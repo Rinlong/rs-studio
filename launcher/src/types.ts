@@ -111,6 +111,22 @@ export interface LaunchOptions {
   mfgUnlocker: string
   /** What DLSS Frame Generation is told of the camera: `real` or `projection`. */
   fgCamera: string
+  /** Raw shadow reconstruction mode: `off`, `sun`, or `both`. */
+  rawShadows: string
+  /** Alpha-tested sun leaf shadows. */
+  sunLeafShadows: boolean
+  /** RT Ultra denoiser preset: `off`, `crisp`, `max`, or `raw`. */
+  rtUltra: string
+  /** Upgrade plain trilinear mip samplers to 16× anisotropic. */
+  anisoAll: boolean
+  /** Tile-aware shared-memory RCAS sharpening pass. */
+  rcasTiled: boolean
+  /** Lighting split mode: `auto`, `on`, or `off`. */
+  lightingSplit: string
+  /** Async BVH builds mode: `auto`, `on`, or `off`. */
+  asyncBvhBuilds: string
+  /** Performance & GPU timing telemetry: `off`, `standard`, or `detailed`. */
+  perfTelemetry: string
 }
 
 export interface Theme {

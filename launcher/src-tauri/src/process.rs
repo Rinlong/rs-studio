@@ -508,6 +508,18 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_QUAD_PREWARM",
     "LARP_RAIN_BARRIERS",
     "LARP_DSTORAGE_CACHE_GB",
+    "LARP_RAW_SHADOWS",
+    "LARP_SUN_LEAF_SHADOWS",
+    "LARP_RT_ULTRA",
+    "LARP_ANISO_ALL",
+    "LARP_SHARPEN_RCAS_TILE",
+    "LARP_LIGHTING_SPLIT",
+    "LARP_T4_P78_BUILDS",
+    "LARP_CARD_TIMES",
+    "LARP_PC_RENDER_TIMES",
+    "LARP_PC_RENDER_TIMES_NAMED",
+    "LARP_HITCH_MS",
+    "LARP_FRAME_TIMES",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -534,6 +546,37 @@ fn prepare_args(mode: &str) -> &'static [&'static str] {
 // This diagnostic override is inherited, never written by the launcher.
 fn software_preparation() -> bool {
     std::env::var_os("LARP_WARP").is_some_and(|v| v == "1")
+}
+
+/// Rotates `frame-times.log` to `frame-times-prev.log` and configures runtime telemetry
+/// variables for Play launches when `mode` is `"standard"` or `"detailed"`.
+fn apply_telemetry_env(child: &mut Command, mode: &str, logs_dir: &Path) {
+    if !matches!(mode, "standard" | "detailed") {
+        return;
+    }
+    let _ = fs::create_dir_all(logs_dir);
+    let frame_times = logs_dir.join("frame-times.log");
+    let prev = logs_dir.join("frame-times-prev.log");
+    if let Err(err) = fs::rename(&frame_times, &prev) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("launcher: could not rotate {}: {err}", frame_times.display());
+        }
+    }
+    child.env("LARP_FRAME_TIMES", &frame_times);
+    child.env("LARP_CARD_TIMES", "1");
+    match mode {
+        "standard" => {
+            child.env("LARP_PC_RENDER_TIMES", "1");
+            child.env("LARP_PC_RENDER_TIMES_NAMED", "48");
+            child.env("LARP_HITCH_MS", "35");
+        }
+        "detailed" => {
+            child.env("LARP_PC_RENDER_TIMES", "2");
+            child.env("LARP_PC_RENDER_TIMES_NAMED", "64");
+            child.env("LARP_HITCH_MS", "25");
+        }
+        _ => {}
+    }
 }
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
@@ -845,6 +888,37 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if let Some(cap) = launch.dstorage_cache_gb {
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
+    }
+    if matches!(launch.raw_shadows.as_str(), "sun" | "both") {
+        child.env("LARP_RAW_SHADOWS", &launch.raw_shadows);
+    }
+    if !launch.sun_leaf_shadows {
+        child.env("LARP_SUN_LEAF_SHADOWS", "0");
+    }
+    if matches!(launch.rt_ultra.as_str(), "crisp" | "max" | "raw") {
+        child.env("LARP_RT_ULTRA", &launch.rt_ultra);
+    }
+    if launch.aniso_all {
+        child.env("LARP_ANISO_ALL", "1");
+    }
+    child.env("LARP_SHARPEN_RCAS_TILE", if launch.rcas_tiled { "1" } else { "0" });
+    match launch.lighting_split.as_str() {
+        "on" => {
+            child.env("LARP_LIGHTING_SPLIT", "1");
+        }
+        "off" => {
+            child.env("LARP_LIGHTING_SPLIT", "0");
+        }
+        _ => {}
+    }
+    match launch.async_bvh_builds.as_str() {
+        "on" => {
+            child.env("LARP_T4_P78_BUILDS", "1");
+        }
+        "off" => {
+            child.env("LARP_T4_P78_BUILDS", "0");
+        }
+        _ => {}
     }
 
     child
@@ -1201,6 +1275,7 @@ impl Runner {
                 || first.get_envs().any(|(key, _)| key == "LARP_D3D12_DRED");
             let lost = DEVICE_LOST.swap(false, Ordering::Relaxed);
             details = crash_details(&mut first, lost, off, chosen);
+            apply_telemetry_env(&mut first, &config.launch.perf_telemetry, &logs);
             if native::chosen(&config) {
                 let inherited = std::env::var_os("LARP_LOG_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
                 first.envs(native::environment(&config, &logs, inherited));
@@ -2517,5 +2592,97 @@ mod tests {
 
         config.launch.ds_speaker = true;
         assert_eq!(speaker_env(&config).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn new_perf_visual_options_and_telemetry_env_are_managed() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        let logs = temp.path().join("logs");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("rinphetamin.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let get_env = |child: &Command, key: &str| {
+            child
+                .get_envs()
+                .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(key))
+                .and_then(|(_, v)| v.map(|s| s.to_string_lossy().into_owned()))
+        };
+
+        // Defaults: rcas_tiled=true sends "1"; others stay unset.
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(get_env(&child, "LARP_SHARPEN_RCAS_TILE").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_RAW_SHADOWS"), None);
+        assert_eq!(get_env(&child, "LARP_SUN_LEAF_SHADOWS"), None);
+        assert_eq!(get_env(&child, "LARP_RT_ULTRA"), None);
+        assert_eq!(get_env(&child, "LARP_ANISO_ALL"), None);
+        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT"), None);
+        assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS"), None);
+
+        config.launch.raw_shadows = "both".into();
+        config.launch.sun_leaf_shadows = false;
+        config.launch.rt_ultra = "crisp".into();
+        config.launch.aniso_all = true;
+        config.launch.rcas_tiled = false;
+        config.launch.lighting_split = "on".into();
+        config.launch.async_bvh_builds = "off".into();
+        let mut child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(get_env(&child, "LARP_RAW_SHADOWS").as_deref(), Some("both"));
+        assert_eq!(get_env(&child, "LARP_SUN_LEAF_SHADOWS").as_deref(), Some("0"));
+        assert_eq!(get_env(&child, "LARP_RT_ULTRA").as_deref(), Some("crisp"));
+        assert_eq!(get_env(&child, "LARP_ANISO_ALL").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_SHARPEN_RCAS_TILE").as_deref(), Some("0"));
+        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS").as_deref(), Some("0"));
+
+        // Telemetry rotation and modes.
+        let ft = logs.join("frame-times.log");
+        let prev = logs.join("frame-times-prev.log");
+        fs::write(&ft, "old").unwrap();
+        apply_telemetry_env(&mut child, "off", &logs);
+        assert!(ft.is_file());
+        assert!(!prev.exists());
+
+        apply_telemetry_env(&mut child, "standard", &logs);
+        assert!(!ft.exists());
+        assert_eq!(fs::read_to_string(&prev).unwrap(), "old");
+        assert_eq!(get_env(&child, "LARP_CARD_TIMES").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES_NAMED").as_deref(), Some("48"));
+        assert_eq!(get_env(&child, "LARP_HITCH_MS").as_deref(), Some("35"));
+        assert!(get_env(&child, "LARP_FRAME_TIMES").unwrap().ends_with("frame-times.log"));
+
+        apply_telemetry_env(&mut child, "detailed", &logs);
+        assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES").as_deref(), Some("2"));
+        assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES_NAMED").as_deref(), Some("64"));
+        assert_eq!(get_env(&child, "LARP_HITCH_MS").as_deref(), Some("25"));
+
+        for key in [
+            "LARP_RAW_SHADOWS",
+            "LARP_SUN_LEAF_SHADOWS",
+            "LARP_RT_ULTRA",
+            "LARP_ANISO_ALL",
+            "LARP_SHARPEN_RCAS_TILE",
+            "LARP_LIGHTING_SPLIT",
+            "LARP_T4_P78_BUILDS",
+            "LARP_CARD_TIMES",
+            "LARP_PC_RENDER_TIMES",
+            "LARP_PC_RENDER_TIMES_NAMED",
+            "LARP_HITCH_MS",
+            "LARP_FRAME_TIMES",
+        ] {
+            assert!(is_managed_larp_env(key), "{key} must be managed");
+        }
     }
 }
