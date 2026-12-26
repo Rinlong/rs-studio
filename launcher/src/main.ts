@@ -1880,8 +1880,9 @@ function renderVietHoaCard(): string {
       sub = `Bundled RSStudio-VietHoa (${countText} lines, unified Jason & Lucia pronouns & context fix).`
       actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Installing…' : 'Install VietHoa'}</span></button>`
     } else {
-      pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Bundle missing</span></span>'
-      sub = 'Place rinphetamin-VietHoa.dll & RSStudio-VietHoa inside packages\\viethoa.'
+      pill = '<span class="readiness-pill"><span class="dot live"></span><span>Online · 1-Click</span></span>'
+      sub = `Downloads and installs RSStudio-VietHoa (${countText} lines, SHA-256 verified) automatically in 1 click.`
+      actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Downloading…' : 'Download & Install'}</span></button>`
     }
   }
   return `
@@ -2068,10 +2069,10 @@ function renderPlayActivityCards(): string {
           <div class="ps5-acard is-vn">
             <div class="ps5-acard-top">
               <span class="ps5-acard-kicker">Localization</span>
-              <span class="ps5-badge-green${vhActive ? '' : ' is-warn'}">${vhActive ? 'Active' : vh?.installed ? 'Off' : 'Ready · 1-Click'}</span>
+              <span class="ps5-badge-green${vhActive ? '' : ' is-warn'}">${vhActive ? 'Active' : vh?.installed ? 'Off' : vh?.packageAvailable ? 'Ready · 1-Click' : 'Online · 1-Click'}</span>
             </div>
             <div class="ps5-acard-body">
-              <strong>${vh ? esc(vh.versionLabel ? `RSStudio-VietHoa ${vh.versionLabel}` : 'Community VietHoa Pack') : 'Community VietHoa Pack'}</strong>
+              <strong>${vh ? esc(vh.versionLabel ? `RSStudio-VietHoa ${vh.versionLabel}` : 'RSStudio-VietHoa v2.1') : 'RSStudio-VietHoa v2.1'}</strong>
               <span>${vhCount} lines with unified Jason, Lucia &amp; police pronouns</span>
             </div>
             <div class="ps5-acard-foot">
@@ -2080,7 +2081,7 @@ function renderPlayActivityCards(): string {
                 ${
                   vh?.installed
                     ? `<label class="switch" title="Turn on / off"><input type="checkbox" data-action-toggle="viethoa"${vhActive ? ' checked' : ''}${vietHoaBusy ? ' disabled' : ''}><span class="switch-track"></span></label>`
-                    : `<button type="button" class="ps5-pill-action is-white" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>Install</span></button>`
+                    : `<button type="button" class="ps5-pill-action is-white" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Installing…' : vh?.packageAvailable ? 'Install' : 'Download & Install'}</span></button>`
                 }
               </div>
             </div>
