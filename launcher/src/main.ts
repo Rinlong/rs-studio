@@ -996,7 +996,7 @@ function getPageTitleHtml(): string {
 }
 
 function shortVer(raw: string): string {
-  return (raw || '0.8.0').replace(/\.0$/, '')
+  return (raw || packageVersion).replace(/\.0$/, '')
 }
 
 function getTopbarSubtitle(): string {
