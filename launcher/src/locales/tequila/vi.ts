@@ -813,4 +813,8 @@ export default {
   "Open PayPal Page": "Mở trang PayPal",
   "Discord Community": "Discord cộng đồng",
   "Discord Community · Rich Presence active": "Discord cộng đồng · Rich Presence đang bật",
+  "Online · 1-Click": "Tải online · 1 nhấn",
+  "Download & Install": "Tải & cài",
+  "Downloading…": "Đang tải…",
+  "Downloads and installs RSStudio-VietHoa (579,495 lines, SHA-256 verified) automatically in 1 click.": "Tự động tải và cài đặt gói RSStudio-VietHoa (579.495 câu thoại, xác minh SHA-256) chỉ bằng 1 nhấn.",
 }
