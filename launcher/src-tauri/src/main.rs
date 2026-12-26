@@ -444,13 +444,13 @@ async fn install_update(
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
-    ("discord-invite", "https://discord.gg/fbzK43NzhG"),
+    ("discord-invite", "https://discord.gg/nmjyD93DR"),
     ("donate-paypal", "https://paypal.me/rinnin"),
     ("donate-momo", "https://me.momo.vn/znTAIdu1TNIvCBI9Tz"),
     ("upstream-github", "https://github.com/skuza-oss/vodka"),
     ("bmc", "https://paypal.me/rinnin"),
     ("kofi", "https://paypal.me/rinnin"),
-    ("fluxer", "https://discord.gg/fbzK43NzhG"),
+    ("fluxer", "https://discord.gg/nmjyD93DR"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     ("discord-dev", "https://discord.com/developers/applications"),
