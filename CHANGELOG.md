@@ -1,5 +1,11 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.2 (2026-12-27) — Native Compiler Auto-Retry (`0xc0000409`) & Shader Toolkit (Rebuild / Fix / Overwrite)
+
+- **Native Pipeline Compiler Auto-Retry & Thread Cap (`prepare.rs`):** caps automatic precompile worker threads at 16 on 24–32 thread CPUs (such as `i7-14700K` / `i9-14900K`) and automatically retries up to 3 times with stepped-down threads if `nvgpucomp64.dll` crashes mid-batch (`0xc0000409`), resuming cleanly from pipelines already saved on disk so precompilation finishes outside the game.
+- **Shader Toolkit (Làm lại Shader / Fix Shader / Ghi đè Shader):** added 1-click **Rebuild Shaders**, **Fix Shaders**, and **Overwrite Shaders…** buttons in both the **Play** tab quick menu (`•••`) and **PC Setup → Shader Toolkit**, supporting `.zip`, folder, `.dxil`, `render.pack`, `render.pipelines`, and pipeline cache overwrites while preserving saves, settings, and mods.
+- **12 GB VRAM Guard:** added a clear warning when **DLSS 5 Neural Rendering** is enabled on GPUs under 15.5 GiB VRAM to prevent VRAM spill and `DXGI_ERROR_DEVICE_HUNG (0x887A0006)`.
+
 ## v0.9.1 (2026-12-27) — Native PC Pack Builder (`native-pack`), Carried Pipeline List & Live Telemetry Sync
 
 - **Native PC Renderer First-Run Fixed (`--features native-pack`):** `rinphetamin.exe` is now built with `native-pack` enabled and embeds `rinphetamin_native.dll`, `rinphetamin-native.exe`, `D3D12Core.dll` (Agility SDK 1.620.2), and the carried pipeline-hash list (`render.pipelines`), allowing fresh PCs without an existing `native\render.pack` to generate it cleanly from their own game files instead of falling back to Classic mode.

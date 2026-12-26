@@ -30,6 +30,7 @@ mod process {
 mod runtimes;
 mod saves;
 mod settings;
+mod shaders;
 mod share;
 mod support;
 mod updater;
@@ -528,6 +529,38 @@ async fn clean_native(state: State<'_, Launcher>, config: Config) -> Reply<u64> 
     .map_err(|error| error.to_string())?
 }
 
+/// Shader Toolkit: 1-click Fix Shaders, Rebuild Shaders, or Overwrite Shaders from ZIP/folder/file.
+#[tauri::command]
+async fn shader_tool(
+    state: State<'_, Launcher>,
+    config: Config,
+    action: String,
+    source: Option<PathBuf>,
+) -> Reply<shaders::ShaderToolReport> {
+    let state = state.inner().clone();
+    let root = runtime_root(&state, &config);
+    async_runtime::spawn_blocking(move || {
+        reply((|| {
+            let _operation = state
+                .operations
+                .try_lock()
+                .map_err(|_| anyhow::anyhow!("Another launcher operation is in progress"))?;
+            ensure!(!state.runner.busy(), "Stop R&S Studio before changing shader files");
+            match action.as_str() {
+                "fix" => shaders::fix_shaders(&config, &root),
+                "rebuild" => shaders::rebuild_shaders(&config, &root),
+                "overwrite" => {
+                    let src = source.context("Choose a shader folder, .zip, or shader file first")?;
+                    shaders::overwrite_shaders(&config, &root, &src)
+                }
+                other => anyhow::bail!("Unknown shader tool action: {other}"),
+            }
+        })())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 fn find_saves(data_dir: PathBuf, extra: Option<PathBuf>) -> Vec<pcsetup::SaveSource> {
     pcsetup::find_saves(&data_dir, extra.as_deref())
@@ -907,6 +940,7 @@ fn main() {
             pc_fix,
             native_state,
             clean_native,
+            shader_tool,
             game_running,
             mfg_status,
             find_saves,

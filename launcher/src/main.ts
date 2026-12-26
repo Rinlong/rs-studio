@@ -1195,9 +1195,12 @@ function updateChrome(): void {
   drawUpdateUi()
 
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
-    const notNeeded = btn.dataset.process === 'shaders' && config.launch.engine === 'native'
-    btn.disabled = notNeeded || isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
-    if (btn.dataset.process === 'shaders') btn.title = notNeeded ? nativeNotes.prepareMode : PREPARE_SHADERS_HINT
+    btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
+    if (btn.dataset.process === 'shaders') {
+      btn.title = config.launch.engine === 'native'
+        ? 'Open Shader Toolkit (Rebuild, Fix, or Overwrite Native/Classic shaders)'
+        : PREPARE_SHADERS_HINT
+    }
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-runtime]')) {
     btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || btn.dataset.unavailable === 'true'
@@ -1713,7 +1716,24 @@ function renderQuickGraphicsInner(): string {
       </div>
     </div>
     ${renderXessBannerOnPlay()}
-    ${renderMfgBannerOnPlay()}`
+    ${renderMfgBannerOnPlay()}
+    ${renderNrVramWarningOnPlay()}`
+}
+
+function renderNrVramWarningOnPlay(): string {
+  if (settingValue('neural_rendering') !== 'on') return ''
+  const vramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : null
+  if (vramGb == null || vramGb >= 15.5) return ''
+  return `
+    <div class="play-banner is-warn" role="status">
+      <div class="play-banner-copy">
+        <strong>High VRAM usage detected (${vramGb.toFixed(1)} GiB VRAM)</strong>
+        <p>DLSS 5 Neural Rendering uses ~2 GB extra VRAM and causes severe lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) on 12 GB GPUs at ultrawide/1440p+.</p>
+      </div>
+      <div class="play-banner-actions">
+        <button type="button" class="btn sm primary" data-action="disable-neural-rendering"><span>Turn off Neural Rendering</span></button>
+      </div>
+    </div>`
 }
 
 function updateQuickGraphics(): void {
@@ -4866,6 +4886,7 @@ let setupResults: Record<string, string> = {}
 let saveSources: SaveSource[] | null = null
 let nativeState: NativeState | undefined
 let nativeResult = ''
+let shaderToolResult = ''
 let nativeAsked = false
 let savesExtra: string | null = null
 type MigrateSource = 'tequila' | 'vodka'
@@ -5029,6 +5050,41 @@ function renderSetupRow(check: SetupCheck): string {
         ${flags && check.fix ? `<span class="setup-flags">${esc(flags)}</span>` : ''}
       </div>
     </article>`
+}
+
+/** Dedicated 1-click Shader Toolkit (Rebuild, Fix, Overwrite) for both Native & Classic engines. */
+function renderShaderToolkit(): string {
+  const n = nativeState
+  const busy = setupBusy !== null || !!n?.running || isBusyProcess() || runtimeBusy
+  const modeLabel = config.launch.engine === 'native' ? 'Native PC' : 'Classic'
+  const packInfo = n
+    ? `Native: ${formatBytes(n.madeBytes)} · Pipelines: ${formatBytes(n.pipelineBytes)}`
+    : 'Ready to verify, rebuild, or overwrite shader caches.'
+  return `
+    <section class="runtimes-header-bar" id="shader-toolkit-anchor">
+      <div class="runtimes-summary">
+        <div class="runtimes-summary-top">
+          <span class="card-title">Shader Toolkit</span>
+          <span class="readiness-pill"><span class="dot ok"></span><span>${esc(modeLabel)}</span></span>
+        </div>
+        <div class="runtimes-dir"><span class="runtimes-dir-text">Fix broken shaders, wipe &amp; rebuild caches cleanly, or overwrite from a ZIP/folder without touching saves or mods.</span></div>
+      </div>
+      <div class="runtimes-top-actions">
+        <button type="button" class="btn sm primary" data-action="shader-rebuild"${busy ? ' disabled' : ''}><span>Rebuild Shaders</span></button>
+        <button type="button" class="btn sm" data-action="shader-fix"${busy ? ' disabled' : ''}><span>Fix Shaders</span></button>
+        <button type="button" class="btn sm" data-action="shader-overwrite-zip"${busy ? ' disabled' : ''}><span>Overwrite (ZIP/File)</span></button>
+        <button type="button" class="btn sm" data-action="shader-overwrite-dir"${busy ? ' disabled' : ''}><span>Overwrite (Folder)</span></button>
+      </div>
+    </section>
+    <section class="card" aria-label="Shader Toolkit">
+      <article class="runtime-row">
+        <div class="runtime-info">
+          <p class="runtime-detail">${esc(packInfo)}</p>
+          <p class="runtime-detail">Rebuild wipes Classic + Native caches and recompiles fresh; Fix removes foreign files &amp; partial markers while keeping valid shaders; Overwrite imports shader-replace, render.pack, or pipeline caches.</p>
+          ${shaderToolResult ? `<p class="runtime-files-note">${esc(shaderToolResult)}</p>` : ''}
+        </div>
+      </article>
+    </section>`
 }
 
 /** What the native version made from the game's files, how large it is, and a way to delete it. */
@@ -5323,6 +5379,7 @@ function renderSetup(): string {
           <div class="card ps5-checks-card">${list}</div>
         </section>
       </div>
+      ${renderShaderToolkit()}
       ${renderNative()}
       <div id="vodka-migrate-anchor">${renderVodkaMigration()}</div>
       ${renderSaves()}
@@ -5670,6 +5727,57 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         setupBusy = null
       }
       await refreshSetup()
+      break
+    }
+    case 'shader-fix':
+    case 'shader-rebuild':
+    case 'shader-overwrite-zip':
+    case 'shader-overwrite-dir': {
+      setMoreMenuOpen(false)
+      let source: string | null = null
+      let mode: 'fix' | 'rebuild' | 'overwrite' =
+        name === 'shader-fix' ? 'fix' : name === 'shader-rebuild' ? 'rebuild' : 'overwrite'
+      if (mode === 'overwrite') {
+        const picked = await open(
+          name === 'shader-overwrite-dir'
+            ? { title: 'Select shader folder (shader-replace / native / cache)', directory: true, multiple: false }
+            : {
+                title: 'Select shader archive or file (.zip, render.pack, render.pipelines, .dxil)',
+                multiple: false,
+                filters: [{ name: 'Shader files', extensions: ['zip', 'pack', 'pipelines', 'dxil', 'views', 'cbvs', 'srvs'] }],
+              },
+        )
+        if (typeof picked !== 'string' || !picked) break
+        source = picked
+      }
+      setupBusy = name
+      if (tab === 'Setup') renderPane()
+      try {
+        const report = await invoke<{ action: string; summary: string; shouldCompile: boolean }>('shader_tool', {
+          config,
+          action: mode,
+          source,
+        })
+        shaderToolResult = report.summary
+        setNotice(report.summary)
+        await refreshSetup()
+        if (report.shouldCompile && config.paths.larpExe) {
+          await launchProcess(config.launch.engine === 'native' ? 'play' : 'shaders')
+        }
+      } catch (error) {
+        shaderToolResult = String(error)
+        setNotice(error, true)
+      } finally {
+        setupBusy = null
+        if (tab === 'Setup') renderPane()
+        updateChrome()
+      }
+      break
+    }
+    case 'disable-neural-rendering': {
+      saveTitleSetting('neural_rendering', 'off', 'DLSS 5 Neural Rendering')
+      setNotice('Turned off DLSS 5 Neural Rendering to prevent 12 GB VRAM overflow and 0x887A0006 crashes.')
+      updateQuickGraphics()
       break
     }
     case 'setup-recheck':
@@ -6063,7 +6171,12 @@ function wireEvents(): void {
       } else if (button.dataset.clearPath) {
         await changePath(button.dataset.clearPath as keyof Paths | 'mfgUnlocker', '')
       } else if (button.dataset.process) {
-        await launchProcess(button.dataset.process as ProcessKind)
+        if (button.dataset.process === 'shaders' && config.launch.engine === 'native') {
+          selectTab('Setup')
+          setTimeout(() => el('shader-toolkit-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+        } else {
+          await launchProcess(button.dataset.process as ProcessKind)
+        }
       } else if (button.dataset.runtime) {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
@@ -6661,6 +6774,10 @@ function mountShell(): void {
                     <div class="ps5-more-wrap">
                       <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
                       <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
+                        <button type="button" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>
+                        <button type="button" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
+                        <button type="button" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
+                        <button type="button" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
                         <button type="button" role="menuitem" data-tab="Setup">${icons.setup}<span>Transfer from Tequila / Vodka</span></button>
                         <button type="button" role="menuitem" data-action="open-palette">${icons.palette}<span>Palette Studio</span></button>
                         <button type="button" role="menuitem" data-action="replay-intro">${icons.spark}<span>Replay 3D Intro</span></button>

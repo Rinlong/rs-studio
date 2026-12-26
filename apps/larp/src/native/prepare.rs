@@ -70,6 +70,28 @@ pub(super) struct Job {
     pub(super) cache: PathBuf,
 }
 
+/// Thread count for a pipeline-compilation attempt: caps automatic high-core
+/// counts at 16 so NVIDIA's `nvgpucomp64.dll` does not exhaust stack/heap on
+/// 24-32 thread CPUs, and steps down on retry after a compiler crash (e.g. 0xc0000409).
+fn effective_threads(requested: usize, attempt: u32) -> usize {
+    let base = if requested <= 1 {
+        std::thread::available_parallelism()
+            .map_or(8, usize::from)
+            .saturating_sub(2)
+            .clamp(2, 16)
+    } else {
+        requested
+    };
+    match attempt {
+        0 => base,
+        1 => (base / 2).clamp(2, 10),
+        _ => base.min(4).max(2),
+    }
+}
+
+/// Maximum retries when the pipeline-compiler child crashes mid-batch (e.g. NVIDIA `0xc0000409`).
+const COMPILE_ATTEMPTS: u32 = 4;
+
 impl Job {
     fn folder(&self) -> &Path {
         self.program.parent().unwrap_or(Path::new("."))
@@ -158,20 +180,51 @@ impl Job {
     }
 
     /// Has everything compiled that is missing; whether nothing is, afterwards, which is written down then.
+    /// Automatically retries with fewer worker threads if the driver compiler crashes mid-batch
+    /// (e.g. `0xc0000409` in `nvgpucomp64.dll`), resuming from pipelines already saved on disk.
     fn compile(&self, priority: u32, look: &dyn Fn(Far) -> bool) -> Result<bool> {
-        let mut other = Command::new(&self.program);
-        other.current_dir(self.folder()).env("LARP_PC_RENDER_COMPILE", self.threads.to_string());
-        match &self.log {
-            Some(log) => other.env("LARP_LOG_FILE", log),
-            None => other.env_remove("LARP_LOG_FILE"),
-        };
-        other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW | priority);
         let of = format!("{} {}", name(&self.card, self.folder()), self.lists().sum::<u64>());
-        let whole = with_sheet(other, look)?;
-        if whole {
-            super::put(&self.folder().join(DONE), of.as_bytes())?;
+        let mut last_err = None;
+        for attempt in 0..COMPILE_ATTEMPTS {
+            let workers = effective_threads(self.threads, attempt);
+            let mut other = Command::new(&self.program);
+            other.current_dir(self.folder()).env("LARP_PC_RENDER_COMPILE", workers.to_string());
+            match &self.log {
+                Some(log) => other.env("LARP_LOG_FILE", log),
+                None => other.env_remove("LARP_LOG_FILE"),
+            };
+            other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW | priority);
+            let stopped = std::cell::Cell::new(false);
+            let wrapped = |far: Far| {
+                let keep_going = look(far);
+                if !keep_going {
+                    stopped.set(true);
+                }
+                keep_going
+            };
+            match with_sheet(other, &wrapped) {
+                Ok(whole) => {
+                    if whole {
+                        super::put(&self.folder().join(DONE), of.as_bytes())?;
+                    }
+                    return Ok(whole);
+                }
+                Err(why) => {
+                    if stopped.get() || attempt + 1 >= COMPILE_ATTEMPTS {
+                        return Err(why);
+                    }
+                    let next_workers = effective_threads(self.threads, attempt + 1);
+                    println!(
+                        "native         pipeline compiler crashed ({why:#}); retrying ({}/{}) with {next_workers} threads from saved progress",
+                        attempt + 1,
+                        COMPILE_ATTEMPTS - 1
+                    );
+                    last_err = Some(why);
+                    std::thread::sleep(Duration::from_millis(600));
+                }
+            }
         }
-        Ok(whole)
+        Err(last_err.expect("at least one attempt ran"))
     }
 }
 
@@ -388,6 +441,16 @@ mod tests {
         }
         assert_ne!(how, "fails");
         sheet.whole.store(1, Ordering::Release);
+    }
+
+    #[test]
+    fn effective_threads_caps_auto_and_steps_down_on_retry() {
+        assert!(effective_threads(1, 0) <= 16);
+        assert!(effective_threads(1, 0) >= 2);
+        assert_eq!(effective_threads(24, 0), 24);
+        assert_eq!(effective_threads(24, 1), 10);
+        assert_eq!(effective_threads(24, 2), 4);
+        assert_eq!(effective_threads(2, 2), 2);
     }
 
     #[test]
