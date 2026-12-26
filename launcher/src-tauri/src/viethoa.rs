@@ -22,7 +22,7 @@ pub const PACK_DIR_NAME: &str = "RSStudio-VietHoa";
 pub const VERSION_LABEL: &str = "v2.1";
 pub const KNOWN_STRING_COUNT: u64 = 579_495;
 const VIETHOA_BUNDLE_URL: &str =
-    "https://github.com/Rinlong/rs-studio/releases/download/v0.8.0-viethoa/RSStudio-VietHoa-v2.1.zip";
+    "https://github.com/Rinlong/rs-studio/releases/download/v0.9.0-viethoa/RSStudio-VietHoa-v2.1.zip";
 const VIETHOA_BUNDLE_SHA256: &str =
     "01a54fccf121d6bb4099101a24fdc7f2523d6b63a8d0f82fecf8ade78e7dab78";
 const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
@@ -141,7 +141,7 @@ fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
 
 fn download_and_extract_bundle(root: &Path) -> Result<PathBuf> {
     let client = Client::builder()
-        .user_agent("RS-Studio-Launcher/0.8.0")
+        .user_agent("RS-Studio-Launcher/0.9.0")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(180))
         .build()
@@ -278,7 +278,7 @@ pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
         Some(existing) => existing,
         None => download_and_extract_bundle(root).map_err(|e| {
             anyhow!(
-                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v0.8.0-viethoa)."
+                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v0.9.0-viethoa)."
             )
         })?,
     };
