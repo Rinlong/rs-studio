@@ -486,7 +486,7 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading TEQUILA v{}…", info.latest_version),
+        format!("Downloading R&S Studio v{}…", info.latest_version),
         0,
         info.asset_size,
     );
@@ -530,7 +530,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading TEQUILA v{}…", info.latest_version),
+                format!("Downloading R&S Studio v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -610,8 +610,8 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let second = iter.next();
     match (first, second) {
         (
-            "tequila.exe" | "tequila-launcher.exe" | "LICENSE" | "ATTRIBUTION.md" | "README.md"
-            | "CHANGELOG.md",
+            "rinphetamin.exe" | "rinphetamin-launcher.exe" | "LICENSE" | "ATTRIBUTION.md"
+            | "README.md" | "README.vi.md" | "CHANGELOG.md",
             None,
         ) => Some(clean),
         ("shader-replace", Some(file)) => {
@@ -649,7 +649,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
             if dest.exists() {
                 fs::remove_file(dest).with_context(|| {
                     format!(
-                        "Could not replace {} — close TEQUILA / the game before updating",
+                        "Could not replace {} — close R&S Studio / the game before updating",
                         dest.display()
                     )
                 })?;
@@ -674,7 +674,7 @@ struct Journal {
 fn install_lock(root: &Path) -> Result<File> {
     let file = File::options().read(true).write(true).create(true).truncate(false)
         .open(root.join(".tequila-install.lock"))?;
-    file.try_lock().context("Another TEQUILA installation is running")?;
+    file.try_lock().context("Another R&S Studio installation is running")?;
     Ok(file)
 }
 
@@ -735,7 +735,7 @@ fn recover(root: &Path, launched: Option<&Path>) -> Result<()> {
             });
             ensure!(
                 (checked.as_ref() == Some(path) || retired)
-                    && path != Path::new("tequila-launcher.exe"),
+                    && path != Path::new("rinphetamin-launcher.exe"),
                 "Unexpected rollback destination"
             );
             let dest = root.join(path);
@@ -856,7 +856,7 @@ fn collect_retired_shaders(
 /// Returns any new `tequila-launcher.exe` bytes separately so the caller can perform
 /// self-replacement only after every non-launcher file (including `tequila.exe`) succeeds.
 fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u8>>, bool)> {
-    ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart TEQUILA to recover the previous update");
+    ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart R&S Studio to recover the previous update");
     let mut archive = ZipArchive::new(archive_file).context("Opening downloaded ZIP archive")?;
     let mut entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut launcher_bytes: Option<Vec<u8>> = None;
@@ -892,10 +892,10 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             "Archive member {} exceeded size limit",
             rel.display()
         );
-        if rel == Path::new("tequila-launcher.exe") {
+        if rel == Path::new("rinphetamin-launcher.exe") {
             launcher_bytes = Some(bytes);
         } else {
-            if rel == Path::new("tequila.exe") {
+            if rel == Path::new("rinphetamin.exe") {
                 installed_vodka_exe = true;
             }
             entries.push((rel, bytes));
@@ -904,14 +904,14 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 
     ensure!(
         !entries.is_empty() || launcher_bytes.is_some(),
-        "Downloaded release archive contained no TEQUILA files"
+        "Downloaded release archive contained no R&S Studio files"
     );
 
-    // Replace tequila.exe first so if an external game process holds a lock we abort cleanly
+    // Replace rinphetamin.exe first so if an external game process holds a lock we abort cleanly
     // before touching shader-replace/ or the launcher executable.
     // The native version's files come next, for the same reason.
     entries.sort_by_key(|(rel, _)| match rel {
-        rel if rel == Path::new("tequila.exe") => 0,
+        rel if rel == Path::new("rinphetamin.exe") => 0,
         rel if rel.starts_with(crate::native::FOLDER) => 1,
         _ => 2,
     });
@@ -966,7 +966,7 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Result<UpdateInfo> {
     let info = check()?;
     if !info.update_available {
-        bail!("TEQUILA v{} is already up to date", info.current_version);
+        bail!("R&S Studio v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
@@ -975,12 +975,12 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
             .parent()
             .map(Path::to_owned)
             .or_else(|| current_exe.parent().map(Path::to_owned))
-            .context("Could not determine TEQUILA install directory")?
+            .context("Could not determine R&S Studio install directory")?
     } else {
         current_exe
             .parent()
             .map(Path::to_owned)
-            .context("Could not determine TEQUILA install directory")?
+            .context("Could not determine R&S Studio install directory")?
     };
 
     let client = http_client(Duration::from_secs(300))?;
@@ -989,7 +989,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     emit_progress(
         app,
         "installing",
-        format!("Installing TEQUILA v{}…", info.latest_version),
+        format!("Installing R&S Studio v{}…", info.latest_version),
         0,
         None,
     );
@@ -1022,7 +1022,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
 
     let mut relaunch_target = current_exe.clone();
     if let Some(new_launcher) = launcher_bytes {
-        let canonical_launcher = install_dir.join("tequila-launcher.exe");
+        let canonical_launcher = install_dir.join("rinphetamin-launcher.exe");
         if canonical_launcher != current_exe {
             let _ = write_atomic_file(&canonical_launcher, &new_launcher);
             relaunch_target = canonical_launcher;
@@ -1032,7 +1032,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     emit_progress(
         app,
         "restarting",
-        format!("Updated to v{} — restarting TEQUILA…", info.latest_version),
+        format!("Updated to v{} — restarting R&S Studio…", info.latest_version),
         0,
         None,
     );
@@ -1204,33 +1204,33 @@ mod tests {
     fn live_self_replace_and_relaunch() {
         const NAME: &str = "updater::tests::live_self_replace_and_relaunch";
         let exe = std::env::current_exe().unwrap();
-        if exe.file_name().is_some_and(|n| n == "tequila-launcher.exe")
-            && exe.parent().unwrap().file_name().is_some_and(|n| n.to_string_lossy().starts_with("tequila-test-"))
+        if exe.file_name().is_some_and(|n| n == "rinphetamin-launcher.exe")
+            && exe.parent().unwrap().file_name().is_some_and(|n| n.to_string_lossy().starts_with("rsstudio-test-"))
         {
             let root = exe.parent().unwrap();
             if root.join(JOURNAL).exists() {
                 recover_installation().unwrap();
                 assert!(!root.join(JOURNAL).exists());
-                assert_eq!(fs::read(root.join("tequila.exe")).unwrap(), b"new core");
+                assert_eq!(fs::read(root.join("rinphetamin.exe")).unwrap(), b"new core");
                 fs::write(root.join("restarted"), b"ok").unwrap();
                 return;
             }
             let mut bytes = fs::read(&exe).unwrap();
             // Harmless PE overlay distinguishes the two process images.
-            bytes.extend_from_slice(b"TEQUILA test fixture");
+            bytes.extend_from_slice(b"RS-STUDIO test fixture");
             let lock = install_lock(root).unwrap();
-            plan_rollback(root, &sha_hex(&bytes), &[PathBuf::from("tequila.exe")]).unwrap();
-            write_atomic_file(&root.join("tequila.exe"), b"new core").unwrap();
+            plan_rollback(root, &sha_hex(&bytes), &[PathBuf::from("rinphetamin.exe")]).unwrap();
+            write_atomic_file(&root.join("rinphetamin.exe"), b"new core").unwrap();
             fs::write(root.join(JOURNAL).join("complete"), b"").unwrap();
             self_replace_executable(&exe, &bytes).unwrap();
             drop(lock);
             assert!(process::command(&exe).args(["--exact", NAME]).status().unwrap().success());
             return;
         }
-        let temp = tempfile::Builder::new().prefix("tequila-test-").tempdir().unwrap();
-        let target = temp.path().join("tequila-launcher.exe");
+        let temp = tempfile::Builder::new().prefix("rsstudio-test-").tempdir().unwrap();
+        let target = temp.path().join("rinphetamin-launcher.exe");
         fs::copy(exe, &target).unwrap();
-        fs::write(temp.path().join("tequila.exe"), b"old core").unwrap();
+        fs::write(temp.path().join("rinphetamin.exe"), b"old core").unwrap();
         assert!(process::command(&target).args(["--exact", NAME]).status().unwrap().success());
         assert_eq!(fs::read(temp.path().join("restarted")).unwrap(), b"ok");
         assert!(append_suffix(&target, ".old").is_file());
@@ -1240,12 +1240,12 @@ mod tests {
     fn recovery_is_repeatable_and_keeps_the_active_release_coherent() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let core = root.join("tequila.exe");
-        let launcher = root.join("tequila-launcher.exe");
+        let core = root.join("rinphetamin.exe");
+        let launcher = root.join("rinphetamin-launcher.exe");
         let added = root.join("README.md");
         fs::write(&core, b"original").unwrap();
         fs::write(&launcher, b"old launcher").unwrap();
-        let paths = vec![PathBuf::from("tequila.exe"), PathBuf::from("README.md")];
+        let paths = vec![PathBuf::from("rinphetamin.exe"), PathBuf::from("README.md")];
         plan_rollback(root, &sha_hex(b"next"), &paths).unwrap();
         fs::write(&core, b"incomplete").unwrap();
         fs::write(&added, b"partial").unwrap();
@@ -1295,11 +1295,11 @@ mod tests {
     fn orphaned_sidecars_abort_before_the_update_is_published() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        fs::write(root.join("tequila.exe"), b"original").unwrap();
+        fs::write(root.join("rinphetamin.exe"), b"original").unwrap();
         let zip = root.join("partial.zip");
         let mut archive = zip::ZipWriter::new(File::create(&zip).unwrap());
         archive
-            .start_file("tequila.exe", SimpleFileOptions::default())
+            .start_file("rinphetamin.exe", SimpleFileOptions::default())
             .unwrap();
         archive.write_all(b"replacement").unwrap();
         archive
@@ -1312,7 +1312,7 @@ mod tests {
         drop(archive.finish().unwrap());
         let error = apply_archive(File::open(zip).unwrap(), root).unwrap_err();
         assert!(error.to_string().contains("Orphaned shader file"));
-        assert_eq!(fs::read(root.join("tequila.exe")).unwrap(), b"original");
+        assert_eq!(fs::read(root.join("rinphetamin.exe")).unwrap(), b"original");
         assert!(!root.join(JOURNAL).exists());
     }
 
@@ -1423,19 +1423,19 @@ mod tests {
 
         let native = dir.path().join("native");
         fs::create_dir_all(&native).unwrap();
-        for made in ["render.pack", "render.pipelines", "tequila.exe"] {
+        for made in ["render.pack", "render.pipelines", "rinphetamin.exe"] {
             fs::write(native.join(made), b"MADE").unwrap();
         }
-        fs::write(native.join("tequila_native.dll"), b"OLD").unwrap();
+        fs::write(native.join("rinphetamin_native.dll"), b"OLD").unwrap();
 
         let zip_path = dir.path().join("release.zip");
         {
             let f = File::create(&zip_path).unwrap();
             let mut zw = zip::ZipWriter::new(f);
             let opts = SimpleFileOptions::default();
-            zw.start_file("tequila.exe", opts).unwrap();
-            zw.write_all(b"NEW-TEQUILA-CORE").unwrap();
-            zw.start_file("tequila-launcher.exe", opts).unwrap();
+            zw.start_file("rinphetamin.exe", opts).unwrap();
+            zw.write_all(b"NEW-RS-CORE").unwrap();
+            zw.start_file("rinphetamin-launcher.exe", opts).unwrap();
             zw.write_all(b"NEW-LAUNCHER").unwrap();
             zw.start_file("shader-replace/0123456789abcdef.pixel.dxil", opts)
                 .unwrap();
@@ -1445,7 +1445,7 @@ mod tests {
                 zw.write_all(b"NEW-NATIVE").unwrap();
             }
             // What a native start makes on the player's PC is never a release's to bring.
-            for name in ["native/render.pack", "native/tequila.exe", "native/D3D12/other.dll", "native/x/tequila_native.dll"] {
+            for name in ["native/render.pack", "native/rinphetamin.exe", "native/D3D12/other.dll", "native/x/rinphetamin_native.dll"] {
                 zw.start_file(name, opts).unwrap();
                 zw.write_all(b"OVERWRITE").unwrap();
             }
@@ -1457,11 +1457,11 @@ mod tests {
             zw.finish().unwrap();
         }
 
-        let (launcher, installed_tequila) =
+        let (launcher, installed_core) =
             apply_archive(File::open(&zip_path).unwrap(), dir.path()).unwrap();
-        assert!(installed_tequila);
+        assert!(installed_core);
         assert_eq!(launcher.as_deref(), Some(b"NEW-LAUNCHER".as_slice()));
-        assert_eq!(fs::read(dir.path().join("tequila.exe")).unwrap(), b"NEW-TEQUILA-CORE");
+        assert_eq!(fs::read(dir.path().join("rinphetamin.exe")).unwrap(), b"NEW-RS-CORE");
         assert_eq!(
             fs::read(dir.path().join("shader-replace/0123456789abcdef.pixel.dxil")).unwrap(),
             b"SHADER"
@@ -1469,7 +1469,7 @@ mod tests {
         for name in crate::native::SHIPPED {
             assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"NEW-NATIVE", "{name}");
         }
-        for made in ["render.pack", "render.pipelines", "tequila.exe"] {
+        for made in ["render.pack", "render.pipelines", "rinphetamin.exe"] {
             assert_eq!(fs::read(native.join(made)).unwrap(), b"MADE", "{made}");
         }
         assert!(!native.join("D3D12/other.dll").exists() && !native.join("x").exists());
