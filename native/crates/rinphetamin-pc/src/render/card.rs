@@ -17,6 +17,8 @@ use super::{crash, cvv, driver_profile, sampler_places};
 use crate::d3d::err;
 
 /// What this renderer cannot do without, as far as a device says it can.
+/// Non-Resizable BAR fallback (`twins.rs`) adapted from ClemEsBot1/vodka-continued
+/// (b81077e6, e53953bc, GPL-3.0-or-later): in-place card writes are optional.
 #[derive(Clone, Copy, Debug, Default)]
 struct Can {
     /// Shader models, 0x66 and so on; the tiers of the rest.
@@ -26,7 +28,6 @@ struct Can {
     mesh: i32,
     rays: i32,
     barriers: bool,
-    in_place: bool,
 }
 
 /// What the device says about one group of what it can; noughts if it does not know the group.
@@ -42,6 +43,8 @@ unsafe fn asked<T: Default>(device: &ID3D12Device, group: D3D12_FEATURE) -> T {
 
 impl Can {
     fn of(device: &ID3D12Device, vendor: u32) -> Can {
+        // Probe Windows GPU_UPLOAD / NVIDIA CVV so `cvv::MAKES` is populated when available.
+        let _ = cvv::there(device, vendor);
         // (This one says how much of what it is asked for there is.)
         let mut model = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL_6_6 };
         // SAFETY: plain queries, each with the structure it is for.
@@ -55,7 +58,6 @@ impl Can {
                 mesh: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(device, D3D12_FEATURE_D3D12_OPTIONS7).MeshShaderTier.0,
                 rays: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(device, D3D12_FEATURE_D3D12_OPTIONS5).RaytracingTier.0,
                 barriers: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS12>(device, D3D12_FEATURE_D3D12_OPTIONS12).EnhancedBarriersSupported.as_bool(),
-                in_place: cvv::there(device, vendor),
             }
         }
     }
@@ -68,7 +70,6 @@ impl Can {
             (self.mesh >= D3D12_MESH_SHADER_TIER_1.0, "mesh shaders"),
             (self.rays >= D3D12_RAYTRACING_TIER_1_1.0, "ray tracing out of ordinary programs (DXR 1.1)"),
             (self.barriers, "enhanced barriers"),
-            (self.in_place, "memory the processor writes in place (is Resizable BAR on in the computer's firmware?)"),
         ]
         .into_iter()
         .filter(|(can, _)| !can)
@@ -98,6 +99,19 @@ pub(super) fn get() -> Option<&'static Card> {
 /// away elsewhere), or less if the player says so ([`super::limit`]).
 pub(super) fn memory_used() -> Option<[u64; 2]> {
     memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).map(|[used, room]| [used, super::limit::of(room)])
+}
+
+/// Tests: as if Windows gave us no more of the card's memory than so much (`LARP_PRETEND_BUDGET_MB`), as on a smaller card.
+/// Adapted from ClemEsBot1/vodka-continued (0c367166, GPL-3.0-or-later).
+pub(super) fn pretended(room: u64) -> u64 {
+    static MOST: OnceLock<u64> = OnceLock::new();
+    room.min(*MOST.get_or_init(|| {
+        std::env::var("LARP_PRETEND_BUDGET_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&mb| mb > 0)
+            .map_or(u64::MAX, |mb| mb << 20)
+    }))
 }
 
 /// So much of what Windows gives us is left free, or the card's memory is short.
@@ -195,7 +209,8 @@ fn memory_of(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
     let mut said = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
     // SAFETY: as above.
     unsafe { adapter.as_ref()?.QueryVideoMemoryInfo(0, kind, &mut said) }.ok()?;
-    Some([said.CurrentUsage, said.Budget])
+    let room = if kind == DXGI_MEMORY_SEGMENT_GROUP_LOCAL { pretended(said.Budget) } else { said.Budget };
+    Some([said.CurrentUsage, room])
 }
 
 /// The cards of this PC, the one Windows (or the player, in its settings) wants for a game first.
@@ -365,8 +380,7 @@ pub(super) fn make() -> Result<(), String> {
         let can = Can::of(&device, said.VendorId);
         let lacks = can.lacks();
         if !lacks.is_empty() {
-            let advice = if can.in_place { "" } else { cvv::advice(said.VendorId) };
-            refused.push(format!("{name} does not have {}{advice}", lacks.join(", ")));
+            refused.push(format!("{name} does not have {}", lacks.join(", ")));
             continue;
         }
         hear(&device);
@@ -414,10 +428,10 @@ mod tests {
 
     #[test]
     fn a_card_that_is_not_enough_is_told_all_it_lacks() {
-        assert_eq!(Can::default().lacks().len(), 7);
-        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, in_place: true };
+        assert_eq!(Can::default().lacks().len(), 6);
+        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true };
         assert_eq!(enough.lacks(), Vec::<&str>::new());
-        assert_eq!(Can { rays: 10, in_place: false, ..enough }.lacks().iter().map(|l| &l[..6]).collect::<Vec<_>>(), ["ray tr", "memory"]);
+        assert_eq!(Can { rays: 10, barriers: false, ..enough }.lacks().iter().map(|l| &l[..6]).collect::<Vec<_>>(), ["ray tr", "enhanc"]);
     }
 
     #[test]

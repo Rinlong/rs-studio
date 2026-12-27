@@ -23016,7 +23016,11 @@ impl Host {
                     size_of_val(&options) as u32,
                 )
             };
-            asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
+            // The player can turn Resizable BAR off (`LARP_RESIZABLE_BAR=off`).
+            // Adapted from ClemEsBot1/vodka-continued (b81077e6, GPL-3.0-or-later).
+            let wanted = !std::env::var("LARP_RESIZABLE_BAR")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"));
+            wanted && asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
         })
     }
 
@@ -23244,7 +23248,7 @@ impl Host {
         };
         crate::hostmem::heap(pool, &heap);
         // A card-local buffer heap: title memory the frame's shaders read.
-        crate::residency::set_heap(&self.device, &heap, crate::residency::Priority::Critical);
+        crate::residency::title_heap(&self.device, &heap);
         let buffer = self.uav_buffer_from(&heap, lead, size)?;
         note_buffer("unordered access, over a heap of its own", &buffer, size);
         Some((buffer, heap))
@@ -23297,7 +23301,7 @@ impl Host {
             return None;
         }
         crate::hostmem::heap(pool, &heap);
-        crate::residency::set_heap(&self.device, &heap, crate::residency::Priority::Elevated);
+        crate::residency::title_heap(&self.device, &heap);
         note_buffer("unordered access, over a heap of its own the CPU maps", &buffer, size);
         Some((buffer, heap, data.cast()))
     }

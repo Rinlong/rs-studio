@@ -4,6 +4,8 @@
 //! `DENY_OVERBUDGET` admission and the four-tier priorities adapted from
 //! larp-more-better v0.6.1 (`residency.rs`, GPL-3.0-or-later).
 //! Committed texture tiers adapted from larp-more-better v0.6.3 (GPL-3.0-or-later).
+//! TitleHeap high-priority residency (`LARP_RESIDENCY_TITLE_HEAP`) adapted from
+//! ClemEsBot1/vodka-continued (d4c75bad, GPL-3.0-or-later).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -117,6 +119,23 @@ pub(crate) fn set_heap(device: &ID3D12Device, heap: &ID3D12Heap, priority: Prior
     {
         set_pageable(device, pageable, priority);
     }
+}
+
+/// The card's copy of the title's graphics heap (`crate::shadow`, ~174 MiB):
+/// every frame's shaders read it, so it stays at `HIGH` (`Priority::Critical`)
+/// on both default and CPU-mapped heaps under VRAM pressure.
+/// `LARP_RESIDENCY_TITLE_HEAP=0` leaves it at WDDM's default.
+/// Adapted from ClemEsBot1/vodka-continued (d4c75bad, GPL-3.0-or-later).
+pub(crate) fn title_heap(device: &ID3D12Device, heap: &ID3D12Heap) {
+    static OWN: OnceLock<bool> = OnceLock::new();
+    let own = *OWN.get_or_init(|| flag_on(std::env::var("LARP_RESIDENCY_TITLE_HEAP").ok().as_deref()));
+    if title_heap_wanted(priorities_on(), own) {
+        set_heap(device, heap, Priority::Critical);
+    }
+}
+
+fn title_heap_wanted(all: bool, own: bool) -> bool {
+    all && own
 }
 
 fn set_pageable(device: &ID3D12Device, pageable: ID3D12Pageable, priority: Priority) {
@@ -1798,5 +1817,12 @@ mod tests {
             assert!(now_s < 900);
         }
         assert_eq!(st.cooldown, RECLAIM_COOLDOWN);
+    }
+
+    #[test]
+    fn either_switch_leaves_the_title_heap_at_the_default() {
+        assert!(super::title_heap_wanted(true, true));
+        assert!(!super::title_heap_wanted(true, false));
+        assert!(!super::title_heap_wanted(false, true));
     }
 }

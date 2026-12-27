@@ -40,10 +40,12 @@ const FRAMES: u64 = 6;
 const RESERVE: u64 = 1 << 30;
 /// Maximum reserve left for driver, RT, FG and desktop when trimming unused textures.
 const KEPT_RESERVE_MAX: u64 = 2 << 30;
-/// Default caps on unused textures kept for reuse (`LARP_KEPT_MIPS_MB` overrides).
-const KEPT_CAP_SMALL: u64 = 256 << 20;
-const KEPT_CAP_MIDDLE: u64 = 768 << 20;
-const KEPT_CAP_LARGE: u64 = 1536 << 20;
+/// Default caps on unused textures kept for reuse (`LARP_KEPT_MIPS_MB` or
+/// `LARP_KEPT_TEXTURES_MB` overrides). Tightened after ClemEsBot1/vodka-continued
+/// (0c367166, GPL-3.0-or-later) showed 128 MiB kept matches 2.4 GiB in city flights.
+const KEPT_CAP_SMALL: u64 = 128 << 20;
+const KEPT_CAP_MIDDLE: u64 = 256 << 20;
+const KEPT_CAP_LARGE: u64 = 512 << 20;
 /// The same if Windows does not say how much there is: bytes of such textures.
 const UNTOLD: u64 = 1 << 30;
 
@@ -74,7 +76,13 @@ fn kept_most(budget: Option<(u64, u64)>, spare: u64, kept: u64, beside: u64, man
 
 fn kept_asked() -> Option<&'static str> {
     static ASKED: OnceLock<Option<String>> = OnceLock::new();
-    ASKED.get_or_init(|| std::env::var("LARP_KEPT_MIPS_MB").ok()).as_deref()
+    ASKED
+        .get_or_init(|| {
+            std::env::var("LARP_KEPT_MIPS_MB")
+                .ok()
+                .or_else(|| std::env::var("LARP_KEPT_TEXTURES_MB").ok())
+        })
+        .as_deref()
 }
 /// Bytes of loaded textures that wait for a thread to lay them out. (Past it whoever brings one does it himself.)
 const STAGED: usize = 256 << 20;

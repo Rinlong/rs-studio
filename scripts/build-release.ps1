@@ -25,6 +25,12 @@ A list of the engine's pipelines for rinphetamin.exe to carry (apps/larp/src/nat
 "rinphetamin pipeline-list <file> --carry --from <render.pipelines>". With it a player's first native session has
 them compiled before play; without it only those that need no list, and the first session stutters. It
 holds hashes of the game's programs and states, none of the programs. Defaults to TEQUILA_NATIVE_LIST.
+.PARAMETER PgoGenerateDir
+Optional folder for an instrumented LLVM PGO training build of rinphetamin.exe (`-Cprofile-generate=<dir>`
+plus `--cfg pgo_flush` so counters flush every 30s before TerminateProcess). Mutually exclusive with -PgoProfile.
+.PARAMETER PgoProfile
+Optional merged LLVM `.profdata` file (created with `scripts\pgo-merge.ps1`) to build a PGO-optimized
+rinphetamin.exe (`-Cprofile-use=<file>`) alongside Fat-LTO. Mutually exclusive with -PgoGenerateDir.
 .PARAMETER SkipBuild
 Packages existing builds. All must carry a build ID of the current commit, from the same run
 of this script.
@@ -41,6 +47,8 @@ param(
     [string]$D3D12Core = $env:TEQUILA_D3D12CORE,
     [ValidateSet('fat', 'thin')][string]$Lto = 'fat',
     [string]$PipelineList = $env:TEQUILA_NATIVE_LIST,
+    [string]$PgoGenerateDir = '',
+    [string]$PgoProfile = '',
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [switch]$AllowDirty,
@@ -299,6 +307,28 @@ if ($SkipBuild) {
         }
     }
 
+if ($PgoGenerateDir -and $PgoProfile) {
+    throw 'Pass either -PgoGenerateDir or -PgoProfile, not both.'
+}
+if ($PgoGenerateDir) {
+    $PgoGenerateDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PgoGenerateDir)
+    New-Item -ItemType Directory -Path $PgoGenerateDir -Force | Out-Null
+}
+if ($PgoProfile) {
+    $PgoProfile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PgoProfile)
+    if (-not (Test-Path -LiteralPath $PgoProfile -PathType Leaf)) {
+        throw "Missing PGO profile '$PgoProfile' (-PgoProfile). Merge .profraw files with scripts\pgo-merge.ps1 first."
+    }
+}
+$larpRustFlags = @('-C', 'target-cpu=x86-64-v3')
+if ($PgoGenerateDir) {
+    $larpRustFlags += @("-Cprofile-generate=$PgoGenerateDir", '--cfg', 'pgo_flush')
+    Write-Host "PGO training instrumentation enabled -> $PgoGenerateDir"
+} elseif ($PgoProfile) {
+    $larpRustFlags += @("-Cprofile-use=$PgoProfile", '-Cllvm-args=-pgo-warn-missing-function')
+    Write-Host "PGO profile optimization enabled <- $PgoProfile"
+}
+
     # rinphetamin.exe: fat LTO and one codegen unit, as the published builds are (-Lto thin: a test's). native-pack: it can make
     # the native version's render.pack from the player's game.
     Invoke-Build $repo ($plainPaths + @{
@@ -307,7 +337,7 @@ if ($SkipBuild) {
         TEQUILA_NATIVE_D3D12 = $D3D12Core
         DXC = $dxc
         RUSTFLAGS = $null
-        CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo @('-C', 'target-cpu=x86-64-v3')
+        CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo $larpRustFlags
         CARGO_TARGET_DIR = $TargetDir
         CARGO_PROFILE_RELEASE_LTO = $Lto
         CARGO_PROFILE_RELEASE_CODEGEN_UNITS = if ($Lto -eq 'fat') { '1' } else { '16' }

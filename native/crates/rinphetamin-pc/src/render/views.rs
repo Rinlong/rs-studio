@@ -94,6 +94,10 @@ fn unsigned_twin(format: u32) -> Option<u32> {
     }
 }
 
+/// Bytes ever made of them.
+/// Adapted from ClemEsBot1/vodka-continued (55d7f3f5, GPL-3.0-or-later).
+pub(super) static MAPPED: AtomicU64 = AtomicU64::new(0);
+
 /// A buffer of ours the processor writes in place.
 pub(crate) struct Mapped {
     pub(crate) resource: ID3D12Resource,
@@ -117,24 +121,26 @@ impl Mapped {
             ..Default::default()
         };
         let mut r: Option<ID3D12Resource> = None;
-        let heap = D3D12_HEAP_DESC {
-            SizeInBytes: bytes.next_multiple_of(D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT.into()),
-            Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() },
-            Alignment: D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT.into(),
-            Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
-        };
+        let props = super::space::upload(device);
         // SAFETY: a plain creation, mapped for good.
         unsafe {
-            if cvv::by_windows(device) {
-                device.CreateCommittedResource(&heap.Properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut r)
-            } else {
+            if props.Type == D3D12_HEAP_TYPE_GPU_UPLOAD && !cvv::by_windows(device) {
+                let heap = D3D12_HEAP_DESC {
+                    SizeInBytes: bytes.next_multiple_of(D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT.into()),
+                    Properties: props,
+                    Alignment: D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT.into(),
+                    Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+                };
                 // (The buffer keeps its heap.)
                 device.CreatePlacedResource(&cvv::heap(device, &heap)?, 0, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut r)
+            } else {
+                device.CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut r)
             }
             .map_err(err("a mapped buffer"))?;
             let resource = r.ok_or("no buffer")?;
             let mut cpu = std::ptr::null_mut();
             resource.Map(0, None, Some(&mut cpu)).map_err(err("its mapping"))?;
+            MAPPED.fetch_add(bytes, Relaxed);
             Ok(Mapped { va: resource.GetGPUVirtualAddress(), cpu: cpu as usize, resource, bytes, short: 0 })
         }
     }
@@ -243,8 +249,9 @@ struct Copies {
     look: Vec<(u64, u32, u64)>,
 }
 
-/// Bytes for all of them.
-const COPIES: u64 = 32 << 20;
+/// Bytes for all of them. (Of the title's own memory constants are hardly ever shown: in 25 minutes of play not once.)
+/// Adapted from ClemEsBot1/vodka-continued (55d7f3f5, GPL-3.0-or-later).
+const COPIES: u64 = 8 << 20;
 /// Copies of a frame that are looked at again.
 const LOOKS: usize = 64;
 

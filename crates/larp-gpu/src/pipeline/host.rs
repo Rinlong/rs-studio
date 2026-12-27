@@ -948,67 +948,131 @@ impl Stage {
 ///
 /// With deferred lists several translation threads can bind the same new PSO
 /// at the same moment. On NVIDIA drivers (seen on 621.24 and 621.47, RTX 3080
-/// to RTX 5050) two such first binds have faulted together on one driver
+/// to RTX 5060 Ti) two such first binds have faulted together on one driver
 /// object: `nvwgf2umx.dll` reads `0x444` from a null pointer, or the driver
-/// fast-fails (0xC0000409) a moment later. D3D12 allows the overlap; the
-/// driver presumably finishes per-PSO work on its first bind and does not
-/// guard that against a second thread. One thread now binds first while the
-/// others for that PSO wait; every later bind skips the lock after a single
-/// acquire load. The locks are striped by PSO address so first
-/// binds of different PSOs mostly still run in parallel.
-/// `LARP_PSO_FIRST_BIND_LOCK=0` turns this off.
+/// fast-fails (`0xC0000409`) a moment later.
+///
+/// On NVIDIA, first binds of PSOs sharing any shader hash take turns across
+/// 256 sorted lock stripes (preventing concurrent first binds on shared driver
+/// shader objects under DLSS Frame Generation without a global 100 ms hitch).
+/// `LARP_PSO_FIRST_BIND_LOCK=0` turns this off, `pso` locks each PSO alone,
+/// `all` takes one global turn for all.
+/// Shader-hash stripe serialization adapted from ClemEsBot1/vodka-continued
+/// (1f1b23ae, 06f72da4, GPL-3.0-or-later).
 #[derive(Default)]
 pub(crate) struct FirstBind(AtomicBool);
 
 /// Lock stripes for [`FirstBind`]: a power of two.
-const FIRST_BIND_STRIPES: usize = 64;
+const FIRST_BIND_STRIPES: usize = 256;
 
 static FIRST_BIND_LOCKS: [Mutex<()>; FIRST_BIND_STRIPES] =
     [const { Mutex::new(()) }; FIRST_BIND_STRIPES];
 
-fn first_bind_lock_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| parse_first_bind_lock(std::env::var("LARP_PSO_FIRST_BIND_LOCK").ok().as_deref()))
+/// Which first binds wait for each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FirstBindLock {
+    Off,
+    /// Those of one PSO.
+    PerPso,
+    /// Those of PSOs with a shader hash in common.
+    Shaders,
+    /// All of them.
+    OneTurn,
 }
 
-/// On unless the variable is `0`, `off`, `false` or `no`.
-fn parse_first_bind_lock(raw: Option<&str>) -> bool {
-    !raw.map(str::trim).is_some_and(|v| {
-        ["0", "off", "false", "no"].iter().any(|off| v.eq_ignore_ascii_case(off))
+impl FirstBindLock {
+    /// The stripes to take, in one ascending order across all threads.
+    /// `shaders` is the pipeline's name, e.g. `[vertex <hash>, pixel <hash>]`.
+    fn stripes(self, key: usize, shaders: &str) -> Vec<usize> {
+        match self {
+            Self::Off => Vec::new(),
+            Self::PerPso => vec![first_bind_stripe(key)],
+            Self::OneTurn => vec![0],
+            Self::Shaders => {
+                let mut stripes: Vec<usize> = shaders
+                    .split(|c: char| !c.is_ascii_hexdigit())
+                    .filter(|hash| hash.len() == 16)
+                    .filter_map(|hash| u64::from_str_radix(hash, 16).ok())
+                    .map(|hash| first_bind_stripe(hash as usize))
+                    .collect();
+                if stripes.is_empty() {
+                    stripes.push(first_bind_stripe(key));
+                }
+                stripes.sort_unstable();
+                stripes.dedup();
+                stripes
+            }
+        }
+    }
+}
+
+fn host_is_nvidia() -> bool {
+    crate::host::host().is_some_and(|h| h.nr_adapter().is_some_and(|a| a.VendorId == 0x10de))
+}
+
+fn first_bind_lock() -> FirstBindLock {
+    static LOCK: OnceLock<FirstBindLock> = OnceLock::new();
+    *LOCK.get_or_init(|| {
+        parse_first_bind_lock(std::env::var("LARP_PSO_FIRST_BIND_LOCK").ok().as_deref(), host_is_nvidia())
     })
+}
+
+/// Off with `0`, `off`, `false` or `no`, else as `pso` or `all` ask, and by
+/// shared shaders on NVIDIA alone.
+fn parse_first_bind_lock(raw: Option<&str>, nvidia: bool) -> FirstBindLock {
+    let raw = raw.map_or("", str::trim);
+    if ["0", "off", "false", "no"].iter().any(|off| raw.eq_ignore_ascii_case(off)) {
+        FirstBindLock::Off
+    } else if raw.eq_ignore_ascii_case("all") {
+        FirstBindLock::OneTurn
+    } else if nvidia && !raw.eq_ignore_ascii_case("pso") {
+        FirstBindLock::Shaders
+    } else {
+        FirstBindLock::PerPso
+    }
 }
 
 /// The stripe for the object at `key`: its low bits are alignment, so mix
 /// the address before taking the stripe.
 fn first_bind_stripe(key: usize) -> usize {
     let mixed = (key as u64 >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (mixed >> 58) as usize & (FIRST_BIND_STRIPES - 1)
+    (mixed >> 56) as usize & (FIRST_BIND_STRIPES - 1)
 }
 
 impl FirstBind {
-    /// Runs `bind` for the object at `key`: under its stripe's lock until a
-    /// first bind of it has returned, then without any lock.
-    pub(crate) fn run<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
-        self.run_if(first_bind_lock_enabled, key, bind)
+    /// Runs `bind` for the object at `key`, made of `shaders`: under its
+    /// stripes' locks until a first bind of it has returned, then without any.
+    pub(crate) fn run<R>(&self, key: usize, shaders: &str, bind: impl FnOnce() -> R) -> R {
+        self.run_with(first_bind_lock, key, shaders, bind)
     }
 
-    /// [`FirstBind::run`], with the lock only if `enabled`, which is asked
+    /// [`FirstBind::run`], with the lock that `lock` names, which is asked
     /// only while no first bind has returned.
     #[inline]
-    fn run_if<R>(&self, enabled: impl FnOnce() -> bool, key: usize, bind: impl FnOnce() -> R) -> R {
+    fn run_with<R>(
+        &self,
+        lock: impl FnOnce() -> FirstBindLock,
+        key: usize,
+        shaders: &str,
+        bind: impl FnOnce() -> R,
+    ) -> R {
         // Acquire: whatever the finished first bind did happens before ours.
-        if self.0.load(std::sync::atomic::Ordering::Acquire) || !enabled() {
+        if self.0.load(std::sync::atomic::Ordering::Acquire) {
             return bind();
         }
-        self.run_locked(key, bind)
+        match lock() {
+            FirstBindLock::Off => bind(),
+            lock => self.run_locked(&lock.stripes(key, shaders), bind),
+        }
     }
 
     #[cold]
     #[inline(never)]
-    fn run_locked<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
+    fn run_locked<R>(&self, stripes: &[usize], bind: impl FnOnce() -> R) -> R {
         // `SetPipelineState` returns nothing and does not call back into the
         // layer, so a poisoned stripe guards nothing broken.
-        let _held = FIRST_BIND_LOCKS[first_bind_stripe(key)].lock().unwrap_or_else(|e| e.into_inner());
+        let _held: Vec<_> =
+            stripes.iter().map(|&s| FIRST_BIND_LOCKS[s].lock().unwrap_or_else(|e| e.into_inner())).collect();
         // Another thread may have completed the first bind while we waited.
         if self.done() {
             drop(_held);
@@ -1035,11 +1099,11 @@ impl BindHooks {
     fn new(blob: String, pso: &ID3D12PipelineState) -> Self {
         static US: OnceLock<u64> = OnceLock::new();
         let us = *US.get_or_init(|| parse_bind_trace_us(std::env::var("LARP_PSO_BIND_TRACE_US").ok().as_deref()));
-        Self::for_pso(blob, us, pso.as_raw() as usize, first_bind_lock_enabled())
+        Self::for_pso(blob, us, pso.as_raw() as usize, first_bind_lock())
     }
 
-    fn for_pso(blob: String, us: u64, key: usize, lock: bool) -> Self {
-        let bind_trace = (lock || us != 0).then(|| BindTrace {
+    fn for_pso(blob: String, us: u64, key: usize, lock: FirstBindLock) -> Self {
+        let bind_trace = (lock != FirstBindLock::Off || us != 0).then(|| BindTrace {
             blob: if us == 0 { String::new() } else { blob },
             // draw.rs logs at elapsed >= threshold. A lock-only hook
             // reports zero elapsed and must never emit a trace.
@@ -1076,7 +1140,7 @@ impl std::ops::Deref for HostPipeline {
 pub(crate) struct BindTrace {
     pub(crate) first_bind: FirstBind,
     timed: bool,
-    lock: bool,
+    lock: FirstBindLock,
     key: usize,
     pub(crate) blob: String,
     pub(crate) threshold_us: u64,
@@ -1089,8 +1153,8 @@ fn parse_bind_trace_us(raw: Option<&str>) -> u64 {
 }
 
 impl BindTrace {
-    pub(crate) fn measure(&self, set_pipeline: impl FnOnce()) -> (&'static str, u64) {
-        self.first_bind.run_if(|| self.lock, self.key, || {
+    pub(crate) fn measure(&self, shaders: &str, set_pipeline: impl FnOnce()) -> (&'static str, u64) {
+        self.first_bind.run_with(|| self.lock, self.key, shaders, || {
             if !self.timed {
                 set_pipeline();
                 ("first", 0)
@@ -3374,19 +3438,62 @@ mod tests {
     }
 
     #[test]
-    fn first_bind_lock_is_on_unless_turned_off() {
+    fn first_bind_lock_is_on_unless_turned_off_and_by_shaders_on_nvidia() {
+        use FirstBindLock::*;
         for raw in [None, Some(""), Some("1"), Some("on"), Some(" yes ")] {
-            assert!(parse_first_bind_lock(raw), "{raw:?}");
+            assert_eq!(parse_first_bind_lock(raw, true), Shaders, "{raw:?}");
+            assert_eq!(parse_first_bind_lock(raw, false), PerPso, "{raw:?}");
         }
+        assert_eq!(parse_first_bind_lock(Some(" PSO\r"), true), PerPso);
+        assert_eq!(parse_first_bind_lock(Some("All"), true), OneTurn);
         for raw in [Some("0"), Some(" off\r"), Some("FALSE"), Some("No")] {
-            assert!(!parse_first_bind_lock(raw), "{raw:?}");
+            for nvidia in [false, true] {
+                assert_eq!(parse_first_bind_lock(raw, nvidia), Off, "{raw:?}");
+            }
         }
+    }
+
+    #[test]
+    fn psos_with_a_shader_in_common_share_a_stripe_and_others_do_not() {
+        let lock = |shaders| FirstBindLock::Shaders.stripes(0x7ff0_1234_5670, shaders);
+        let both = lock("[vertex 7affbd5bbaa830f3, pixel 7c649c422f6208e4]");
+        assert_eq!(both.len(), 2);
+        assert!(both.is_sorted(), "one order for all threads: {both:?}");
+        assert!(lock("[vertex 9d0d11bffca13720, pixel 7c649c422f6208e4]").iter().any(|s| both.contains(s)));
+        assert!(lock("[compute 9bdd33d77fb8ca0f]").iter().all(|s| !both.contains(s)));
+        assert_eq!(lock("a name without one"), [first_bind_stripe(0x7ff0_1234_5670)]);
+    }
+
+    #[test]
+    fn first_binds_of_different_psos_with_one_shader_never_overlap() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let names = [
+            "[vertex 7affbd5bbaa830f3, pixel 7c649c422f6208e4]",
+            "[vertex 9d0d11bffca13720, pixel 7c649c422f6208e4]",
+        ];
+        let (running, most, start) = (AtomicUsize::new(0), AtomicUsize::new(0), std::sync::Barrier::new(8));
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let (running, most, start) = (&running, &most, &start);
+                scope.spawn(move || {
+                    let first = FirstBind::default();
+                    start.wait();
+                    first.run_with(|| FirstBindLock::Shaders, 0x7ff0_1234_5670 + i * 0x100, names[i % 2], || {
+                        most.fetch_max(running.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                        running.fetch_sub(1, SeqCst);
+                    });
+                    assert!(first.done());
+                });
+            }
+        });
+        assert_eq!(most.into_inner(), 1);
     }
 
     #[test]
     fn first_bind_stripes_spread_aligned_addresses() {
         let used: std::collections::HashSet<usize> =
-            (0..256usize).map(|i| first_bind_stripe(0x1_2340_0000 + i * 0x100)).collect();
+            (0..1024usize).map(|i| first_bind_stripe(0x1_2340_0000 + i * 0x100)).collect();
         assert!(used.iter().all(|&s| s < FIRST_BIND_STRIPES));
         assert!(used.len() > FIRST_BIND_STRIPES / 2, "{} stripes used", used.len());
     }
@@ -3402,7 +3509,7 @@ mod tests {
             let (entered, is_in) = channel();
             let (let_go, go) = channel::<()>();
             scope.spawn(move || {
-                first.run_if(|| true, key, || {
+                first.run_with(|| FirstBindLock::PerPso, key, "", || {
                     entered.send(()).unwrap();
                     go.recv().unwrap();
                     finished.store(true, SeqCst);
@@ -3418,12 +3525,12 @@ mod tests {
                 .map(|_| {
                     let asked = asked.clone();
                     scope.spawn(move || {
-                        // `enabled` is asked on the way to the lock alone.
-                        let enabled = || {
+                        // `lock` is asked on the way to the lock alone.
+                        let lock = || {
                             asked.send(()).unwrap();
-                            true
+                            FirstBindLock::PerPso
                         };
-                        first.run_if(enabled, key, || finished.load(SeqCst))
+                        first.run_with(lock, key, "", || finished.load(SeqCst))
                     })
                 })
                 .collect();
@@ -3440,7 +3547,7 @@ mod tests {
         // Once a bind has finished, others run side by side, even while the
         // stripe is held (here by this thread), and do not ask for the policy.
         let _held = stripe.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(first.run_if(|| unreachable!(), key, || 7), 7);
+        assert_eq!(first.run_with(|| unreachable!(), key, "", || 7), 7);
     }
 
     #[test]
@@ -3448,30 +3555,34 @@ mod tests {
         let key = 0x7ff0_1234_5670;
         let first = FirstBind::default();
         let _held = FIRST_BIND_LOCKS[first_bind_stripe(key)].lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(first.run_if(|| false, key, || 7), 7);
+        assert_eq!(first.run_with(|| FirstBindLock::Off, key, "", || 7), 7);
         assert!(!first.done(), "nothing is noted of it");
     }
 
     #[test]
     fn untraced_draws_bypass_the_hook_after_first_use_or_prebind() {
-        let hooks = BindHooks::for_pso(String::new(), 0, 42, true);
+        let hooks = BindHooks::for_pso(String::new(), 0, 42, FirstBindLock::PerPso);
         let trace = hooks.active().bind_trace.as_ref().unwrap();
-        let (kind, elapsed) = trace.measure(|| {});
+        let (kind, elapsed) = trace.measure("", || {});
         assert_eq!(kind, "first");
         assert!(elapsed < trace.threshold_us);
         assert!(hooks.active().bind_trace.is_none());
 
-        let hooks = BindHooks::for_pso(String::new(), 0, 42, true);
-        hooks.bind_trace.as_ref().unwrap().first_bind.run_if(|| true, 42, || {});
+        let hooks = BindHooks::for_pso(String::new(), 0, 42, FirstBindLock::PerPso);
+        hooks.bind_trace.as_ref().unwrap().first_bind.run_with(|| FirstBindLock::PerPso, 42, "", || {});
         assert!(hooks.active().bind_trace.is_none());
     }
 
     #[test]
     fn pso_bind_trace_requires_a_positive_microsecond_threshold() {
         for raw in [None, Some(""), Some("  "), Some("0"), Some("-1"), Some("1.5"), Some("18446744073709551616")] {
-            assert!(BindHooks::for_pso(String::new(), parse_bind_trace_us(raw), 42, false).bind_trace.is_none(), "{raw:?}");
+            assert!(
+                BindHooks::for_pso(String::new(), parse_bind_trace_us(raw), 42, FirstBindLock::Off).bind_trace.is_none(),
+                "{raw:?}"
+            );
         }
-        let trace = BindHooks::for_pso("blob".into(), parse_bind_trace_us(Some(" 123\r")), 42, false).bind_trace.unwrap();
+        let trace =
+            BindHooks::for_pso("blob".into(), parse_bind_trace_us(Some(" 123\r")), 42, FirstBindLock::Off).bind_trace.unwrap();
         assert_eq!(trace.threshold_us, 123);
         assert_eq!(trace.blob, "blob");
         assert!(!trace.prewarmed);
@@ -3479,20 +3590,20 @@ mod tests {
 
     #[test]
     fn pso_bind_trace_distinguishes_first_overlap_and_repeat_per_object() {
-        let mut trace = BindHooks::for_pso("same".into(), u64::MAX, 42, false).bind_trace.unwrap();
+        let mut trace = BindHooks::for_pso("same".into(), u64::MAX, 42, FirstBindLock::Off).bind_trace.unwrap();
         trace.prewarmed = true;
-        let (class, _) = trace.measure(|| {
+        let (class, _) = trace.measure("", || {
             std::thread::scope(|scope| {
-                let other = scope.spawn(|| trace.measure(|| {}).0);
+                let other = scope.spawn(|| trace.measure("", || {}).0);
                 assert_eq!(other.join().unwrap(), "concurrent_first");
             });
-            assert_eq!(trace.measure(|| {}).0, "concurrent_first");
+            assert_eq!(trace.measure("", || {}).0, "concurrent_first");
         });
         assert_eq!(class, "first");
         // Even an unreported first bind counts, including on a prewarmed PSO.
-        assert_eq!(trace.measure(|| {}).0, "repeat");
-        let recreated = BindHooks::for_pso("same".into(), 1, 42, false).bind_trace.unwrap();
-        assert_eq!(recreated.measure(|| {}).0, "first");
+        assert_eq!(trace.measure("", || {}).0, "repeat");
+        let recreated = BindHooks::for_pso("same".into(), 1, 42, FirstBindLock::Off).bind_trace.unwrap();
+        assert_eq!(recreated.measure("", || {}).0, "first");
     }
 
     #[test]

@@ -6799,7 +6799,7 @@ fn trace_graphics_bind(
     // Best effort in optimized builds. Invalidate the tag on normal return
     // so a later stack scan can distinguish a completed bind.
     let active = std::hint::black_box(&mut marker);
-    let measured = trace.measure(set_pipeline);
+    let measured = trace.measure(&p.name, set_pipeline);
     let active = std::hint::black_box(active);
     active.tag = [0; 8];
     std::hint::black_box(active);
@@ -8372,7 +8372,7 @@ impl State {
         let set_pipeline = || unsafe { l.SetPipelineState(pso) };
         if let Some(trace) = &p.hooks_for(pso).bind_trace {
             let (bind, elapsed_us) = if compute {
-                trace.measure(set_pipeline)
+                trace.measure(&p.name, set_pipeline)
             } else {
                 trace_graphics_bind(list, list_id, p, trace, set_pipeline)
             };

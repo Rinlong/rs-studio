@@ -56,9 +56,9 @@ fn title_optimizations_default_on_for_bit_exact_levers_and_respect_opt_outs() {
     assert!(requested(&with_opt_in));
 }
 
-// VODKA v0.7.7 1e913fe (skuzadev, GPL-3.0-or-later). TerminateProcess
-// bypasses the LLVM profile runtime's normal exit handler.
-#[cfg(feature = "pgo-flush")]
+// VODKA v0.7.7 1e913fe & ClemEsBot1/vodka-continued e4e0a23d (GPL-3.0-or-later).
+// TerminateProcess bypasses the LLVM profile runtime's normal exit handler.
+#[cfg(any(feature = "pgo-flush", pgo_flush))]
 fn start_pgo_flusher() {
     unsafe extern "C" {
         fn __llvm_profile_write_file() -> i32;
@@ -547,7 +547,7 @@ fn before_the_device(temp: &Path) {
     if larp_core::thread_policy::soft_background_enabled() {
         larp_gpu::on_background_thread(background_worker);
     }
-    #[cfg(feature = "pgo-flush")]
+    #[cfg(any(feature = "pgo-flush", pgo_flush))]
     start_pgo_flusher();
     // Host device creation (including upscaler setup) can map driver caches
     // before the title has a chance to reserve its 32-bit graphics heap.

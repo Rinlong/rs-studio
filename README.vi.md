@@ -7,7 +7,7 @@
 ![Nền tảng](https://img.shields.io/badge/nền%20tảng-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Ngôn ngữ](https://img.shields.io/badge/ngôn%20ngữ-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.5** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro**, bật mặc định **Kết xuất Native PC**, tối ưu hình ảnh & khung hình, đồng bộ cài đặt trực tiếp hai chiều với menu **F10** trong game và tích hợp sẵn đầy đủ lõi nạp mod (VISE + ViceHook + Luau) cho GPU **NVIDIA RTX** (từ 8 GB đến 16 GB+ VRAM).
+**R&S Studio by rinphetamin v0.9.5** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro**, bật mặc định **Kết xuất Native PC** (chạy được cả máy không bật Resizable BAR), tối ưu VRAM cho card từ **6 GB đến 16 GB+**, đồng bộ cài đặt trực tiếp hai chiều với menu **F10** trong game và tích hợp sẵn đầy đủ lõi nạp mod (VISE + ViceHook + Luau) cho GPU **NVIDIA RTX**.
 
 > **Hỗ trợ GPU: chỉ NVIDIA RTX.** Card AMD Radeon và Intel Arc **không được hỗ trợ**.
 
@@ -56,6 +56,9 @@ Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn t
 
 - **Tích hợp sẵn trọn bộ lõi Mod (VISE 1.0.0 + ViceHook 0.33.0 + Thư viện Luau):** cài sẵn `xinput1_4.dll`, `vise_core.dll`, `profiles/`, `plugins/vise-{luau,textures,vfs}.asi`, `mods/ViceHook.dll` và 50 thư viện `scripts/lib/` sạch (không kèm mod gameplay cá nhân). Kéo thả trực tiếp gói `.zip`, `.dll`, `.asi`, `.luau` hoặc `.dgtex` vào tab **Quản lý Mod** là chạy.
 - **Cảnh báo đích danh tệp thiếu do Windows Defender & khôi phục 1-Click:** nếu phần mềm diệt virus xóa/cách ly nhầm tệp nạp mod (như `xinput1_4.dll`, `vise_core.dll`, `mods\ViceHook.dll`), launcher chỉ rõ tên từng tệp thiếu kèm nút mở thẳng **Windows Security**, sao chép đường dẫn loại trừ và tự khôi phục có xác minh SHA-256.
+- **Giảm ~1.7 GB VRAM cho Native PC, ghim TitleHeap ở mức ưu tiên HIGH & khóa chống tràn VRAM 6/8/10/12 GB:** ghim bộ đệm shader nóng ~174 MiB `TitleHeap` luôn ở VRAM ưu tiên cao (`LARP_RESIDENCY_TITLE_HEAP`), giảm kích thước heap động (`4 → 1 MiB`), heap texture (`32 → 16 MiB`), giới hạn texture giữ sẵn (`128–512 MiB`), pool hằng số vật liệu (`46 → 14 MiB`) và vùng copy (`32 → 8 MiB`), kèm hồ sơ chống tràn riêng cho card 6 GB & 8 GB.
+- **Chạy Native PC không cần Resizable BAR (`twins.rs`):** các máy tắt Resizable BAR trong BIOS hoặc chạy Windows cũ vẫn khởi chạy được **Native PC** nhờ cơ chế bản sao song sinh (VRAM `DEFAULT` tốc độ cao + hàng đợi Copy gộp dải byte thay đổi) thay vì bị ép về Classic.
+- **Chống crash DLSS Frame Generation trên NVIDIA & hỗ trợ build LLVM PGO:** khóa đồng bộ lần bind đầu tiên theo hash shader trên 256 khóa phân dải cho card NVIDIA (khắc phục lỗi `nvwgf2umx.dll + 0x444` không gây khựng 100 ms, chi phí bằng 0 sau lần bind đầu), đồng thời bổ sung quy trình build PGO (`-PgoGenerateDir` / `-PgoProfile` / `scripts/pgo-merge.ps1`) song song với Fat-LTO.
 
 - **Bật mặc định Kết xuất Native PC & các tối ưu đã kiểm chứng:** cài mới tự bật Native PC, lọc bất đẳng hướng 16× (`LARP_ANISO_ALL`), khử hạt RCAS theo ô, đổ bóng tán lá & mặt trời sắc nét, tách pass ánh sáng, tách hàng đợi Compute riêng cho Async BVH (đạt 90–98% overlap GPU), và tự chọn hồ sơ CPU tối ưu.
 - **Nút Tối ưu & Cài đủ lõi 1-Click ngay trang chính:** bấm 1 lần ngay dưới nút Chơi để tự tải đủ toàn bộ thư viện lõi GPU chính hãng, áp hồ sơ tối ưu kèm khóa chống tràn VRAM 12 GB, bật Native PC + tối ưu hiệu năng và dọn khóa kẹt `nr-session.lock`.

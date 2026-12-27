@@ -34,6 +34,9 @@ mod shader_output;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // Set via `--cfg pgo_flush` in RUSTFLAGS for PGO training builds without altering symbol hashes
+    // (adapted from ClemEsBot1/vodka-continued e4e0a23d, GPL-3.0-or-later).
+    println!("cargo:rustc-check-cfg=cfg(pgo_flush)");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");

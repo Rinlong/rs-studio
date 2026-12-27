@@ -49,8 +49,13 @@ pub(crate) fn ask(on: bool) {
     ASKED.store(on, Relaxed);
 }
 
+/// Whether NVIDIA's driver heap factory was initialized by [`there`].
+pub(super) fn by_nvidia_ready() -> bool {
+    MAKES.get().is_some()
+}
+
 /// Whether ordinary memory will do where there is none of the card's (`LARP_PC_RENDER_SHARED=1`).
-fn shared() -> bool {
+pub(super) fn shared() -> bool {
     static SHARED: OnceLock<bool> = OnceLock::new();
     *SHARED.get_or_init(|| std::env::var("LARP_PC_RENDER_SHARED").is_ok_and(|v| matches!(v.trim(), "1" | "on")))
 }
@@ -104,7 +109,8 @@ fn by_driver(device: &ID3D12Device, vendor: u32) -> bool {
     }
 }
 
-/// Whether heaps can be had, by whichever way the card was chosen with.
+/// Whether heaps can be had in place, by whichever way the card was chosen with.
+#[allow(dead_code)]
 pub(super) fn has(device: &ID3D12Device) -> bool {
     MAKES.get().is_some() || by_windows(device) || shared()
 }
@@ -122,6 +128,7 @@ fn enough(all: u64) -> bool {
 }
 
 /// What a player whose card has none of it could do.
+#[allow(dead_code)]
 pub(super) fn advice(vendor: u32) -> &'static str {
     if vendor == NVIDIA && !ASKED.load(Relaxed) { "; if it is on, `nvapi_cvv = on` in settings.ini gets it from NVIDIA's driver" } else { "" }
 }

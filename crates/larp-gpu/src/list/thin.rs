@@ -2071,6 +2071,8 @@ impl Recording {
 
     /// Translates what there is. Combines recording the previous chunk's
     /// completion with taking the next chunk under a single `self.inner` lock.
+    // PGO guard adapted from ClemEsBot1/vodka-continued (5e4013d0, GPL-3.0-or-later).
+    #[inline(never)]
     fn run_inner(self: &Arc<Self>, worker: bool, mut active: Option<&mut ActiveWorker>) -> Option<Arc<Self>> {
         let mut back = self.back();
         if back.is_null() && self.abandoned.load(Acquire) {
@@ -4181,6 +4183,10 @@ fn op_name(op: u64) -> &'static str {
 /// Makes the calls of a stream on `list`: how many, and whether the last
 /// one closed it. A recording let go of passes its calls over (all but
 /// its reset and close, and the upload blocks it took).
+// Kept out of its one caller: under PGO training data LLVM can otherwise spend
+// 25+ minutes cloning this interpreter loop into its worker closure.
+// Adapted from ClemEsBot1/vodka-continued (5e4013d0, GPL-3.0-or-later).
+#[inline(never)]
 fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) {
     let (mut calls, mut closed) = (0u64, false);
     let mut counts = ChunkCounts::default();

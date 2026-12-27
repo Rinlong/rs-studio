@@ -7,7 +7,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.5** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, live bi-directional **F10** in-game settings sync, and full out-of-the-box mod support on NVIDIA RTX GPUs (8 GB to 16 GB+).
+**R&S Studio by rinphetamin v0.9.5** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, low-VRAM efficiency (6 GB to 16 GB+), non-Resizable BAR Native PC support, live bi-directional **F10** in-game settings sync, and full out-of-the-box mod support on NVIDIA RTX GPUs.
 
 > **GPU support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are **not supported**.
 
@@ -56,6 +56,9 @@ Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each rel
 
 - **Full Modding Core Pre-Integrated (VISE 1.0.0 + ViceHook 0.33.0 + Luau Stdlib):** ships with `xinput1_4.dll`, `vise_core.dll`, `profiles/`, `plugins/vise-{luau,textures,vfs}.asi`, `mods/ViceHook.dll`, and 50 `scripts/lib/` Luau helpers out of the box (zero personal gameplay mods). Drag and drop `.zip`, `.dll`, `.asi`, `.luau`, or `.dgtex` packs straight into **Mods**.
 - **Exact Missing-File & Windows Defender Diagnostics:** if Windows Defender quarantines any mod-loader DLL (such as `xinput1_4.dll`, `vise_core.dll`, or `mods\ViceHook.dll`), the launcher names the exact missing file(s) and gives 1-click buttons to open Windows Security, copy the exclusion folder path, and restore missing files automatically.
+- **~1.7 GB Native PC VRAM Reduction + Hot TitleHeap Residency & 6/8/10/12 GB Anti-Overflow Guards:** pins the hot ~174 MiB `TitleHeap` at `HIGH` WDDM priority (`LARP_RESIDENCY_TITLE_HEAP`), shrinks Native PC heap/texture/pool/copy overhead (`1 MiB` dynamic heaps, `16 MiB` texture heaps, `128–512 MiB` kept-texture caps, `14 MiB` material pool, `8 MiB` constant ring), and adds dedicated 6 GB & 8 GB hardware preset guards.
+- **Native PC Without Resizable BAR (`twins.rs`):** DXR 1.1 + Mesh Shader GPUs without Resizable BAR (or on older Windows builds) now run **Native PC** using fast `DEFAULT` VRAM backed by coalesced Copy-queue system-RAM twins instead of falling back to Classic (`LARP_RESIZABLE_BAR=off` supported for testing).
+- **NVIDIA DLSS Frame Generation First-Bind Crash Fix & PGO Build Pipeline:** serializes concurrent first `SetPipelineState` calls across PSOs sharing shader hashes via 256 lock stripes on NVIDIA (`nvwgf2umx.dll + 0x444` fix, zero steady-state cost) and adds LLVM PGO build flags (`-PgoGenerateDir` / `-PgoProfile` / `scripts/pgo-merge.ps1`) alongside Fat-LTO.
 
 - **Native PC Renderer & Verified Optimizations On by Default:** out-of-the-box Native PC mode with 16× anisotropic upgrade (`LARP_ANISO_ALL`), tiled RCAS sharpening, sun leaf & raw sun shadows, lighting split pass, decoupled async BVH compute queue (90–98% GPU overlap), and automatic CPU profile tuning.
 - **1-Click Optimize & Core Setup on the Home Hub:** single hero button installs all missing official GPU runtimes, applies the best GPU/VRAM preset with 12 GB anti-overflow guard, turns on Native PC + verified optimizations, and clears stale session locks.
