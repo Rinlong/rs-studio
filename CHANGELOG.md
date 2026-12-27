@@ -10,9 +10,10 @@
 - **Bi-Directional Live Sync Launcher ↔ In-Game F10 (`settings/mod.rs`, `main.ts`):** edits in the Launcher save atomically to `data\7952987A\settings.ini` and hot-reload inside the running game within 1 second (deferring restart-only switches cleanly to pending state), while in-game `F10` changes sync back to the Launcher live every 2 seconds and on window focus.
 
 ### Launcher UX & Diagnostics
+- **PS5 Pro Studio UI Polish & Logic Audit:** refined `ps5pro` Carbon Obsidian design system with unified frosted-glass controls, solid PlayStation Cobalt accents, crisp typography across Vietnamese & 15 other locales, real Tauri v2 drag-and-drop mod installation on the Mods tab, symmetric Play Hub cards, clean Keybinds editing, translated Console empty states, and strict RTX 20/30 `MFGUnlocker.dll` prompt guard.
 - **1-Click Optimize & Core Setup (`Tối ưu & Cài đủ lõi`) on the Play Hub:** installs all missing official core runtimes in one click, applies the optimal GPU/VRAM profile, enables Native PC + verified perf/visual optimizations, and clears stale `nr-session.lock` files.
-- **Prominent Pre-Game & Shader Progress Tracker:** high-contrast glowing stage bar right below the Play button showing live stage milestones, animated progress bar, elapsed timer, and clear status so users always know pre-game compilation is actively running.
-- **Centered Update Popup Modal:** displays a prominent centered update dialog with a large **Update Now** button and a subtle **Later** option underneath alongside the top-bar badge and inline update banner.
+- **Prominent Pre-Game & Shader Progress Tracker:** high-contrast stage bar right below the Play button showing live stage milestones, crisp spinner, progress bar, elapsed timer, and clear status so users always know pre-game compilation is actively running.
+- **Centered Update Popup Modal:** displays a prominent matte obsidian update dialog with a large solid-white **Update Now** button and a subtle **Later** option underneath alongside the top-bar badge and inline update banner.
 - **Stability & Mod Guards:** 1-click unlock for stale `%LOCALAPPDATA%\LARP\nr-session.lock`, 1-click detection/disable for conflicting graphics proxy mods (`dxgi.dll`, `d3d12.dll`, `nvngx_dlss*.dll`, `sl.interposer.dll`), `keepModJobHooks` toggle in Mods tab, and `RSStudio-VietHoa` offline package layout fixed in the Vietnamese All-in-One archive.
 
 ## v0.9.3 (2026-12-27) — RTX 20/30 Frame Gen Performance Fix, CPU Profile Preservation & Full Fat-LTO Native Build

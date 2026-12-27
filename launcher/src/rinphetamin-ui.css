@@ -191,16 +191,16 @@
   color: var(--fg);
 }
 
-/* Horizon light bar along the top edge for both PS5 Pro and Vice themes */
+/* Subtle top-edge architectural hairline */
 :root[data-theme="ps5pro"] .teq-shell::before,
 :root[data-theme="sunset"] .teq-shell::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
   z-index: 50;
-  height: 2px;
+  height: 1px;
   background: var(--horizon);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: none;
   pointer-events: none;
 }
 
@@ -1732,22 +1732,21 @@ button.fact-item:hover {
 }
 
 .ps5-pill {
-  --edge: linear-gradient(120deg, #3b82f6, #ff74be 55%, #ffb347);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 36px;
-  padding: 0 14px 0 11px;
-  border: 1.5px solid transparent;
-  border-radius: 10px;
-  background: linear-gradient(#080c20, #080c20) padding-box, var(--edge) border-box;
-  color: #ffe6f3;
-  font: 800 11.5px/1 var(--font-display);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font: 700 13px/1 var(--font-sans);
+  letter-spacing: 0.005em;
+  text-transform: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.14s var(--ease-out), box-shadow 0.22s var(--ease-out), color 0.18s;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .ps5-pill-glyph,
@@ -1758,32 +1757,29 @@ button.fact-item:hover {
 
 .ps5-pill-glyph {
   display: inline-flex;
-  color: #ff74be;
-  transition: transform 0.4s var(--ease-out);
+  color: rgba(226, 232, 240, 0.72);
 }
 
 .ps5-pill:hover:not(:disabled) {
-  box-shadow: 0 0 18px rgb(255 116 190 / 0.28);
-  color: #fff;
-}
-
-.ps5-pill:hover:not(:disabled) .ps5-pill-glyph {
-  transform: rotate(45deg);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
 }
 
 .ps5-pill:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .ps5-pill[aria-pressed="true"],
 .ps5-pill[aria-pressed="true"]:hover:not(:disabled) {
-  background: linear-gradient(120deg, #6aa2ff, #ff74be 55%, #ffb347) padding-box, var(--edge) border-box;
-  box-shadow: 0 0 22px rgb(255 116 190 / 0.38);
-  color: #1a0b24;
+  background: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  color: #090d14;
 }
 
 .ps5-pill[aria-pressed="true"] .ps5-pill-glyph {
-  color: #1a0b24;
+  color: #090d14;
 }
 
 .ps5-pill:disabled {
@@ -3294,8 +3290,8 @@ button.fact-item:hover {
 
 .filter-pill[aria-pressed="true"],
 .filter-pill[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: #ffffff;
+  color: #090d14;
 }
 
 .filter-pill-count {
@@ -3835,7 +3831,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
  * ============================================================================ */
 
 :root[data-theme="ps5pro"] .quick-card {
-  --crest: linear-gradient(90deg, rgb(0 112 209 / 0.8) 0%, rgb(56 189 248 / 0.72) 52%, rgb(125 211 252 / 0.55) 100%);
+  --crest: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.14) 50%, transparent 100%);
 }
 
 :root[data-theme="ps5pro"] .nav-pill {
@@ -3887,7 +3883,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 :root[data-theme="ps5pro"] .dot:is(.ok, .live) {
-  box-shadow: 0 0 10px rgb(56 189 248 / 0.75);
+  box-shadow: none;
 }
 
 /* Top bar language switcher & VietHoa quick badge */
@@ -4550,33 +4546,33 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .rs-ps5e-shell .rs-top-lang-wrap {
-  height: 36px;
+  height: 34px;
   border-radius: 999px;
-  border: 1px solid rgba(125, 211, 252, 0.34);
-  background: rgba(10, 16, 30, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 17, 26, 0.76);
   backdrop-filter: blur(14px);
 }
 
 .rs-ps5e-shell .rs-top-lang-wrap:hover,
 .rs-ps5e-shell .rs-top-lang-wrap:focus-within {
-  border-color: rgba(125, 211, 252, 0.68);
-  background: rgba(20, 34, 62, 0.88);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(22, 28, 42, 0.88);
+  box-shadow: none;
 }
 
 .rs-ps5e-shell .rs-top-lang-badge {
-  font-size: 12.5px;
-  padding: 0 11px 0 13px;
-  color: #7dd3fc;
+  font-size: 12px;
+  padding: 0 10px 0 12px;
+  color: rgba(226, 232, 240, 0.76);
 }
 
 .rs-ps5e-shell .rs-top-lang-select {
   height: 100%;
-  min-width: 145px;
+  min-width: 140px;
   max-width: 245px;
-  padding: 0 32px 0 12px;
+  padding: 0 30px 0 11px;
   color: #f8fafc;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -4592,23 +4588,23 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   line-height: 0;
   flex: none;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(10, 14, 24, 0.65);
-  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 17, 26, 0.74);
+  color: rgba(241, 245, 249, 0.88);
   backdrop-filter: blur(14px);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .rs-ps5e-shell .rs-top-icon-btn:hover {
-  background: rgba(30, 44, 72, 0.85);
-  border-color: rgba(125, 211, 252, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.32);
   color: #ffffff;
 }
 
 .rs-ps5e-shell .rs-top-icon-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   display: block;
   flex: none;
   margin: 0;
@@ -4628,35 +4624,34 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .ps5-donate-btn {
   height: 34px;
-  padding: 0 15px;
+  padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(251, 113, 133, 0.42);
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.24), rgba(56, 189, 248, 0.18));
-  color: #ffffff;
-  font: 700 13.5px/1 var(--font-sans);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 17, 26, 0.74);
+  color: #f1f5f9;
+  font: 600 13px/1 var(--font-sans);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   cursor: pointer;
   backdrop-filter: blur(14px);
-  box-shadow: 0 4px 14px rgba(244, 63, 94, 0.18);
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .ps5-donate-btn svg {
-  width: 15px;
-  height: 15px;
-  color: #fb7185;
+  width: 14px;
+  height: 14px;
+  color: #f43f5e;
   flex: none;
   display: block;
 }
 
 .ps5-donate-btn:hover {
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.36), rgba(56, 189, 248, 0.28));
-  border-color: rgba(251, 113, 133, 0.72);
-  box-shadow: 0 6px 20px rgba(244, 63, 94, 0.28);
-  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
 }
 
 .ps5-clock {
@@ -4746,16 +4741,16 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .ps5-tile[aria-selected="true"] {
   padding: 3px;
-  border-radius: 23px;
-  border-color: #ffffff;
-  box-shadow: 0 0 22px rgba(255, 255, 255, 0.24), 0 12px 26px rgba(0, 0, 0, 0.55);
+  border-radius: 22px;
+  border-color: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
 }
 
 .ps5-tile[aria-selected="true"] .ps5-tile-inner {
   width: 82px;
   height: 82px;
-  border-radius: 18px;
-  background: linear-gradient(145deg, rgba(28, 38, 60, 0.96), rgba(14, 20, 34, 0.98));
+  border-radius: 17px;
+  background: linear-gradient(180deg, rgba(28, 34, 48, 0.96), rgba(15, 19, 28, 0.98));
   color: #ffffff;
   gap: 6px;
 }
@@ -4767,9 +4762,9 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .ps5-tile[aria-selected="true"] .ps5-tile-inner svg {
-  width: 26px;
-  height: 26px;
-  color: #7dd3fc;
+  width: 25px;
+  height: 25px;
+  color: #ffffff;
 }
 
 .ps5-tile-lbl {
@@ -4805,8 +4800,8 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 /* VietHoa Tile */
 .ps5-tile.is-vn .ps5-tile-inner {
-  background: linear-gradient(145deg, rgba(185, 28, 28, 0.44), rgba(14, 19, 30, 0.8));
-  border-color: rgba(250, 204, 21, 0.34);
+  background: rgba(16, 20, 30, 0.82);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .ps5-vn-star-box {
@@ -4821,18 +4816,18 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .ps5-vn-dot {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 6px;
+  right: 6px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: #22c55e;
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.9);
+  box-shadow: none;
 }
 
 .ps5-vn-dot.is-warn {
-  background: #fbbf24;
-  box-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+  background: #f59e0b;
+  box-shadow: none;
 }
 
 .ps5-badge {
@@ -5061,54 +5056,61 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .ps5-cta-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 4px;
 }
 
 .ps5-play-ring {
-  padding: 3px;
+  padding: 2px;
   border-radius: 999px;
-  border: 2px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 0 22px rgba(255, 255, 255, 0.22), 0 12px 28px rgba(0, 0, 0, 0.52);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
 }
 
 .rs-ps5e-shell .btn.ps5-play-pill {
-  height: 48px;
-  min-width: 196px;
-  padding: 0 34px;
+  height: 44px;
+  min-width: 184px;
+  padding: 0 28px;
   border-radius: 999px;
   border: none;
   background: #ffffff;
   color: #090d14;
-  font: 800 16px/1 var(--font-sans);
-  letter-spacing: 0.01em;
+  font: 700 15px/1 var(--font-sans);
+  letter-spacing: 0.005em;
+  text-transform: none;
   box-shadow: none;
 }
 
 .rs-ps5e-shell .btn.ps5-play-pill:hover:not(:disabled) {
-  background: #eaf2ff;
-  color: #050a14;
+  background: #e6ecf5;
+  color: #05080f;
   transform: none;
 }
 
 .rs-ps5e-shell .btn.ps5-play-pill.is-running {
-  background: #fb7185;
+  background: #e11d48;
   color: #ffffff;
 }
 
 .rs-ps5e-shell .btn.ps5-sec-pill {
-  height: 50px;
-  padding: 0 24px;
+  height: 48px;
+  padding: 0 20px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(16, 21, 31, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(18px);
-  color: #ffffff;
-  font: 700 14.5px/1 var(--font-sans);
+  color: #f1f5f9;
+  font: 600 14px/1 var(--font-sans);
+  letter-spacing: 0.005em;
+  text-transform: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
 }
 
 .rs-ps5e-shell .btn.ps5-sec-pill:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
 }
 
 .ps5-more-wrap {
@@ -5116,20 +5118,23 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .ps5-more-btn {
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(16, 21, 31, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(18px);
-  color: #ffffff;
-  font: 800 16px/1 var(--font-sans);
+  color: #f1f5f9;
+  font: 700 15px/1 var(--font-sans);
   letter-spacing: 1px;
   cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .ps5-more-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .ps5-more-menu {
@@ -5345,50 +5350,42 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .ps5-acard-wrap {
-  padding: 3px;
-  border-radius: 20px;
-  border: 2px solid transparent;
+  padding: 2px;
+  border-radius: 18px;
+  border: 1.5px solid transparent;
   transition: transform 0.16s var(--ease-out), border-color 0.16s ease;
 }
 
 .ps5-acard-wrap.is-focused {
-  border-color: #ffffff;
-  box-shadow: 0 0 22px rgba(255, 255, 255, 0.18), 0 16px 32px rgba(0, 0, 0, 0.56);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.52);
 }
 
 .ps5-acard-wrap:hover:not(.is-focused) {
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.24);
   transform: translateY(-2px);
 }
 
 .ps5-acard {
   position: relative;
-  min-height: 178px;
+  min-height: 176px;
   height: 100%;
   padding: 17px 18px;
-  border-radius: 16px;
-  background: linear-gradient(155deg, rgba(24, 32, 48, 0.88) 0%, rgba(12, 16, 26, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(19, 24, 35, 0.90) 0%, rgba(12, 16, 24, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
 }
 
-.ps5-acard.is-pro {
-  background: linear-gradient(145deg, rgba(0, 86, 200, 0.34) 0%, rgba(13, 18, 30, 0.96) 68%);
-}
-
-.ps5-acard.is-vn {
-  background: linear-gradient(145deg, rgba(16, 185, 129, 0.24) 0%, rgba(13, 18, 30, 0.96) 70%);
-}
-
-.ps5-acard.is-eng {
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22) 0%, rgba(13, 18, 30, 0.96) 72%);
-}
-
+.ps5-acard.is-pro,
+.ps5-acard.is-vn,
+.ps5-acard.is-eng,
 .ps5-acard.is-disp {
-  background: linear-gradient(145deg, rgba(139, 92, 246, 0.22) 0%, rgba(13, 18, 30, 0.96) 72%);
+  background: linear-gradient(180deg, rgba(19, 24, 35, 0.90) 0%, rgba(12, 16, 24, 0.96) 100%);
 }
 
 .ps5-acard-top {
@@ -5432,11 +5429,11 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .ps5-card-accent {
   font: 700 11.5px/1 var(--font-sans);
-  color: #7dd3fc;
+  color: rgba(226, 232, 240, 0.78);
 }
 
 .ps5-card-accent.is-purple {
-  color: #d8b4fe;
+  color: rgba(226, 232, 240, 0.78);
 }
 
 .ps5-acard-body strong {
@@ -5478,7 +5475,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #38bdf8, #ffffff);
+  background: #e2e8f0;
 }
 
 .ps5-pbar.is-rt {
@@ -5486,7 +5483,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .ps5-pbar.is-rt i {
-  background: linear-gradient(90deg, #0066ff, #38bdf8, #34d399);
+  background: #3b82f6;
 }
 
 .ps5-switch-row {
@@ -5526,9 +5523,10 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   height: 12px;
 }
 
-.ps5-acard.is-vn .switch input:checked + .switch-track {
-  background: linear-gradient(90deg, #16a34a, #22c55e);
-  box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+/* Unified crisp switch inside Activity Cards */
+.ps5-acard .switch input:checked + .switch-track {
+  background: #2563eb;
+  box-shadow: none;
 }
 
 /* Tab 2: PC Setup 2-Column Diagnostics */
@@ -5666,10 +5664,10 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .ps5-migrate-callout {
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 17px 19px;
-  background: linear-gradient(150deg, rgba(14, 116, 144, 0.24), rgba(15, 21, 34, 0.88));
-  border: 1px solid rgba(125, 211, 252, 0.26);
+  background: rgba(15, 20, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -5775,8 +5773,8 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .ps5-share-card {
   border-radius: 18px;
   padding: 15px;
-  background: linear-gradient(155deg, rgba(16, 40, 74, 0.42), rgba(15, 21, 34, 0.88));
-  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(15, 20, 30, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -5919,26 +5917,29 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 /* Tab 5: Mods Spotlight & Dropzone */
 .ps5-vn-spotlight {
-  border-radius: 22px;
-  background: linear-gradient(128deg, rgba(165, 28, 34, 0.42) 0%, rgba(28, 22, 34, 0.88) 46%, rgba(12, 18, 30, 0.94) 100%);
-  border-color: rgba(250, 204, 21, 0.32);
+  border-radius: 18px;
+  background: rgba(15, 20, 30, 0.90) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  border-left: 3px solid #dc2626 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
 }
 
 .ps5-vn-flag-xl {
-  width: 58px;
-  height: 42px;
-  border-radius: 10px;
+  width: 56px;
+  height: 40px;
+  border-radius: 9px;
   background: #da251d;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .ps5-dropzone {
-  border-radius: 18px;
-  padding: 14px 18px;
-  border: 1.5px dashed rgba(186, 224, 255, 0.24);
-  background: rgba(12, 17, 28, 0.48);
+  border-radius: 16px;
+  padding: 16px 20px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.18);
+  background: rgba(13, 17, 26, 0.56);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5949,9 +5950,10 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   transition: border-color 0.16s ease, background 0.16s ease;
 }
 
-.ps5-dropzone:hover {
-  border-color: rgba(125, 211, 252, 0.56);
-  background: rgba(18, 28, 48, 0.62);
+.ps5-dropzone:hover,
+.ps5-dropzone.is-dragover {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(37, 99, 235, 0.12);
 }
 
 .ps5-dropzone strong {
@@ -6039,7 +6041,11 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .rs-ps5e-shell .btn {
   min-height: 36px;
+  font-family: var(--font-sans);
   font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  text-transform: none;
   padding: 0 15px;
 }
 
@@ -6052,10 +6058,20 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .rs-ps5e-shell .setting-label,
 .rs-ps5e-shell .quick-label,
 .rs-ps5e-shell .setup-title,
+.rs-ps5e-shell .runtime-title,
 .rs-ps5e-shell .runtime-name,
+.rs-ps5e-shell .card-title,
 .rs-ps5e-shell .mod-name {
+  font-family: var(--font-sans);
+  font-weight: 700;
   font-size: 14.5px;
   line-height: 1.32;
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+
+.rs-ps5e-shell .card-title {
+  font-size: 15.5px;
 }
 
 .rs-ps5e-shell .setting-desc,
@@ -6367,18 +6383,18 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 /* ============================================================================
- * v0.9.4 Center Update Modal (Huge Update CTA + Subtle Later Underneath)
+ * Center Update Modal — Crisp PS5 Pro Studio Dialog (Large CTA + Subtle Later)
  * ============================================================================ */
 
 .rs-update-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(4, 7, 15, 0.78);
+  background: rgba(4, 7, 13, 0.78);
   backdrop-filter: blur(10px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.18s ease;
 }
 
 .rs-update-backdrop.is-open {
@@ -6391,22 +6407,19 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   top: 50%;
   left: 50%;
   z-index: 1201;
-  width: min(500px, calc(100vw - 36px));
+  width: min(472px, calc(100vw - 36px));
   padding: 32px 30px 24px;
-  border-radius: 26px;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.22), transparent 62%),
-    linear-gradient(180deg, rgba(16, 23, 40, 0.98) 0%, rgba(9, 13, 24, 0.99) 100%);
-  border: 1.5px solid rgba(96, 165, 250, 0.45);
+  border-radius: 22px;
+  background: #0f131c;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    0 28px 80px rgba(0, 0, 0, 0.72),
-    0 0 42px rgba(56, 189, 248, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 32px 84px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   text-align: center;
-  transform: translate(-50%, -46%) scale(0.95);
+  transform: translate(-50%, -47%) scale(0.96);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rs-update-modal.is-open {
@@ -6416,20 +6429,19 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .rs-update-logo-ring {
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
   margin: 0 auto 14px;
-  border-radius: 20px;
+  border-radius: 16px;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(168, 85, 247, 0.22));
-  border: 1px solid rgba(125, 211, 252, 0.42);
-  box-shadow: 0 10px 30px rgba(56, 189, 248, 0.26);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
 }
 
 .rs-update-logo-ring img {
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
 }
 
@@ -6437,29 +6449,29 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.38);
-  color: #7dd3fc;
-  font: 700 11.5px/1 var(--font-sans);
-  letter-spacing: 0.08em;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(226, 232, 240, 0.9);
+  font: 700 11px/1 var(--font-sans);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   margin-bottom: 12px;
 }
 
 .rs-update-title {
   margin: 0;
-  font: 800 26px/1.18 var(--font-display, var(--font-sans));
+  font: 800 26px/1.18 var(--font-sans);
   color: #ffffff;
   letter-spacing: -0.02em;
 }
 
 .rs-update-sub {
-  margin: 10px auto 0;
-  max-width: 420px;
-  font: 500 14px/1.5 var(--font-sans);
-  color: rgba(203, 213, 225, 0.88);
+  margin: 9px auto 0;
+  max-width: 400px;
+  font: 500 13.5px/1.5 var(--font-sans);
+  color: rgba(148, 163, 184, 0.94);
 }
 
 .rs-update-progress-wrap {
@@ -6478,7 +6490,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .rs-update-progress-meta small {
-  color: #7dd3fc;
+  color: #93c5fd;
   font-size: 13px;
 }
 
@@ -6492,115 +6504,123 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .rs-update-primary-btn {
   width: 100%;
-  min-height: 60px;
-  padding: 16px 26px;
+  min-height: 58px;
+  padding: 15px 24px;
   border: none;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #38bdf8 0%, #3b82f6 52%, #a855f7 100%);
-  color: #ffffff;
-  font: 900 20px/1.15 var(--font-display, var(--font-sans));
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #090d14;
+  font: 800 18.5px/1.1 var(--font-sans);
+  letter-spacing: 0.01em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  box-shadow:
-    0 14px 34px rgba(59, 130, 246, 0.45),
-    0 0 0 1px rgba(255, 255, 255, 0.24) inset;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  transition: background 0.14s ease, transform 0.14s ease;
 }
 
 .rs-update-primary-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  filter: brightness(1.08);
-  box-shadow:
-    0 18px 40px rgba(59, 130, 246, 0.58),
-    0 0 0 1px rgba(255, 255, 255, 0.36) inset;
+  background: #e6ecf5;
+  transform: translateY(-1px);
 }
 
 .rs-update-primary-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
 .rs-update-later-btn {
   background: none;
   border: none;
-  padding: 6px 14px;
-  color: rgba(148, 163, 184, 0.78);
+  padding: 5px 12px;
+  color: rgba(148, 163, 184, 0.72);
   font: 500 12.5px/1.2 var(--font-sans);
   cursor: pointer;
   transition: color 0.14s ease;
 }
 
 .rs-update-later-btn:hover {
-  color: rgba(226, 232, 240, 0.96);
-  text-decoration: underline;
+  color: #f1f5f9;
 }
 
 /* ============================================================================
- * v0.9.4 Hero 1-Click Optimize & Core Runtimes Button
+ * Hero 1-Click Optimize & Core Runtimes Button (Unified Frosted Pill)
  * ============================================================================ */
 
-.ps5-oneclick-pill {
+.rs-ps5e-shell .btn.ps5-oneclick-pill {
   height: 48px;
-  padding: 0 20px;
+  padding: 0 18px;
   border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.52);
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24) 0%, rgba(139, 92, 246, 0.28) 100%);
-  color: #f8fafc;
-  font: 700 14px/1 var(--font-sans);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(16, 21, 31, 0.78);
+  color: #f1f5f9;
+  font: 600 14px/1 var(--font-sans);
+  letter-spacing: 0.005em;
+  text-transform: none;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(14, 165, 233, 0.22);
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.ps5-oneclick-pill:hover:not(:disabled) {
-  transform: translateY(-1px);
-  border-color: rgba(125, 211, 252, 0.85);
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.36) 0%, rgba(139, 92, 246, 0.4) 100%);
-  box-shadow: 0 12px 30px rgba(56, 189, 248, 0.32);
+.rs-ps5e-shell .btn.ps5-oneclick-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
 }
 
-.ps5-oneclick-pill:disabled {
-  opacity: 0.6;
+.rs-ps5e-shell .btn.ps5-oneclick-pill:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .ps5-oneclick-badge {
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: 999px;
-  font: 700 11px/1 var(--font-sans);
-  background: rgba(34, 197, 94, 0.22);
-  border: 1px solid rgba(74, 222, 128, 0.5);
-  color: #86efac;
+  font: 600 11.5px/1 var(--font-sans);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(226, 232, 240, 0.86);
+}
+
+.ps5-oneclick-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex: none;
 }
 
 .ps5-oneclick-badge.is-warn {
-  background: rgba(245, 158, 11, 0.24);
-  border-color: rgba(251, 191, 36, 0.62);
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
   color: #fde68a;
 }
 
+.ps5-oneclick-badge.is-warn::before {
+  background: #f59e0b;
+}
+
 /* ============================================================================
- * v0.9.4 Prominent Pre-Game / Shader / 1-Click Live Progress Stage Card
+ * Prominent Pre-Game / Shader / 1-Click Live Progress Stage Card
  * ============================================================================ */
 
 @keyframes rs-pregame-shimmer {
   0% { transform: translateX(-100%); }
-  100% { transform: translateX(280%); }
+  100% { transform: translateX(300%); }
 }
 
-@keyframes rs-pregame-pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65); }
-  70% { box-shadow: 0 0 0 11px rgba(56, 189, 248, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+@keyframes rs-stage-spin {
+  to { transform: rotate(360deg); }
 }
 
 .rs-stage-banner,
@@ -6608,16 +6628,12 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .native-prep-drawer {
   position: relative;
   overflow: hidden;
-  padding: 20px 22px;
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.18), transparent 55%),
-    linear-gradient(135deg, rgba(13, 21, 38, 0.96) 0%, rgba(19, 16, 40, 0.96) 100%) !important;
-  border: 1.5px solid rgba(56, 189, 248, 0.52) !important;
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.52),
-    0 0 32px rgba(56, 189, 248, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(14, 19, 29, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-left: 3px solid #3b82f6 !important;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
 }
 
 .rs-stage-banner[hidden] {
@@ -6641,11 +6657,12 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .rs-stage-spinner {
   flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: #38bdf8;
-  animation: rs-pregame-pulse-ring 1.5s ease-out infinite;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-top-color: #ffffff;
+  animation: rs-stage-spin 0.85s linear infinite;
 }
 
 .rs-stage-titles {
@@ -6656,40 +6673,41 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .rs-stage-titles strong {
-  font: 800 16px/1.2 var(--font-display, var(--font-sans));
+  font: 700 15.5px/1.25 var(--font-sans);
   color: #ffffff;
   letter-spacing: -0.01em;
 }
 
 .rs-stage-titles span {
-  font: 600 13.5px/1.35 var(--font-sans);
-  color: #7dd3fc;
+  font: 500 13px/1.35 var(--font-sans);
+  color: #93c5fd;
 }
 
 .rs-stage-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex: none;
 }
 
 .rs-stage-timer {
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(125, 211, 252, 0.36);
-  color: #e0f2fe;
-  font: 700 13px/1 var(--font-mono, monospace);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f1f5f9;
+  font: 600 12.5px/1 var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
 }
 
 .rs-stage-track,
 .shader-drawer .progress-track,
 .native-prep-drawer .progress-track {
   position: relative;
-  height: 13px !important;
+  height: 8px !important;
   border-radius: 999px !important;
-  background: rgba(15, 23, 42, 0.9) !important;
-  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: none !important;
   overflow: hidden !important;
 }
 
@@ -6698,20 +6716,20 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .native-prep-drawer .progress-fill {
   height: 100% !important;
   border-radius: 999px !important;
-  background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 48%, #a855f7 100%) !important;
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.65);
+  background: linear-gradient(90deg, #2563eb 0%, #60a5fa 65%, #e2ecff 100%) !important;
+  box-shadow: none;
   transition: width 0.25s ease;
 }
 
 .rs-stage-track.indeterminate .rs-stage-fill,
 .shader-drawer .progress-track.indeterminate .progress-fill,
 .native-prep-drawer .progress-track.indeterminate .progress-fill {
-  width: 38% !important;
+  width: 34% !important;
   animation: rs-pregame-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
 }
 
 .rs-stage-reassure {
   margin: 10px 0 0;
-  font: 500 13px/1.45 var(--font-sans);
-  color: rgba(226, 232, 240, 0.86);
+  font: 500 12.5px/1.4 var(--font-sans);
+  color: rgba(148, 163, 184, 0.92);
 }

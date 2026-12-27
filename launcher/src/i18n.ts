@@ -191,7 +191,7 @@ function translateString(raw: string): string {
 // ---------------------------------------------------------------------------
 
 const ATTRS = ['title', 'aria-label', 'placeholder'] as const
-const SKIP = 'script,style,textarea,code,pre,kbd,[contenteditable],[data-no-i18n],#log-console'
+const SKIP = 'script,style,textarea,code,pre,kbd,[contenteditable],[data-no-i18n],.log-row'
 
 /** English source and the text we last wrote, so app updates are told from ours. */
 const textState = new WeakMap<Text, { source: string; written: string }>()

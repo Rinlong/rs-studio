@@ -1285,7 +1285,10 @@ function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
     if (btn.dataset.process === 'shaders') {
-      btn.title = config.launch.engine === 'native'
+      const isNative = config.launch.engine === 'native'
+      const span = btn.querySelector('span')
+      if (span) span.textContent = isNative ? 'Shader Toolkit' : 'Prepare Shaders'
+      btn.title = isNative
         ? 'Open Shader Toolkit (Rebuild, Fix, or Overwrite Native/Classic shaders)'
         : PREPARE_SHADERS_HINT
     }
@@ -1831,7 +1834,7 @@ function renderFirstRunSetup(): string {
 }
 
 function renderMfgBannerOnPlay(): string {
-  if (!isNvidiaGpu()) return ''
+  if (!isNvidiaGpu() || !nvidiaSupportsDlssFg()) return ''
   const stack = dlssFgStackState()
   const fgVal = settingValue('frame_generation')
   const fgActive = fgVal !== 'default' && fgVal !== 'off'
@@ -2399,11 +2402,11 @@ function renderPlayActivityCards(): string {
             </div>
             <div class="ps5-acard-foot">
               <div class="ps5-switch-row">
+                <button type="button" class="ps5-pill-action" data-jump-settings="upscaling">Configure</button>
                 <label class="switch" title="Native PC Renderer">
                   <input type="checkbox" data-option="engine"${native ? ' checked' : ''}>
                   <span class="switch-track"></span>
                 </label>
-                <button type="button" class="ps5-pill-action" data-jump-settings="upscaling">Configure</button>
               </div>
             </div>
           </div>
@@ -2414,7 +2417,7 @@ function renderPlayActivityCards(): string {
           <div class="ps5-acard is-disp">
             <div class="ps5-acard-top">
               <span class="ps5-acard-kicker">Display &amp; F10</span>
-              <span class="ps5-card-accent is-purple">${hdrOn ? 'HDR10' : 'SDR'}</span>
+              <span class="ps5-card-accent">${hdrOn ? 'HDR10' : 'SDR'}</span>
             </div>
             <div class="ps5-acard-body">
               <strong data-no-i18n>${esc(resText)}${resAsp ? ` (${resAsp})` : ''}</strong>
@@ -2422,7 +2425,7 @@ function renderPlayActivityCards(): string {
             </div>
             <div class="ps5-acard-foot">
               <div class="ps5-switch-row">
-                <button type="button" class="ps5-pill-action" data-tab="Setup"><span>Transfer now</span></button>
+                <button type="button" class="ps5-pill-action" data-jump-settings="keybinds"><span>Keybinds</span></button>
                 <button type="button" class="ps5-pill-action" data-jump-settings="graphics"><span>Customize</span><span aria-hidden="true">→</span></button>
               </div>
             </div>
@@ -2512,24 +2515,6 @@ function renderPlay(): string {
   const nrCallout = renderNrLockCallout()
   return `
     <div class="play-stack">
-      <div class="rs-stage-banner" id="oneclick-progress-panel" aria-label="1-Click Optimization & Core Runtimes" hidden>
-        <div class="rs-stage-top">
-          <div class="rs-stage-left">
-            <span class="rs-stage-spinner" aria-hidden="true"></span>
-            <div class="rs-stage-titles">
-              <strong>1-Click Optimization &amp; Core Runtimes</strong>
-              <span id="oneclick-stage-msg">Step 1/3: Checking &amp; installing missing core runtimes…</span>
-            </div>
-          </div>
-          <div class="rs-stage-right">
-            <span class="rs-stage-timer" id="oneclick-pct">…</span>
-          </div>
-        </div>
-        <div class="rs-stage-track indeterminate" id="oneclick-track" role="progressbar" aria-label="1-Click setup progress">
-          <div class="rs-stage-fill" id="oneclick-fill"></div>
-        </div>
-      </div>
-
       <div class="rs-stage-banner" id="pregame-panel" aria-label="Starting Game & Pre-Game Preparation" hidden>
         <div class="rs-stage-top">
           <div class="rs-stage-left">
@@ -2922,7 +2907,7 @@ function renderPs5ProPill(): string {
   const undo = hasSettingsBackup
     ? `<button type="button" class="ps5-undo" data-action="restore-settings-backup" title="Restore previous settings" aria-label="Restore previous settings"${disabled}>${icons.revert}</button>`
     : ''
-  return `<span class="ps5-sep" aria-hidden="true"></span><button type="button" class="ps5-pill" data-action="apply-ps5-pro-preset" aria-pressed="${active}" title="Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first."${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">PS5 Pro</span></button>${undo}`
+  return `<span class="ps5-sep" aria-hidden="true"></span><button type="button" class="ps5-pill" data-action="apply-ps5-pro-preset" aria-pressed="${active}" title="Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first."${disabled}>${active ? `<span class="ps5-pill-glyph">${icons.check}</span>` : ''}<span class="ps5-pill-text">PS5 Pro</span></button>${undo}`
 }
 
 function renderShareSettings(): string {
@@ -4404,7 +4389,7 @@ function drawPaletteDrawer(): void {
 
   if (resetBtn) {
     resetBtn.textContent = custom ? 'Reset Overrides' : 'Reset Default'
-    resetBtn.disabled = !custom && activePreset === 'sunset'
+    resetBtn.disabled = !custom && activePreset === 'ps5pro'
   }
 }
 
@@ -4448,7 +4433,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
   const resetBtn = el<HTMLButtonElement>('palette-reset-btn')
   if (resetBtn) {
     resetBtn.textContent = custom ? 'Reset Overrides' : 'Reset Default'
-    resetBtn.disabled = !custom && activePreset === 'sunset'
+    resetBtn.disabled = !custom && activePreset === 'ps5pro'
   }
 
   scheduleColorSave()
@@ -5787,14 +5772,9 @@ function renderSetup(): string {
             <div class="ps5-health-top">
               <div class="ps5-ring-box">
                 <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
-                  <circle cx="44" cy="44" r="37" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="7"/>
-                  <circle cx="44" cy="44" r="37" fill="none" stroke="url(#rsSetupGrad)" stroke-width="7" stroke-linecap="round"
+                  <circle cx="44" cy="44" r="37" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6"/>
+                  <circle cx="44" cy="44" r="37" fill="none" stroke="${problems.length ? '#f59e0b' : '#22c55e'}" stroke-width="6" stroke-linecap="round"
                           stroke-dasharray="${circ}" stroke-dashoffset="${dashOff}" transform="rotate(-90 44 44)"/>
-                  <defs>
-                    <linearGradient id="rsSetupGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#22c55e"/><stop offset="100%" stop-color="#7dd3fc"/>
-                    </linearGradient>
-                  </defs>
                 </svg>
                 <div class="ps5-ring-center">
                   <strong data-no-i18n>${setupChecks.length ? `${passed}/${total}` : '—'}</strong>
@@ -5821,8 +5801,8 @@ function renderSetup(): string {
 
           <div class="ps5-migrate-callout">
             <div>
-              <strong>Transfer from Tequila / Vodka</strong>
-              <p>Import saves, graphics settings, and mods from your old launcher with automatic backup.</p>
+              <strong>Import saves &amp; settings</strong>
+              <p>Import saves, graphics settings, and mods from a previous launcher with automatic backup.</p>
             </div>
             <button type="button" class="ps5-pill-action" data-action="scroll-migrate"><span>Transfer now</span><span aria-hidden="true">→</span></button>
           </div>
@@ -6497,7 +6477,7 @@ function drawUpdateUi(): void {
   }
 
   const banner = el('update-banner')
-  const showBanner = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
+  const showBanner = !updateModalOpen && (updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed))
   if (banner) {
     banner.hidden = !showBanner
     if (showBanner) {
@@ -6921,29 +6901,6 @@ function wireEvents(): void {
       const key = target.dataset.swatchPicker
       const isCore = CORE_TOKEN_KEYS.includes(key as (typeof CORE_TOKEN_KEYS)[number])
       applyTokenColorChange(key, target.value, isCore)
-    } else if (target.dataset.kbBool && bindingsState) {
-      const key = target.dataset.kbBool as
-        | 'nativeAim'
-        | 'invertY'
-        | 'menuMouse'
-        | 'keyboardDriving'
-        | 'nativeActions'
-        | 'wheelWeaponSwitch'
-      bindingsState[key] = (target as HTMLInputElement).checked
-      void persistBindings('Saved')
-    } else if (target.dataset.kbNum && bindingsState) {
-      const key = target.dataset.kbNum as 'aimSensitivity' | 'sensitivity'
-      const parsed = Number.parseFloat(target.value)
-      if (Number.isFinite(parsed) && parsed > 0) {
-        bindingsState[key] =
-          key === 'aimSensitivity'
-            ? Math.min(0.05, Math.max(0.00005, parsed))
-            : Math.min(5, Math.max(0.005, parsed))
-        drawSettingsTabContent()
-        void persistBindings('Sensitivity saved')
-      } else {
-        target.value = String(bindingsState[key])
-      }
     } else if (target.dataset.swatchHex) {
       const key = target.dataset.swatchHex
       if (isValidHex(target.value)) {
@@ -7004,6 +6961,15 @@ function wireEvents(): void {
       if (event.key === 'Escape' && paletteOpen) {
         event.preventDefault()
         setPaletteOpen(false)
+        return
+      }
+      if (
+        (event.key === 'Enter' || event.key === ' ') &&
+        event.target instanceof HTMLElement &&
+        event.target.matches('.ps5-dropzone[data-action="mods-add"]')
+      ) {
+        event.preventDefault()
+        void runAction('mods-add')
         return
       }
 
@@ -7374,8 +7340,8 @@ function mountShell(): void {
                     <button type="button" class="btn ps5-sec-pill" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
                       ${icons.shaders}<span>Prepare Shaders</span>
                     </button>
-                    <button type="button" class="ps5-oneclick-pill" id="rs-oneclick-btn" data-action="oneclick-optimize-install" title="1-Click Setup & Optimize">
-                      ${icons.spark}<span id="rs-oneclick-label">1-Click Optimize &amp; Core</span>
+                    <button type="button" class="btn ps5-sec-pill ps5-oneclick-pill" id="rs-oneclick-btn" data-action="oneclick-optimize-install" title="1-Click Setup & Optimize">
+                      ${icons.shieldCheck}<span id="rs-oneclick-label">1-Click Optimize &amp; Core</span>
                       <span class="ps5-oneclick-badge" id="rs-oneclick-badge" hidden></span>
                     </button>
                     <div class="ps5-more-wrap">
@@ -7385,9 +7351,9 @@ function mountShell(): void {
                         <button type="button" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
                         <button type="button" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
                         <button type="button" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
-                        <button type="button" role="menuitem" data-tab="Setup">${icons.setup}<span>Transfer from Tequila / Vodka</span></button>
+                        <button type="button" role="menuitem" data-tab="Setup">${icons.setup}<span>Import saves &amp; settings</span></button>
                         <button type="button" role="menuitem" data-action="open-palette">${icons.palette}<span>Palette Studio</span></button>
-                        <button type="button" role="menuitem" data-action="replay-intro">${icons.spark}<span>Replay 3D Intro</span></button>
+                        <button type="button" role="menuitem" data-action="replay-intro">${icons.play}<span>Replay 3D Intro</span></button>
                         <button type="button" role="menuitem" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
                       </div>
                     </div>
@@ -7404,6 +7370,23 @@ function mountShell(): void {
             </section>
 
             <div class="update-banner" id="update-banner" role="region" aria-label="R&S Studio update" hidden></div>
+            <div class="rs-stage-banner" id="oneclick-progress-panel" aria-label="1-Click Optimization & Core Runtimes" hidden>
+              <div class="rs-stage-top">
+                <div class="rs-stage-left">
+                  <span class="rs-stage-spinner" aria-hidden="true"></span>
+                  <div class="rs-stage-titles">
+                    <strong>1-Click Optimization &amp; Core Runtimes</strong>
+                    <span id="oneclick-stage-msg">Step 1/3: Checking &amp; installing missing core runtimes…</span>
+                  </div>
+                </div>
+                <div class="rs-stage-right">
+                  <span class="rs-stage-timer" id="oneclick-pct">…</span>
+                </div>
+              </div>
+              <div class="rs-stage-track indeterminate" id="oneclick-track" role="progressbar" aria-label="1-Click setup progress">
+                <div class="rs-stage-fill" id="oneclick-fill"></div>
+              </div>
+            </div>
             <div class="notice" id="notice" role="status" hidden></div>
             <div id="pane" role="tabpanel"></div>
           </div>
@@ -7652,6 +7635,30 @@ async function main(): Promise<void> {
   ])
 
   void refreshDiscordStatus()
+
+  // Real drag-and-drop mod installation on the Mods tab.
+  void getCurrentWebview()
+    .onDragDropEvent(event => {
+      const zone = document.querySelector<HTMLElement>('.ps5-dropzone')
+      if (event.payload.type === 'enter' || event.payload.type === 'over') {
+        if (tab === 'Mods' && zone) zone.classList.add('is-dragover')
+        return
+      }
+      if (zone) zone.classList.remove('is-dragover')
+      if (event.payload.type === 'drop' && tab === 'Mods' && !modsBusy && modList && !modList.gameFolder) {
+        const supported = event.payload.paths.filter(p => /\.(zip|dll|asi|lua|luau|dgtex)$/i.test(p))
+        if (!supported.length) {
+          setNotice('Unsupported file type. Drop a .zip, .dll, .asi, .lua, .luau, or .dgtex file.', true)
+          return
+        }
+        void (async () => {
+          for (const filePath of supported) {
+            await addMod(filePath, false)
+          }
+        })()
+      }
+    })
+    .catch(() => {})
 
   applyThemeToDocument(config.theme)
   wireEvents()
