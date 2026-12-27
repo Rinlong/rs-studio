@@ -669,23 +669,33 @@ pub fn frame_times_summary(path: &Path) -> Option<String> {
 }
 
 /// Extracts the latest GPU card-timing breakdown and recent long-frame lines from session logs.
+/// Prioritizes the newest active native session log over older `-previous` logs.
 fn gpu_timings_section(logs: &Path, native_logs: &[std::path::PathBuf]) -> Option<String> {
     let mut latest_card: Option<(String, String)> = None;
     let mut long_frames: Vec<(String, String)> = Vec::new();
-    let mut sources: Vec<(String, std::path::PathBuf)> = vec![("launcher.log".into(), logs.join("launcher.log"))];
+    let mut sources: Vec<(String, std::path::PathBuf)> = Vec::new();
     for p in native_logs.iter().take(MOST_NATIVE_LOGS) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        sources.push((name, p.clone()));
+        if !name.contains("pipelines") {
+            sources.push((name, p.clone()));
+        }
     }
+    sources.push(("launcher.log".into(), logs.join("launcher.log")));
     for (name, path) in sources {
         let Some(text) = read_end(&path) else { continue };
         let session = last_session(&text);
+        let mut file_latest_card: Option<String> = None;
         for line in session.lines() {
             if line.contains("the card's time per frame over ") || line.contains("(LARP_CARD_TIMES)") {
-                latest_card = Some((name.clone(), cut(line)));
-            } else if line.contains("long frame ") {
+                file_latest_card = Some(cut(line));
+            } else if line.contains("long frame ") && long_frames.len() < 32 {
                 long_frames.push((name.clone(), cut(line)));
             }
+        }
+        if latest_card.is_none()
+            && let Some(card_line) = file_latest_card
+        {
+            latest_card = Some((name, card_line));
         }
     }
     if latest_card.is_none() && long_frames.is_empty() {
@@ -965,5 +975,23 @@ mod tests {
         assert!(section.contains("pass_name_39_with_detail"), "{section}");
         assert!(section.contains("Recent long frames (1 shown of 1):"), "{section}");
         assert!(section.contains("long frame 42: 65.4 ms"), "{section}");
+
+        // Newest native log must win over an older -previous log.
+        let newer = logs.join("rinphetamin-native.log");
+        let older = logs.join("rinphetamin-native-previous.log");
+        fs::write(
+            &newer,
+            "2026-12-27T13:47:35Z INFO clock: the card's time per frame over 300 frames (0 lists had no clock): the graphics queue worked 16.71 ms of 25.10 in 58 lists\n",
+        )
+        .unwrap();
+        fs::write(
+            &older,
+            "2026-12-27T13:42:40Z INFO clock: the card's time per frame over 300 frames (0 lists had no clock): the graphics queue worked 45.37 ms of 53.69 in 141 lists\n",
+        )
+        .unwrap();
+        let prioritized = gpu_timings_section(&logs, &[newer, older]).unwrap();
+        assert!(prioritized.contains("Latest GPU timing (rinphetamin-native.log):"), "{prioritized}");
+        assert!(prioritized.contains("16.71 ms"), "{prioritized}");
+        assert!(!prioritized.contains("45.37 ms"), "{prioritized}");
     }
 }

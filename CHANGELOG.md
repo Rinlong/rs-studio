@@ -1,5 +1,20 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.6 (2026-12-27) — Default Anti-Bottleneck Auto-Setup, 16-Language Optimization Guard & Complete Diagnostic Telemetry
+
+### Default Anti-Bottleneck Optimization & First-Run Auto-Setup
+- **Auto-Applied GPU/VRAM Optimal Profile on First Run (`main.ts`, `config.rs`):** fresh installations with an empty `settings.ini` now automatically apply the hardware-matched optimal profile (`initialProfileApplied`) for the detected GPU and VRAM tier (without ever overwriting an existing user `settings.ini`).
+- **One-Time Legacy Config Upgrade (`config.rs`, `settings.rs`):** configs upgraded from older versions are reviewed once (`optimizations_reviewed`) and migrated to the verified anti-bottleneck defaults — **Native PC**, **Full shader preparation**, **Lighting Split**, **Async BVH Builds**, **Tile-Aware RCAS**, **16× Anisotropic Filtering**, **Alpha-Tested Sun Leaf Shadows**, **Keep CPU Optimizations with Mods**, **Lazy Pipelines Off**, **Allow Tearing On**, **VSync Off**, **CPU Profile Auto**, and GPU-safe **MFG-Unlocker** (enabled only on RTX 40/50). Subsequent manual changes are preserved across reloads.
+- **Aligned Hardware Profiles (`settings.rs`):** `low`, `medium`, `ps5_pro`, and `ultra` profiles now consistently enforce `aniso_all = true`, `keep_mod_job_hooks = true`, `lazy_pipelines = false`, `prepare_mode = "full"`, and promote `lighting_split` / `async_bvh_builds` from `auto` to `on`.
+
+### 16-Language Optimization Downgrade Warning Modal (`main.ts`, `rinphetamin-ui.css`, `locales/rinphetamin/`)
+- **Centered Guard Dialog (25 Critical Settings):** turning off or downgrading key CPU/GPU/VRAM optimizations (such as switching Native PC to Classic, disabling Mod CPU Optimizations / Lighting Split / Async BVH / Tiled RCAS / 16× Aniso / Reflex / Upscaler, enabling Lazy Pipelines / VSync, setting Shader Prep to Fast, switching to Series S on 12 GB+ GPUs, or enabling DLSS 5 Neural Rendering / Native DLAA on <14 GB VRAM) opens a prominent warning explaining the exact performance impact, with a large **Revert to Optimal Setting** button and a subtle **Keep my custom setting anyway** option below it.
+- **Full 16-Language Localization:** complete translations across all 15 non-English locale packs (`vi`, `zh-CN`, `zh-TW`, `ru`, `ja`, `ko`, `es`, `pt-BR`, `pt-PT`, `fr`, `de`, `it`, `pl`, `tr`, `ar`) plus English.
+
+### Localized Post-Session / Crash Log Report & Complete Diagnostics (`main.ts`, `telemetry.rs`, `support.rs`)
+- **Fully Translated Experience & Privacy Modal:** fixes unescaped angle-bracket text splitting so the entire post-session/crash Log Report modal and HTTP/network errors translate accurately in all 16 languages, adds a 4-option quick session experience rating (**Smooth**, **Playable**, **Lag / Stutter**, **Bug / Crash**), clearly explains how logs help upgrade future gameplay, and displays a green **100% Private** shield guarantee confirming zero personal data exposure.
+- **Full `settings.ini` Inclusion & Latest GPU Timing Priority (`telemetry.rs`, `support.rs`):** the anonymized diagnostic `.zip` now attaches sanitized `settings.ini` alongside `support-bundle.txt`, `native-session.log`, `native-pipelines.log`, `frame-times.log`, `crashes.log`, and `launcher-session.log`, and `support-bundle.txt` now prioritizes the newest active `rinphetamin-native.log` over older `-previous` logs in **Performance & GPU Timing**.
+
 ## v0.9.5 (2026-12-27) — Integrated VISE + ViceHook Mod Core, Exact Windows Defender Diagnostics & Universal Mod Pack Installer
 
 ### Full Modding Core Out of the Box

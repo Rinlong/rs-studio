@@ -282,6 +282,10 @@ fn build_diagnostic_zip(
     let frame_stats = frame_raw.as_deref().and_then(parse_frame_times);
     let frame_excerpt = frame_raw.as_deref().map(|s| tail_lines_of(s, MAX_FRAME_LINES));
 
+    let settings_path = config.paths.data_dir.join("7952987A").join("settings.ini");
+    let settings_excerpt = read_tail_bytes(&settings_path, 512 << 10)
+        .map(|s| anonymizer.clean(&s));
+
     let crash_path = config.paths.data_dir.join("7952987A").join("crashes.log");
     let crash_excerpt = read_tail_bytes(&crash_path, 1 << 20)
         .map(|s| anonymizer.clean(&tail_lines_of(&s, MAX_CRASH_TAIL)));
@@ -290,6 +294,9 @@ fn build_diagnostic_zip(
         .map(|s| anonymizer.clean(&tail_lines_of(&s, MAX_LAUNCHER_TAIL)));
 
     let mut entries: Vec<(&str, Vec<u8>)> = vec![("support-bundle.txt", bundle_text.into_bytes())];
+    if let Some(s) = settings_excerpt {
+        entries.push(("settings.ini", s.into_bytes()));
+    }
     if let Some(s) = native_excerpt {
         entries.push(("native-session.log", s.into_bytes()));
     }
@@ -313,7 +320,7 @@ fn build_diagnostic_zip(
     if zip_bytes.len() > MAX_ZIP_BYTES {
         let compact_refs: Vec<(&str, &[u8])> = entries
             .iter()
-            .filter(|(name, _)| *name == "support-bundle.txt" || *name == "crashes.log")
+            .filter(|(name, _)| matches!(*name, "support-bundle.txt" | "settings.ini" | "crashes.log"))
             .map(|(n, b)| (*n, b.as_slice()))
             .collect();
         zip_bytes = pack_zip(&compact_refs).context("Compressing compact diagnostic ZIP")?;
