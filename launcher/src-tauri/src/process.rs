@@ -2234,6 +2234,7 @@ mod tests {
             },
             ..Default::default()
         };
+        config.launch.cpu_profile = "custom".into();
         for (count, expected) in [(0, "auto"), (5, "5"), (8, "8")] {
             for enabled in [true, false] {
                 config.launch.subrender_workers = count;
@@ -2669,30 +2670,30 @@ mod tests {
                 .and_then(|(_, v)| v.map(|s| s.to_string_lossy().into_owned()))
         };
 
-        // Defaults: rcas_tiled=true sends "1"; others stay unset.
+        // v0.9.4 defaults: verified visual/perf optimizations enabled out of the box.
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         assert_eq!(get_env(&child, "LARP_SHARPEN_RCAS_TILE").as_deref(), Some("1"));
-        assert_eq!(get_env(&child, "LARP_RAW_SHADOWS"), None);
+        assert_eq!(get_env(&child, "LARP_RAW_SHADOWS").as_deref(), Some("sun"));
         assert_eq!(get_env(&child, "LARP_SUN_LEAF_SHADOWS"), None);
         assert_eq!(get_env(&child, "LARP_RT_ULTRA"), None);
-        assert_eq!(get_env(&child, "LARP_ANISO_ALL"), None);
-        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT"), None);
-        assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS"), None);
+        assert_eq!(get_env(&child, "LARP_ANISO_ALL").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS").as_deref(), Some("1"));
 
         config.launch.raw_shadows = "both".into();
         config.launch.sun_leaf_shadows = false;
         config.launch.rt_ultra = "crisp".into();
-        config.launch.aniso_all = true;
+        config.launch.aniso_all = false;
         config.launch.rcas_tiled = false;
-        config.launch.lighting_split = "on".into();
+        config.launch.lighting_split = "off".into();
         config.launch.async_bvh_builds = "off".into();
         let mut child = prepare_command(&config, &root, Kind::Play).unwrap();
         assert_eq!(get_env(&child, "LARP_RAW_SHADOWS").as_deref(), Some("both"));
         assert_eq!(get_env(&child, "LARP_SUN_LEAF_SHADOWS").as_deref(), Some("0"));
         assert_eq!(get_env(&child, "LARP_RT_ULTRA").as_deref(), Some("crisp"));
-        assert_eq!(get_env(&child, "LARP_ANISO_ALL").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_ANISO_ALL"), None);
         assert_eq!(get_env(&child, "LARP_SHARPEN_RCAS_TILE").as_deref(), Some("0"));
-        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT").as_deref(), Some("0"));
         assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS").as_deref(), Some("0"));
 
         // Telemetry rotation and modes.
@@ -2770,6 +2771,13 @@ mod tests {
                 .find(|(k, _)| *k == "LARP_MODS_KEEP_JOB_HOOKS")
                 .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
         };
+        // Default v0.9.4 keeps JOB_HOOKS on.
+        assert!(cfg.launch.keep_mod_job_hooks);
+        let default_vh = prepare_command(&cfg, root, Kind::Play).unwrap();
+        assert_eq!(keep_env(&default_vh).as_deref(), Some("1"));
+
+        // When user disables keep_mod_job_hooks, built-in localization still keeps JOB_HOOKS while 3rd-party mods do not.
+        cfg.launch.keep_mod_job_hooks = false;
         let only_vh = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert_eq!(keep_env(&only_vh).as_deref(), Some("1"));
 

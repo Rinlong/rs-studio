@@ -2,12 +2,12 @@
 
 **[Read in English (README.md)](README.md)** · **[Discord Cộng đồng](https://discord.gg/nmjyD93DR)** · **[Ủng hộ PayPal](https://paypal.me/rinnin)** · **[Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
-![Phiên bản](https://img.shields.io/badge/phiên%20bản-v0.9.3-00aaff?style=flat-square)
+![Phiên bản](https://img.shields.io/badge/phiên%20bản-v0.9.4-00aaff?style=flat-square)
 ![Giấy phép](https://img.shields.io/badge/giấy%20phép-GPL--3.0--or--later-blue?style=flat-square)
 ![Nền tảng](https://img.shields.io/badge/nền%20tảng-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Ngôn ngữ](https://img.shields.io/badge/ngôn%20ngữ-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.3** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro**, tối ưu cho hình ảnh sắc nét, khung hình ổn định, cấu hình phần cứng tinh chỉnh sẵn, menu **F10** đồng bộ tiếng Việt trong game và quản lý mod tiện lợi cho GPU **NVIDIA RTX** (từ 8 GB đến 16 GB+ VRAM).
+**R&S Studio by rinphetamin v0.9.4** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro**, bật mặc định **Kết xuất Native PC**, tối ưu hình ảnh & khung hình, đồng bộ cài đặt trực tiếp hai chiều với menu **F10** trong game và quản lý mod tiện lợi cho GPU **NVIDIA RTX** (từ 8 GB đến 16 GB+ VRAM).
 
 > **Hỗ trợ GPU: chỉ NVIDIA RTX.** Card AMD Radeon và Intel Arc **không được hỗ trợ**.
 
@@ -18,7 +18,7 @@
 
 ## Hình ảnh giao diện
 
-![R&S Studio v0.9.3 — Giao diện PS5 Pro Game Hub](docs/images/01-play-hub.png)
+![R&S Studio v0.9.4 — Giao diện PS5 Pro Game Hub](docs/images/01-play-hub.png)
 
 <details>
 <summary><b>Xem thêm ảnh các tab (Intro 3D, Tối ưu PC, Cài đặt, Thư viện lõi, Quản lý Mod, Nhật ký)</b></summary>
@@ -45,18 +45,21 @@ Chỉ cần tải **1 trong 2 bản dưới đây** — không phải tải lắ
 
 | Phiên bản | Trang tải (Release) | File tải về | Dành cho ai |
 |---|---|---|---|
-| **Bản Việt hóa Trọn gói (Khuyên dùng cho VN)** | **[`v0.9.3-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Tải 1 file duy nhất.** Đã tích hợp sẵn toàn bộ launcher, lõi chạy, bộ nạp mod sạch và gói **RSStudio-VietHoa v2.1** (chuẩn hóa nhân xưng Jason, Lucia & cảnh sát). Giải nén → mở launcher → bấm **Cài Việt hóa 1-Click** là chơi luôn. |
-| **Bản Tiêu chuẩn (Quốc tế)** | **[`v0.9.3`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3)** | **`rs-studio-win64.zip`** | Bản core gọn nhẹ không kèm gói Việt hóa, phù hợp người chơi quốc tế hoặc chơi nguyên bản tiếng Anh. |
+| **Bản Việt hóa Trọn gói (Khuyên dùng cho VN)** | **[`v0.9.4-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Tải 1 file duy nhất.** Đã tích hợp sẵn toàn bộ launcher, lõi chạy, bộ nạp mod sạch và gói **RSStudio-VietHoa v2.1** (chuẩn hóa nhân xưng Jason, Lucia & cảnh sát). Giải nén → mở launcher → bấm **Cài Việt hóa 1-Click** là chơi luôn. |
+| **Bản Tiêu chuẩn (Quốc tế)** | **[`v0.9.4`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4)** | **`rs-studio-win64.zip`** | Bản core gọn nhẹ không kèm gói Việt hóa, phù hợp người chơi quốc tế hoặc chơi nguyên bản tiếng Anh. |
 
 Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn trước khi giải nén.
 
 ---
 
-## Điểm nổi bật ở v0.9.3
+## Điểm nổi bật ở v0.9.4
 
-- **Tối ưu Frame Gen theo thế hệ GPU (Sửa tụt FPS trên RTX 20/30):** tự động chọn **Intel XeSS 2× Frame Generation** và chặn nạp `MFGUnlocker.dll` trên dòng RTX 20/30 (Ampere/Turing) để loại bỏ nghẽn Present và dư +1.3 GiB VRAM, trong khi RTX 40/50 vẫn dùng DLSS Frame Gen gốc (`2×–4×`).
-- **Biên dịch lõi Native chuẩn `fat` LTO + giữ Hồ sơ CPU:** `rinphetamin_native.dll` và `rinphetamin.exe` được tối ưu toàn chương trình (`CARGO_PROFILE_RELEASE_LTO=fat`, `codegen-units = 1`), và chọn preset đồ họa không còn ghi đè `cpuProfile` (`hybrid` trên Intel P+E).
-- **Bộ công cụ Shader & Tự động thử lại biên dịch:** 1-click **Làm lại Shader / Fix Shader / Ghi đè Shader** cùng cơ chế tự động khôi phục khi biên dịch pipeline trên CPU nhiều nhân (`0xc0000409`).
+- **Bật mặc định Kết xuất Native PC & các tối ưu đã kiểm chứng:** cài mới tự bật Native PC, lọc bất đẳng hướng 16× (`LARP_ANISO_ALL`), khử hạt RCAS theo ô, đổ bóng tán lá & mặt trời sắc nét, tách pass ánh sáng, tách hàng đợi Compute riêng cho Async BVH (đạt 90–98% overlap GPU), và tự chọn hồ sơ CPU tối ưu.
+- **Nút Tối ưu & Cài đủ lõi 1-Click ngay trang chính:** bấm 1 lần ngay dưới nút Chơi để tự tải đủ toàn bộ thư viện lõi GPU chính hãng, áp hồ sơ tối ưu kèm khóa chống tràn VRAM 12 GB, bật Native PC + tối ưu hiệu năng và dọn khóa kẹt `nr-session.lock`.
+- **Đồng bộ cài đặt trực tiếp hai chiều (Launcher ↔ Menu `F10` trong game):** đổi thiết lập ngoài launcher tự lưu vào `settings.ini` và áp nóng vào game đang chạy sau ~1 giây; đổi trong menu `F10` cũng tự cập nhật ngược ra launcher trực tiếp.
+- **Thanh tiến trình tiền khởi chạy & biên dịch Shader nổi bật:** hiển thị nổi bật ngay dưới nút Chơi với thanh chuyển động phát sáng, đồng hồ đếm thời gian và tên từng bước đang xử lý để người chơi biết game đang chạy chứ không bị treo.
+- **Popup Cập nhật nổi bật ở giữa màn hình:** khi có phiên bản mới, hiển thị hộp thoại giữa màn hình với nút **Cập nhật ngay** cỡ lớn kèm nút **Để sau** gọn phía dưới.
+- **Tối ưu Frame Gen theo thế hệ GPU & Fat-LTO toàn chương trình:** tự chọn **Intel XeSS 2× Frame Gen** và chặn `MFGUnlocker.dll` trên RTX 20/30, giữ DLSS Frame Gen gốc (`2×–4×`) trên RTX 40/50, biên dịch chuẩn `lto = fat`, `codegen-units = 1` (`x86-64-v3`).
 
 - **Giao diện PS5 Pro Game Hub + Activity Cards:** thiết kế mới gọn đẹp, cỡ chữ lớn dễ nhìn, tự đọc ảnh artwork chỉ-đọc từ thư mục game (`xbs_splash.png` / `xbs_logo_480.png`) và có ảnh nền PS5 Pro dự phòng sẵn.
 - **Intro logo 3D:** hiệu ứng lật phóng xoay `1080°` với vòng quỹ đạo và ánh lóe mượt mà.
@@ -83,19 +86,19 @@ Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn t
 
 ## Hướng dẫn cài đặt nhanh (chỉ 1 file ZIP)
 
-1. **Tải và giải nén** [`rs-studio-win64-viethoa.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3-viethoa) (hoặc bản quốc tế [`rs-studio-win64.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3)) ra một thư mục ngắn có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
+1. **Tải và giải nén** [`rs-studio-win64-viethoa.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4-viethoa) (hoặc bản quốc tế [`rs-studio-win64.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4)) ra một thư mục ngắn có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
 2. **Mở launcher** bằng `Start-RS-Studio.cmd` hoặc `rinphetamin-launcher.exe`.
-3. **Chọn thư mục game của bạn** trong tab **Chơi / Tối ưu PC**, sau đó vào tab **Thư viện lõi** để tải 1-click các gói runtime chính hãng (DLSS / FSR / XeSS / Streamline).
+3. **Chọn thư mục game của bạn** trong tab **Chơi / Tối ưu PC**, sau đó bấm nút **Tối ưu & Cài đủ lõi** ngay trên trang chính để tải đủ toàn bộ runtime chính hãng và tự áp cấu hình tối ưu cho card RTX của bạn.
 4. **Cài Việt hóa 1-Click** *(với bản Việt hóa trọn gói)*: mở tab **Quản lý Mod** → bấm **Cài Việt hóa 1-Click** → đặt ngôn ngữ launcher sang **Tiếng Việt** để đồng bộ luôn menu **F10** trong game.
-5. **Chọn hồ sơ phần cứng** (hoặc Series S / Series X / PS5 Pro), kiểm tra nhanh ở **Tối ưu PC**, rồi bấm **Chơi**.
+5. **Bấm Chơi** và theo dõi thanh tiến trình tiền khởi chạy / biên dịch shader ngay trên trang chính.
 
 ---
 
-## Bản Native PC (Tùy chọn)
+## Bản Native PC (Mặc định từ v0.9.4)
 
-R&S Studio có thể dựng game thành chương trình Windows gốc ngay trên máy của bạn từ chính bản game bạn sở hữu. Nếu bản Native không thể khởi động, trình chạy sẽ tự lùi về bản Classic.
+R&S Studio chạy mặc định ở chế độ chương trình Windows gốc (Native PC) dựng ngay trên máy của bạn từ bản game bạn sở hữu. Nếu bản Native không thể khởi động, trình chạy sẽ tự lùi về bản Classic.
 
-- **Bật:** Launcher → **Chơi** → **Trình kết xuất Native PC (thử nghiệm)**. Save, `settings.ini`, phím tắt và mod dùng chung cho cả hai chế độ.
+- **Bật sẵn mặc định:** Launcher → **Chơi** → **Trình kết xuất Native PC**. Save, `settings.ini`, phím tắt và mod dùng chung cho cả hai chế độ.
 - **Lần chạy đầu chuẩn bị một lần:**
   1. *Chuyển đổi shader* (~10 phút trên CPU mạnh).
   2. *Biên dịch pipeline* (từ vài phút đến nửa giờ). Có thể bấm **Chơi ngay** và để phần còn lại dựng sau khi thoát game.
@@ -119,6 +122,6 @@ R&S Studio có thể dựng game thành chương trình Windows gốc ngay trên
 ## Giấy phép & Cộng đồng
 
 - **Giấy phép:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Ghi công mã nguồn mở: [ATTRIBUTION.md](ATTRIBUTION.md)
-- **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.9.3-source.zip` tại Release [`v0.9.3`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.3)
+- **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.9.4-source.zip` tại Release [`v0.9.4`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4)
 - **Discord cộng đồng:** https://discord.gg/nmjyD93DR
 - **Ủng hộ duy trì dự án:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · Chuyển khoản **VietQR (VietinBank)** ngay trong nút **Ủng hộ** trên launcher

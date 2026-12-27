@@ -14,7 +14,7 @@ pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const ENGINE_NATIVE: &str = "native";
 pub const ENGINE_CLASSIC: &str = "classic";
 /// What new profiles, and those from before the choice, start with.
-pub const DEFAULT_ENGINE: &str = ENGINE_CLASSIC;
+pub const DEFAULT_ENGINE: &str = ENGINE_NATIVE;
 /// What DLSS Frame Generation is told of the camera, in the words `LARP_FG_CAMERA` takes: the game's own, or one that
 /// never moves. Both engines read it while they run: no shader is made again for it.
 pub const FG_CAMERA_REAL: &str = "real";
@@ -234,7 +234,7 @@ impl Default for LaunchOptions {
             mip_bias: None,
             mip_bias_mode: "stable".into(),
             prepare_mode: "fast".into(),
-            cpu_profile: "custom".into(),
+            cpu_profile: "auto".into(),
             subrender_workers: 0, // Auto. Keep explicit 5..=8 choices in existing profiles.
             workers_reviewed: true,
             lazy_pipelines: false,
@@ -264,15 +264,15 @@ impl Default for LaunchOptions {
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
             fg_camera: FG_CAMERA_REAL.into(),
-            raw_shadows: "off".into(),
+            raw_shadows: "sun".into(),
             sun_leaf_shadows: true,
             rt_ultra: "off".into(),
-            aniso_all: false,
+            aniso_all: true,
             rcas_tiled: true,
-            lighting_split: "auto".into(),
-            async_bvh_builds: "auto".into(),
+            lighting_split: "on".into(),
+            async_bvh_builds: "on".into(),
             perf_telemetry: "off".into(),
-            keep_mod_job_hooks: false,
+            keep_mod_job_hooks: true,
         }
     }
 }
@@ -1309,11 +1309,10 @@ mod tests {
     }
 
     #[test]
-    fn cpu_profile_defaults_to_custom_and_rejects_unknown_ids() {
-        // A 0.4.0 file has no cpuProfile: it stays on the manual settings.
+    fn cpu_profile_defaults_to_auto_and_rejects_unknown_ids() {
         let mut cfg: Config =
             serde_json::from_str(r#"{"launch":{"subrenderWorkers":5}}"#).unwrap();
-        assert_eq!(cfg.launch.cpu_profile, "custom");
+        assert_eq!(cfg.launch.cpu_profile, "auto");
         assert_eq!(cfg.launch.subrender_workers, 5);
         cfg.validate().unwrap();
         for id in ["auto", "x3d", "hybrid", "safe", "custom"] {
@@ -1323,7 +1322,7 @@ mod tests {
         cfg.launch.cpu_profile = "turbo".into();
         assert!(cfg.validate().is_err());
         let saved = serde_json::to_string(&Config::default()).unwrap();
-        assert!(saved.contains("\"cpuProfile\":\"custom\""));
+        assert!(saved.contains("\"cpuProfile\":\"auto\""));
     }
 
     #[test]
@@ -1464,7 +1463,7 @@ mod tests {
         assert_eq!(launch.dlss_preset, DEFAULT);
         assert_eq!(launch.dlss_int8, "off");
         assert_eq!((launch.mip_bias, launch.mip_bias_mode.as_str()), (None, "stable"));
-        assert_eq!(launch.cpu_profile, "custom");
+        assert_eq!(launch.cpu_profile, "auto");
         assert_eq!(launch.fg_camera, FG_CAMERA_REAL);
         assert_eq!((&launch.texture_policy, &launch.rain_barriers), (&None, &None));
         assert_eq!((launch.stream_budget, launch.card_budget, launch.dstorage_cache_gb), (None, None, None));
@@ -1672,26 +1671,27 @@ mod tests {
     fn new_perf_visual_options_round_trip_validate_and_repair() {
         let dir = tempfile::tempdir().unwrap();
         let defaults = LaunchOptions::default();
-        assert_eq!(defaults.raw_shadows, "off");
+        assert_eq!(defaults.engine, ENGINE_NATIVE);
+        assert_eq!(defaults.raw_shadows, "sun");
         assert!(defaults.sun_leaf_shadows);
         assert_eq!(defaults.rt_ultra, "off");
-        assert!(!defaults.aniso_all);
+        assert!(defaults.aniso_all);
         assert!(defaults.rcas_tiled);
-        assert_eq!(defaults.lighting_split, "auto");
-        assert_eq!(defaults.async_bvh_builds, "auto");
+        assert_eq!(defaults.lighting_split, "on");
+        assert_eq!(defaults.async_bvh_builds, "on");
         assert_eq!(defaults.perf_telemetry, "off");
-        assert!(!defaults.keep_mod_job_hooks);
+        assert!(defaults.keep_mod_job_hooks);
 
         let mut cfg = Config::initial(dir.path());
         cfg.launch.raw_shadows = "both".into();
         cfg.launch.sun_leaf_shadows = false;
         cfg.launch.rt_ultra = "crisp".into();
-        cfg.launch.aniso_all = true;
+        cfg.launch.aniso_all = false;
         cfg.launch.rcas_tiled = false;
-        cfg.launch.lighting_split = "on".into();
+        cfg.launch.lighting_split = "off".into();
         cfg.launch.async_bvh_builds = "off".into();
         cfg.launch.perf_telemetry = "detailed".into();
-        cfg.launch.keep_mod_job_hooks = true;
+        cfg.launch.keep_mod_job_hooks = false;
         cfg.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).unwrap().launch, cfg.launch);
 
@@ -1727,10 +1727,10 @@ mod tests {
         )
         .unwrap();
         let repaired = Config::load(dir.path()).unwrap().launch;
-        assert_eq!(repaired.raw_shadows, "off");
+        assert_eq!(repaired.raw_shadows, "sun");
         assert_eq!(repaired.rt_ultra, "off");
-        assert_eq!(repaired.lighting_split, "auto");
-        assert_eq!(repaired.async_bvh_builds, "auto");
+        assert_eq!(repaired.lighting_split, "on");
+        assert_eq!(repaired.async_bvh_builds, "on");
         assert_eq!(repaired.perf_telemetry, "off");
     }
 }

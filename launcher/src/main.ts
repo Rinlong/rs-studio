@@ -223,6 +223,13 @@ let updateChecking = false
 let updateInstalling = false
 let updateProgress: UpdateProgress | undefined
 let updateDismissed = false
+let updateModalOpen = false
+let updateModalShownFor: string | null = null
+let oneClickBusy = false
+let oneClickStep = ''
+let oneClickPct: number | null = null
+let preGameStage = ''
+let preGameStartedAt: number | null = null
 let packages: Package[] = []
 let runtimesChecked = false
 let runtimeRequest = 0
@@ -480,8 +487,18 @@ function getFieldDimState(key: string): DimState {
   if (key === 'neural_rendering_scale' && settingValue('neural_rendering') !== 'on') {
     return { disabled: true, offHint: 'Turn on Neural Rendering to change its resolution.' }
   }
-  if (key === 'frame_warp_reach' && settingValue('frame_warp') !== 'on') {
-    return { disabled: true, offHint: 'Turn on Frame Warp to adjust its reach.' }
+  if (key === 'frame_warp') {
+    if (!fgOff && (gen === 'xess' || gen === 'fsr')) {
+      return { disabled: true, offHint: 'Frame Warp only works with Frame Generation off or set to DLSS.' }
+    }
+  }
+  if (key === 'frame_warp_reach') {
+    if (!fgOff && (gen === 'xess' || gen === 'fsr')) {
+      return { disabled: true, offHint: 'Frame Warp only works with Frame Generation off or set to DLSS.' }
+    }
+    if (settingValue('frame_warp') !== 'on') {
+      return { disabled: true, offHint: 'Turn on Frame Warp to adjust its reach.' }
+    }
   }
   if (key === 'dlssPreset' || key === 'ray_reconstruction' || key === 'dlssInt8') {
     if (up === 'off' || up === 'fsr' || up === 'xess') {
@@ -580,9 +597,18 @@ function syncGameRunning(): void {
   const running = gameRuns()
   document.documentElement.dataset.gameRunning = String(running && !nativeProgress)
   keepTimer('idle', !running, idleTick, 2500)
+  keepTimer(
+    'settings-live',
+    running,
+    () => {
+      if (!document.hidden && (tab === 'Settings' || tab === 'Play')) void refreshSettings()
+    },
+    2000,
+  )
   keepTimer('ps5-clock', !running, updatePs5Clock, 30000)
   keepTimer('outside-game', outsideGame, () => void lookForGame(), 5000)
   keepTimer('shader-clock', !!process?.active && process.kind === 'shaders', updateShaderDrawer, 1000)
+  keepTimer('pregame-clock', !!process?.active && process.kind === 'play' && telemetry.fps == null, updatePreGamePanel, 1000)
   if (running) return
   const waiting = [...postponed.values()]
   postponed.clear()
@@ -935,17 +961,38 @@ function ingestLogMetrics(line: LogLine): boolean {
       nativePreparation = { step: step[1], steps: step[2], percent: Number(step[3]) }
       return true
     }
+    let stageChanged = false
+    if (telemetry.fps == null) {
+      let nextStage = preGameStage
+      if (/the game's PC version|loading: startup thread/i.test(text)) {
+        nextStage = 'Loading Native PC engine & checking shader cache…'
+      } else if (/DLSS: ready|Ray Reconstruction:|FSR: ready|XeSS frame generation:/i.test(text)) {
+        nextStage = 'Initializing GPU, DLSS & Ray Reconstruction…'
+      } else if (/compiled pipelines|loading: renderer setup|PC renderer: it is in the engine/i.test(text)) {
+        nextStage = 'Loading game world & compiling shaders…'
+      } else if (/loading: first world frame/i.test(text)) {
+        nextStage = 'Launching game window…'
+      }
+      if (nextStage && nextStage !== preGameStage) {
+        preGameStage = nextStage
+        stageChanged = true
+      }
+    }
     const told = observeRuntime(text)
     const fpsMatch = text.match(/\b(\d+(?:\.\d+)?)\s*fps(?:,\s*(\d+(?:\.\d+)?)\s*ms\/frame)?/i)
     if (fpsMatch) {
       const fps = Number.parseFloat(fpsMatch[1])
-      if (Number.isFinite(fps)) telemetry.fps = fps
+      if (Number.isFinite(fps)) {
+        telemetry.fps = fps
+        preGameStage = ''
+        syncGameRunning()
+      }
       if (fpsMatch[2]) {
         const ms = Number.parseFloat(fpsMatch[2])
         if (Number.isFinite(ms)) telemetry.frameMs = ms
       }
     }
-    return told || !!fpsMatch
+    return told || !!fpsMatch || stageChanged
   }
 
   if (process?.active && process.kind === 'shaders') {
@@ -994,6 +1041,7 @@ function ingestLogMetrics(line: LogLine): boolean {
 function updateLiveFigures(): void {
   updateTopbarLiveChip()
   updateHeroLiveReadout()
+  updatePreGamePanel()
   updateShaderDrawer()
   updateNativePrepDrawer()
 }
@@ -1126,15 +1174,18 @@ function updateChrome(): void {
   if (sysTools) sysTools.setAttribute('aria-pressed', String(tab !== 'Play'))
 
   const runtimesBadge = el('nav-badge-runtimes')
+  const missingStandard = standardRuntimes().filter(p => p.status !== 'Verified').length
   if (runtimesBadge) {
-    const missing = standardRuntimes().filter(p => p.status !== 'Verified').length
-    if (!runtimesChecked || packages.length === 0 || missing === 0) {
+    if (!runtimesChecked || packages.length === 0 || missingStandard === 0) {
       runtimesBadge.hidden = true
     } else {
       runtimesBadge.hidden = false
-      runtimesBadge.textContent = String(missing)
+      runtimesBadge.textContent = String(missingStandard)
     }
   }
+  updateOneClickButton()
+  updatePreGamePanel()
+  updateOneClickPanel()
 
   const setupBadge = el('nav-badge-setup')
   if (setupBadge) {
@@ -1436,6 +1487,195 @@ function updateHeroLiveReadout(): void {
   }
   if (msEl) {
     msEl.innerHTML = telemetry.frameMs != null ? `${telemetry.frameMs.toFixed(1)}<small>ms</small>` : '—'
+  }
+}
+
+function updatePreGamePanel(): void {
+  const panel = el('pregame-panel')
+  if (!panel) return
+  const show =
+    ((!!process?.active && process.kind === 'play') || starting) &&
+    !nativeProgress &&
+    telemetry.fps == null
+  panel.hidden = !show
+  if (!show) return
+
+  const msgEl = el('pregame-stage-msg')
+  const timerEl = el('pregame-timer')
+  const track = el('pregame-track')
+  const fill = el('pregame-fill')
+  const cancelBtn = el<HTMLButtonElement>('pregame-cancel')
+
+  const prep = preparationNow()
+  if (msgEl) {
+    if (prep) {
+      msgEl.textContent = `Step ${prep.step}/${prep.steps} · ${prep.percent}%`
+    } else {
+      msgEl.textContent =
+        preGameStage ||
+        (config.launch.engine === 'native'
+          ? 'Loading Native PC engine & checking shader cache…'
+          : 'Launching game window…')
+    }
+  }
+  if (timerEl) {
+    const started = preGameStartedAt ?? telemetry.startedAt
+    timerEl.textContent = started ? formatDuration(Date.now() - started) : '00:00'
+  }
+  if (track && fill) {
+    const det = prep != null
+    track.classList.toggle('indeterminate', !det)
+    fill.style.width = det ? `${Math.min(100, Math.max(0, prep!.percent))}%` : '38%'
+  }
+  if (cancelBtn) {
+    cancelBtn.disabled = stopping || !process?.active
+  }
+}
+
+function updateOneClickPanel(): void {
+  const panel = el('oneclick-progress-panel')
+  if (!panel) return
+  panel.hidden = !oneClickBusy
+  if (!oneClickBusy) return
+  const stepEl = el('oneclick-stage-msg')
+  const pctEl = el('oneclick-pct')
+  const track = el('oneclick-track')
+  const fill = el('oneclick-fill')
+
+  let text = oneClickStep || 'Step 1/3: Checking & installing missing core runtimes…'
+  let pct = oneClickPct
+  if (runtimeBusy && runtimeProgress) {
+    const hasTotal = runtimeProgress.total != null && runtimeProgress.total > 0
+    const dlPct = hasTotal ? Math.min(100, Math.round((runtimeProgress.bytes / runtimeProgress.total!) * 100)) : null
+    text = runtimeProgress.message || text
+    if (dlPct != null) pct = Math.round(dlPct * 0.65)
+  }
+  if (stepEl) stepEl.textContent = text
+  if (pctEl) pctEl.textContent = pct != null ? `${pct}%` : '…'
+  if (track && fill) {
+    track.classList.toggle('indeterminate', pct == null)
+    fill.style.width = pct != null ? `${Math.min(100, Math.max(4, pct))}%` : '38%'
+  }
+}
+
+function updateOneClickButton(): void {
+  const btn = el<HTMLButtonElement>('rs-oneclick-btn')
+  if (!btn) return
+  const busy = oneClickBusy || runtimeBusy || profileBusy || isBusyProcess() || updateInstalling
+  btn.disabled = busy || !config.paths.larpExe
+  const missingStandard = standardRuntimes().filter(p => p.status !== 'Verified').length
+  const labelEl = el('rs-oneclick-label')
+  const badgeEl = el('rs-oneclick-badge')
+  if (labelEl) {
+    labelEl.textContent = oneClickBusy ? 'Optimizing…' : '1-Click Optimize & Core'
+  }
+  if (badgeEl) {
+    if (oneClickBusy) {
+      badgeEl.hidden = true
+    } else if (!runtimesChecked || packages.length === 0) {
+      badgeEl.hidden = true
+    } else if (missingStandard > 0) {
+      badgeEl.hidden = false
+      badgeEl.className = 'ps5-oneclick-badge is-warn'
+      badgeEl.textContent = `${missingStandard} missing`
+    } else {
+      badgeEl.hidden = false
+      badgeEl.className = 'ps5-oneclick-badge'
+      badgeEl.textContent = 'Core Ready'
+    }
+  }
+}
+
+async function runOneClickOptimizeAndInstall(): Promise<void> {
+  if (oneClickBusy || runtimeBusy || profileBusy || isBusyProcess() || updateInstalling) return
+  if (!config.paths.larpExe) {
+    setNotice('Set your R&S Studio path first before running 1-Click Optimize.', true)
+    return
+  }
+  oneClickBusy = true
+  oneClickStep = 'Step 1/3: Checking & installing missing core runtimes…'
+  oneClickPct = null
+  setNotice()
+  updateChrome()
+
+  try {
+    if (!hardware) await detectHardware()
+    await refreshRuntimes(false)
+
+    // Step 1/3: Install all missing core runtimes (plus MFG-Unlocker on RTX 40/50 only).
+    const missingStd = standardRuntimes().filter(p => p.status !== 'Verified')
+    const wantMfg = isNvidiaGpu() && nvidiaSupportsDlssFg()
+    const mfgPkg = packages.find(p => p.id === 'mfg-unlocker')
+    const missingMfg = wantMfg && mfgPkg && mfgPkg.status !== 'Verified'
+
+    if (missingStd.length > 0 || missingMfg) {
+      runtimeBusy = true
+      runtimeRequest++
+      runtimeLoading = false
+      updateChrome()
+      try {
+        if (missingStd.length > 0) {
+          runtimeProgress = { id: '', message: 'Step 1/3: Checking & installing missing core runtimes…', bytes: 0, total: null }
+          updateOneClickPanel()
+          packages = await invoke<Package[]>('install_runtimes', { larpExe: config.paths.larpExe, id: null })
+        }
+        if (missingMfg) {
+          runtimeProgress = { id: 'mfg-unlocker', message: 'Installing MFG-Unlocker…', bytes: 0, total: null }
+          updateOneClickPanel()
+          packages = await invoke<Package[]>('install_runtimes', { larpExe: config.paths.larpExe, id: 'mfg-unlocker' })
+        }
+        runtimesChecked = true
+      } finally {
+        runtimeBusy = false
+        runtimeProgress = undefined
+      }
+    }
+
+    // Step 2/3: Enable Native PC + all verified performance/visual optimizations + optimal hardware profile.
+    oneClickStep = 'Step 2/3: Applying optimal Native PC & hardware profile…'
+    oneClickPct = 75
+    updateOneClickPanel()
+
+    const profileId: HardwareProfileCard['id'] = recommendedProfileId() ?? 'ps5_pro'
+    const reply = await invoke<HardwareProfileReply>('apply_hardware_profile', { config, profileId })
+    values = reply.values
+    config = reply.config
+    hasSettingsBackup = true
+    activeProfileId = reply.config.hardwareProfile || profileId
+
+    config.launch.engine = 'native'
+    config.launch.anisoAll = true
+    config.launch.rcasTiled = true
+    config.launch.sunLeafShadows = true
+    config.launch.lightingSplit = 'on'
+    config.launch.asyncBvhBuilds = 'on'
+    config.launch.keepModJobHooks = true
+    config.launch.cpuProfile = 'auto'
+    config.launch.useMfgUnlocker = wantMfg
+    await saveConfig()
+
+    // Step 3/3: Clear stale DLSS 5 lock if present & apply safe auto-fixes.
+    oneClickStep = 'Step 3/3: Running PC setup auto-fixes & syncing settings…'
+    oneClickPct = 92
+    updateOneClickPanel()
+    if (nrLockActive) {
+      await invoke<boolean>('clear_nr_session_lock').catch(() => false)
+      nrLockActive = false
+    }
+    await Promise.all([refreshReady(), refreshMfgStatus(), refreshSetup()])
+    oneClickPct = 100
+    updateOneClickPanel()
+    setNotice('All core runtimes installed & optimal Native PC settings applied!')
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    oneClickBusy = false
+    oneClickStep = ''
+    oneClickPct = null
+    updateFactsBar()
+    if (tab === 'Play') renderPane()
+    else if (tab === 'Settings') drawSettingsTabContent()
+    updateChrome()
   }
 }
 
@@ -2272,6 +2512,93 @@ function renderPlay(): string {
   const nrCallout = renderNrLockCallout()
   return `
     <div class="play-stack">
+      <div class="rs-stage-banner" id="oneclick-progress-panel" aria-label="1-Click Optimization & Core Runtimes" hidden>
+        <div class="rs-stage-top">
+          <div class="rs-stage-left">
+            <span class="rs-stage-spinner" aria-hidden="true"></span>
+            <div class="rs-stage-titles">
+              <strong>1-Click Optimization &amp; Core Runtimes</strong>
+              <span id="oneclick-stage-msg">Step 1/3: Checking &amp; installing missing core runtimes…</span>
+            </div>
+          </div>
+          <div class="rs-stage-right">
+            <span class="rs-stage-timer" id="oneclick-pct">…</span>
+          </div>
+        </div>
+        <div class="rs-stage-track indeterminate" id="oneclick-track" role="progressbar" aria-label="1-Click setup progress">
+          <div class="rs-stage-fill" id="oneclick-fill"></div>
+        </div>
+      </div>
+
+      <div class="rs-stage-banner" id="pregame-panel" aria-label="Starting Game & Pre-Game Preparation" hidden>
+        <div class="rs-stage-top">
+          <div class="rs-stage-left">
+            <span class="rs-stage-spinner" aria-hidden="true"></span>
+            <div class="rs-stage-titles">
+              <strong>Starting Game &amp; Pre-Game Preparation</strong>
+              <span id="pregame-stage-msg">Loading Native PC engine &amp; checking shader cache…</span>
+            </div>
+          </div>
+          <div class="rs-stage-right">
+            <span class="rs-stage-timer" id="pregame-timer" data-no-i18n>00:00</span>
+            <button type="button" class="btn sm" id="pregame-cancel" data-action="stop-process">Cancel</button>
+          </div>
+        </div>
+        <div class="rs-stage-track indeterminate" id="pregame-track" role="progressbar" aria-label="Pre-game loading progress">
+          <div class="rs-stage-fill" id="pregame-fill"></div>
+        </div>
+        <p class="rs-stage-reassure">Game is loading &amp; preparing shaders — the app is running normally (not frozen), please wait a moment.</p>
+      </div>
+
+      <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
+        <div class="shader-drawer-top">
+          <div class="shader-drawer-title">
+            <span class="rs-stage-spinner" aria-hidden="true"></span>
+            <span id="native-prep-title">Preparing the native version</span>
+            <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
+          </div>
+          <div class="shader-drawer-right">
+            <span class="shader-pct" id="native-prep-pct">…</span>
+            <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
+            <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
+          </div>
+        </div>
+        <p class="native-prep-about" id="native-prep-about" hidden></p>
+        <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
+          <div class="progress-fill" id="native-prep-fill"></div>
+        </div>
+        <div class="native-prep-meta">
+          <span class="native-prep-count" id="native-prep-count"></span>
+          <span class="native-prep-doing" id="native-prep-doing" hidden></span>
+        </div>
+        <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
+        <p class="rs-stage-reassure">Game is loading &amp; preparing shaders — the app is running normally (not frozen), please wait a moment.</p>
+      </div>
+
+      <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
+        <div class="shader-drawer-top">
+          <div class="shader-drawer-title">
+            <span class="rs-stage-spinner" aria-hidden="true"></span>
+            <span>Preparing Shaders</span>
+            <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
+          </div>
+          <div class="shader-drawer-right">
+            <span class="shader-pct" id="shader-pct">…</span>
+            <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
+          </div>
+        </div>
+        <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
+          <div class="progress-fill" id="shader-fill"></div>
+        </div>
+        <dl class="shader-counters">
+          <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
+          <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
+          <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
+          <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
+        </dl>
+        <p class="rs-stage-reassure">Game is loading &amp; preparing shaders — the app is running normally (not frozen), please wait a moment.</p>
+      </div>
+
       <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
       ${renderModConflictCallout()}
       ${renderNativeRecommendCallout()}
@@ -2291,51 +2618,6 @@ function renderPlay(): string {
         </div>
         <div class="live-runtime" id="telemetry-runtime" hidden></div>
       </section>
-      <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
-        <div class="shader-drawer-top">
-          <div class="shader-drawer-title">
-            <span class="dot live"></span>
-            <span>Preparing Shaders</span>
-            <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
-          </div>
-          <div class="shader-drawer-right">
-            <span class="shader-pct" id="shader-pct">…</span>
-            <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
-          </div>
-        </div>
-        <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
-          <div class="progress-fill" id="shader-fill"></div>
-        </div>
-        <dl class="shader-counters">
-          <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
-          <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
-          <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
-          <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
-        </dl>
-      </div>
-      <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
-        <div class="shader-drawer-top">
-          <div class="shader-drawer-title">
-            <span class="dot live"></span>
-            <span id="native-prep-title">Preparing the native version</span>
-            <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
-          </div>
-          <div class="shader-drawer-right">
-            <span class="shader-pct" id="native-prep-pct">…</span>
-            <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
-            <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
-          </div>
-        </div>
-        <p class="native-prep-about" id="native-prep-about" hidden></p>
-        <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
-          <div class="progress-fill" id="native-prep-fill"></div>
-        </div>
-        <div class="native-prep-meta">
-          <span class="native-prep-count" id="native-prep-count"></span>
-          <span class="native-prep-doing" id="native-prep-doing" hidden></span>
-        </div>
-        <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
-      </div>
 
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
@@ -6165,7 +6447,15 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'dismiss-update':
       updateDismissed = true
+      updateModalOpen = false
       drawUpdateUi()
+      break
+    case 'dismiss-update-modal':
+      updateModalOpen = false
+      drawUpdateUi()
+      break
+    case 'oneclick-optimize-install':
+      await runOneClickOptimizeAndInstall()
       break
     case 'open-language-picker': {
       const sel = el<HTMLSelectElement>('rs-top-lang-select')
@@ -6207,11 +6497,63 @@ function drawUpdateUi(): void {
   }
 
   const banner = el('update-banner')
-  if (!banner) return
-  const show = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
-  banner.hidden = !show
-  if (!show) return
+  const showBanner = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
+  if (banner) {
+    banner.hidden = !showBanner
+    if (showBanner) {
+      if (updateInstalling) {
+        const p = updateProgress
+        const msg = p?.message || 'Preparing update…'
+        const hasTotal = p?.total != null && p.total > 0
+        const pct = hasTotal ? Math.min(100, Math.round((p!.bytes / p!.total!) * 100)) : null
+        const detail =
+          p?.stage === 'downloading' && hasTotal
+            ? `${formatBytes(p.bytes)} / ${formatBytes(p.total!)} (${pct}%)`
+            : p?.stage === 'downloading' && p.bytes > 0
+              ? formatBytes(p.bytes)
+              : ''
+        banner.innerHTML = `
+          <div class="update-banner-head">
+            <div class="update-banner-copy">
+              <strong>${esc(msg)}</strong>
+              ${detail ? `<small>${esc(detail)}</small>` : ''}
+            </div>
+          </div>
+          <div class="update-banner-track${pct == null ? ' indeterminate' : ''}">
+            <div class="update-banner-fill" style="width:${pct ?? 35}%"></div>
+          </div>`
+      } else if (updateInfo?.updateAvailable) {
+        const sizeText = updateInfo.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
+        const busy = isBusyProcess() || runtimeBusy
+        banner.innerHTML = `
+          <div class="update-banner-head">
+            <div class="update-banner-copy">
+              <strong>R&amp;S Studio v${esc(updateInfo.latestVersion)} is available</strong>
+              <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
+            </div>
+            <div class="update-banner-actions">
+              <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
+              <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
+                <span>Update &amp; Restart</span>
+              </button>
+            </div>
+          </div>`
+      }
+    }
+  }
 
+  // Big centered Update Popup Modal (huge Update Now button + small subtle Later underneath)
+  const modal = el('update-modal')
+  const backdrop = el('update-modal-backdrop')
+  if (!modal || !backdrop) return
+  const showModal = (updateInstalling || Boolean(updateInfo?.updateAvailable)) && updateModalOpen
+  modal.classList.toggle('is-open', showModal)
+  backdrop.classList.toggle('is-open', showModal)
+  modal.setAttribute('aria-hidden', String(!showModal))
+  if (!showModal) return
+
+  const sizeText = updateInfo?.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
+  const busy = isBusyProcess() || runtimeBusy
   if (updateInstalling) {
     const p = updateProgress
     const msg = p?.message || 'Preparing update…'
@@ -6223,42 +6565,39 @@ function drawUpdateUi(): void {
         : p?.stage === 'downloading' && p.bytes > 0
           ? formatBytes(p.bytes)
           : ''
-    banner.innerHTML = `
-      <div class="update-banner-head">
-        <div class="update-banner-copy">
-          <strong>${esc(msg)}</strong>
-          ${detail ? `<small>${esc(detail)}</small>` : ''}
+    modal.innerHTML = `
+      <div class="rs-update-logo-ring"><img src="${rsMarkUrl}" alt="R&amp;S Studio" draggable="false" /></div>
+      <div class="rs-update-kicker"><span class="dot live"></span><span>Updating…</span></div>
+      <h2 class="rs-update-title" id="update-modal-title" data-no-i18n>R&amp;S Studio v${esc(updateInfo?.latestVersion ?? '')}</h2>
+      <div class="rs-update-progress-wrap">
+        <div class="rs-update-progress-meta">
+          <span>${esc(msg)}</span>
+          ${detail ? `<small data-no-i18n>${esc(detail)}</small>` : ''}
         </div>
-      </div>
-      <div class="update-banner-track${pct == null ? ' indeterminate' : ''}">
-        <div class="update-banner-fill" style="width:${pct ?? 35}%"></div>
+        <div class="rs-stage-track${pct == null ? ' indeterminate' : ''}">
+          <div class="rs-stage-fill" style="width:${pct ?? 38}%"></div>
+        </div>
       </div>`
-    return
-  }
-
-  if (updateInfo?.updateAvailable) {
-    const sizeText = updateInfo.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
-    const busy = isBusyProcess() || runtimeBusy
-    banner.innerHTML = `
-      <div class="update-banner-head">
-        <div class="update-banner-copy">
-          <strong>R&amp;S Studio v${esc(updateInfo.latestVersion)} is available</strong>
-          <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
-        </div>
-        <div class="update-banner-actions">
-          <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
-          <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
-            <span>Update &amp; Restart</span>
-          </button>
-        </div>
+  } else if (updateInfo?.updateAvailable) {
+    modal.innerHTML = `
+      <div class="rs-update-logo-ring"><img src="${rsMarkUrl}" alt="R&amp;S Studio" draggable="false" /></div>
+      <div class="rs-update-kicker"><span class="dot live"></span><span>New Update Available</span></div>
+      <h2 class="rs-update-title" id="update-modal-title" data-no-i18n>R&amp;S Studio v${esc(updateInfo.latestVersion)}</h2>
+      <p class="rs-update-sub">Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</p>
+      <div class="rs-update-actions">
+        <button type="button" class="rs-update-primary-btn" data-action="install-update"${busy ? ' disabled' : ''}>
+          ${icons.download}<span>Update Now</span>
+        </button>
+        <button type="button" class="rs-update-later-btn" data-action="dismiss-update-modal">Later</button>
       </div>`
   }
 }
 
 async function checkForUpdates(manual: boolean): Promise<void> {
   if (updateChecking || updateInstalling) return
-  if (manual && updateInfo?.updateAvailable && updateDismissed) {
+  if (manual && updateInfo?.updateAvailable) {
     updateDismissed = false
+    updateModalOpen = true
     drawUpdateUi()
     return
   }
@@ -6269,6 +6608,10 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     updateInfo = info
     if (info.updateAvailable) {
       updateDismissed = false
+      if (manual || updateModalShownFor !== info.latestVersion) {
+        updateModalShownFor = info.latestVersion
+        updateModalOpen = true
+      }
     } else if (manual) {
       setNotice(`R&S Studio by rinphetamin v${info.currentVersion} is up to date.`)
     }
@@ -6292,6 +6635,7 @@ async function installUpdate(): Promise<void> {
   }
   updateInstalling = true
   updateDismissed = false
+  updateModalOpen = true
   updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
   updateChrome()
   try {
@@ -6323,6 +6667,12 @@ function wireEvents(): void {
 
     if (target.id === 'donate-backdrop') {
       setDonateOpen(false)
+      return
+    }
+
+    if (target.id === 'update-modal-backdrop' && !updateInstalling) {
+      updateModalOpen = false
+      drawUpdateUi()
       return
     }
 
@@ -6633,6 +6983,12 @@ function wireEvents(): void {
         }
         const token = domKeyToToken(event)
         if (token) commitCapturedKey(token)
+        return
+      }
+      if (event.key === 'Escape' && updateModalOpen && !updateInstalling) {
+        event.preventDefault()
+        updateModalOpen = false
+        drawUpdateUi()
         return
       }
       if (event.key === 'Escape' && moreMenuOpen) {
@@ -7018,6 +7374,10 @@ function mountShell(): void {
                     <button type="button" class="btn ps5-sec-pill" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
                       ${icons.shaders}<span>Prepare Shaders</span>
                     </button>
+                    <button type="button" class="ps5-oneclick-pill" id="rs-oneclick-btn" data-action="oneclick-optimize-install" title="1-Click Setup & Optimize">
+                      ${icons.spark}<span id="rs-oneclick-label">1-Click Optimize &amp; Core</span>
+                      <span class="ps5-oneclick-badge" id="rs-oneclick-badge" hidden></span>
+                    </button>
                     <div class="ps5-more-wrap">
                       <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
                       <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
@@ -7127,7 +7487,10 @@ function mountShell(): void {
         <button type="button" class="donate-foot-link" data-action="open-link" data-link="discord-invite">Join Discord Community</button>
         <button type="button" class="donate-foot-link" data-action="open-link" data-link="donate-paypal">Open PayPal Page</button>
       </div>
-    </section>`
+    </section>
+
+    <div class="rs-update-backdrop" id="update-modal-backdrop"></div>
+    <section class="rs-update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title" aria-hidden="true"></section>`
 }
 
 let hardwareAsked = false
@@ -7199,7 +7562,16 @@ async function main(): Promise<void> {
       process = payload
       if (process.kind === 'play') outsideGame = false
       syncGameRunning()
-      if (process.active && !wasActive) resetLiveMetrics(process.kind)
+      if (process.active && !wasActive) {
+        resetLiveMetrics(process.kind)
+        if (process.kind === 'play') {
+          preGameStartedAt = Date.now()
+          preGameStage =
+            config.launch.engine === 'native'
+              ? 'Loading Native PC engine & checking shader cache…'
+              : 'Launching game window…'
+        }
+      }
       // (A first native start makes its files for a long time before there is a game.)
       else if (process.active && wasStarting && process.message !== NATIVE_STARTING) telemetry.startedAt = Date.now()
       if (process.active && process.message.startsWith(NATIVE_FELL_BACK)) {
@@ -7210,7 +7582,10 @@ async function main(): Promise<void> {
         nativeProgress = null
         nativeActionSent = null
         telemetry.startedAt = null
+        preGameStartedAt = null
+        preGameStage = ''
         syncGameRunning()
+        updatePreGamePanel()
         updateNativePrepDrawer()
         if (process.failed && process.message) {
           const refined = refineFailureNotice(process.message)
@@ -7262,6 +7637,7 @@ async function main(): Promise<void> {
     listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
       runtimeProgress = payload
       updateTopbarLiveChip()
+      if (oneClickBusy) updateOneClickPanel()
       if (tab === 'Runtimes') drawRuntimeProgress()
     }),
     listen<UpdateProgress>('update-progress', ({ payload }) => {

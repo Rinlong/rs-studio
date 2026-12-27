@@ -320,6 +320,7 @@ if ($SkipBuild) {
         CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo @()
         CARGO_TARGET_DIR = $launcherTargetDir
         TEQUILA_BUILD_ID = $buildId
+        RS_STUDIO_UPDATE_REPO = if ($env:RS_STUDIO_UPDATE_REPO) { $env:RS_STUDIO_UPDATE_REPO } else { 'Rinlong/rs-studio' }
     }
     if ($env:TEQUILA_DISCORD_APP_ID) { $launcherEnv['TEQUILA_DISCORD_APP_ID'] = $env:TEQUILA_DISCORD_APP_ID }
     if ($env:TEQUILA_DISCORD_CONFIG_URL) { $launcherEnv['TEQUILA_DISCORD_CONFIG_URL'] = $env:TEQUILA_DISCORD_CONFIG_URL }
@@ -447,7 +448,7 @@ $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
 $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
 
-$rootFiles = @('rinphetamin.exe', 'rinphetamin-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'CHANGELOG.md')
+$rootFiles = @('rinphetamin.exe', 'rinphetamin-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'README.vi.md', 'CHANGELOG.md')
 $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|(D3D12|libdeflate|opus)-LICENSE)\.txt$'
@@ -458,6 +459,7 @@ $copies = [ordered]@{
     'LICENSE' = 'LICENSE'
     'ATTRIBUTION.md' = 'ATTRIBUTION.md'
     'README.md' = 'README.md'
+    'README.vi.md' = 'README.vi.md'
     'CHANGELOG.md' = 'CHANGELOG.md'
     'scripts/get-runtimes.ps1' = 'scripts\get-runtimes.ps1'
     'licenses/D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'

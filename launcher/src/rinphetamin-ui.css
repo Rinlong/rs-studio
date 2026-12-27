@@ -6365,3 +6365,353 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 .donate-foot-link:hover {
   color: #7dd3fc;
 }
+
+/* ============================================================================
+ * v0.9.4 Center Update Modal (Huge Update CTA + Subtle Later Underneath)
+ * ============================================================================ */
+
+.rs-update-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(4, 7, 15, 0.78);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.rs-update-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rs-update-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 1201;
+  width: min(500px, calc(100vw - 36px));
+  padding: 32px 30px 24px;
+  border-radius: 26px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.22), transparent 62%),
+    linear-gradient(180deg, rgba(16, 23, 40, 0.98) 0%, rgba(9, 13, 24, 0.99) 100%);
+  border: 1.5px solid rgba(96, 165, 250, 0.45);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.72),
+    0 0 42px rgba(56, 189, 248, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  text-align: center;
+  transform: translate(-50%, -46%) scale(0.95);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rs-update-modal.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.rs-update-logo-ring {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 14px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(168, 85, 247, 0.22));
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  box-shadow: 0 10px 30px rgba(56, 189, 248, 0.26);
+}
+
+.rs-update-logo-ring img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+
+.rs-update-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #7dd3fc;
+  font: 700 11.5px/1 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+.rs-update-title {
+  margin: 0;
+  font: 800 26px/1.18 var(--font-display, var(--font-sans));
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.rs-update-sub {
+  margin: 10px auto 0;
+  max-width: 420px;
+  font: 500 14px/1.5 var(--font-sans);
+  color: rgba(203, 213, 225, 0.88);
+}
+
+.rs-update-progress-wrap {
+  margin-top: 22px;
+  text-align: left;
+}
+
+.rs-update-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font: 600 13.5px/1.3 var(--font-sans);
+  color: #e2e8f0;
+}
+
+.rs-update-progress-meta small {
+  color: #7dd3fc;
+  font-size: 13px;
+}
+
+.rs-update-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.rs-update-primary-btn {
+  width: 100%;
+  min-height: 60px;
+  padding: 16px 26px;
+  border: none;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #38bdf8 0%, #3b82f6 52%, #a855f7 100%);
+  color: #ffffff;
+  font: 900 20px/1.15 var(--font-display, var(--font-sans));
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow:
+    0 14px 34px rgba(59, 130, 246, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.24) inset;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.rs-update-primary-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  box-shadow:
+    0 18px 40px rgba(59, 130, 246, 0.58),
+    0 0 0 1px rgba(255, 255, 255, 0.36) inset;
+}
+
+.rs-update-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rs-update-later-btn {
+  background: none;
+  border: none;
+  padding: 6px 14px;
+  color: rgba(148, 163, 184, 0.78);
+  font: 500 12.5px/1.2 var(--font-sans);
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.rs-update-later-btn:hover {
+  color: rgba(226, 232, 240, 0.96);
+  text-decoration: underline;
+}
+
+/* ============================================================================
+ * v0.9.4 Hero 1-Click Optimize & Core Runtimes Button
+ * ============================================================================ */
+
+.ps5-oneclick-pill {
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24) 0%, rgba(139, 92, 246, 0.28) 100%);
+  color: #f8fafc;
+  font: 700 14px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(14, 165, 233, 0.22);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ps5-oneclick-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(125, 211, 252, 0.85);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.36) 0%, rgba(139, 92, 246, 0.4) 100%);
+  box-shadow: 0 12px 30px rgba(56, 189, 248, 0.32);
+}
+
+.ps5-oneclick-pill:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ps5-oneclick-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 700 11px/1 var(--font-sans);
+  background: rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #86efac;
+}
+
+.ps5-oneclick-badge.is-warn {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.62);
+  color: #fde68a;
+}
+
+/* ============================================================================
+ * v0.9.4 Prominent Pre-Game / Shader / 1-Click Live Progress Stage Card
+ * ============================================================================ */
+
+@keyframes rs-pregame-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(280%); }
+}
+
+@keyframes rs-pregame-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65); }
+  70% { box-shadow: 0 0 0 11px rgba(56, 189, 248, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+.rs-stage-banner,
+.shader-drawer,
+.native-prep-drawer {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.18), transparent 55%),
+    linear-gradient(135deg, rgba(13, 21, 38, 0.96) 0%, rgba(19, 16, 40, 0.96) 100%) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.52) !important;
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.52),
+    0 0 32px rgba(56, 189, 248, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+.rs-stage-banner[hidden] {
+  display: none !important;
+}
+
+.rs-stage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.rs-stage-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rs-stage-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #38bdf8;
+  animation: rs-pregame-pulse-ring 1.5s ease-out infinite;
+}
+
+.rs-stage-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rs-stage-titles strong {
+  font: 800 16px/1.2 var(--font-display, var(--font-sans));
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.rs-stage-titles span {
+  font: 600 13.5px/1.35 var(--font-sans);
+  color: #7dd3fc;
+}
+
+.rs-stage-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.rs-stage-timer {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  color: #e0f2fe;
+  font: 700 13px/1 var(--font-mono, monospace);
+}
+
+.rs-stage-track,
+.shader-drawer .progress-track,
+.native-prep-drawer .progress-track {
+  position: relative;
+  height: 13px !important;
+  border-radius: 999px !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  overflow: hidden !important;
+}
+
+.rs-stage-fill,
+.shader-drawer .progress-fill,
+.native-prep-drawer .progress-fill {
+  height: 100% !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 48%, #a855f7 100%) !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.65);
+  transition: width 0.25s ease;
+}
+
+.rs-stage-track.indeterminate .rs-stage-fill,
+.shader-drawer .progress-track.indeterminate .progress-fill,
+.native-prep-drawer .progress-track.indeterminate .progress-fill {
+  width: 38% !important;
+  animation: rs-pregame-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+}
+
+.rs-stage-reassure {
+  margin: 10px 0 0;
+  font: 500 13px/1.45 var(--font-sans);
+  color: rgba(226, 232, 240, 0.86);
+}

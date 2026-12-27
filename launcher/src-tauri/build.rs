@@ -71,6 +71,7 @@ fn main() {
     // Release identity checked by build scripts (see apps/larp/build.rs).
     println!("cargo:rerun-if-env-changed=TEQUILA_BUILD_ID");
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
+    println!("cargo:rerun-if-env-changed=RS_STUDIO_UPDATE_REPO");
     println!("cargo:rerun-if-env-changed=TEQUILA_DISCORD_APP_ID");
     println!("cargo:rerun-if-env-changed=TEQUILA_DISCORD_CONFIG_URL");
     let id = env::var("TEQUILA_BUILD_ID")

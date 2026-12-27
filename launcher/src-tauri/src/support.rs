@@ -778,6 +778,7 @@ mod tests {
         let logs = temp.path().join("logs");
         fs::create_dir_all(&logs).unwrap();
         let mut config = Config::default();
+        config.launch.engine = crate::config::ENGINE_CLASSIC.into();
         config.paths.larp_exe = temp.path().join("tequila.exe");
         assert!(native_section(&config, &logs).is_none());
         let folder = temp.path().join("native");
