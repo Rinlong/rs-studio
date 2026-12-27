@@ -1232,7 +1232,7 @@ fn read_with_skip(dir: &Path, bundled: bool, mut skipped: Vec<u64>) -> Result<Re
         tracing::warn!(
             file = %file.path.display(),
             "shader replacement refused: {why}. \
-             Using the translation. Extract the full tequila-win64.zip again (shader-replace/ included)."
+             Using the translation. Extract the full R&S Studio package again (shader-replace/ included)."
         );
         false
     });

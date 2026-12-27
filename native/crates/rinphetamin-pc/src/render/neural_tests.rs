@@ -42,20 +42,27 @@ fn a_part_counts_once_it_has_stood() {
 #[test]
 fn a_full_card_has_the_model_go_and_come_back_with_room() {
     let (gib, room) = (1u64 << 30, 12u64 << 30);
+    let t0 = Instant::now();
+    let after = t0 + COOLDOWN;
     let mut r = Room::NEW;
     // Without figures, or a little over for a moment: it stays. Longer: it goes.
-    assert!(!r.lacks(true, None, 0, false) && !r.lacks(true, Some([room + 1, room]), 0, false));
+    assert!(!r.lacks(true, None, 0, false, t0) && !r.lacks(true, Some([room + 1, room]), 0, false, t0));
     let over = Some([room + SLACK + 1, room]);
-    assert_eq!((0..STRAINED).filter(|_| r.lacks(true, over, 0, false)).count(), 1);
-    // Room for what it needs and some to spare, so many frames in a row.
-    let good = Some([room - gib, room]);
-    assert!((0..ROOMY_FRAMES - 1).all(|_| r.lacks(false, good, gib / 2, true)) && r.lacks(false, good, gib, true));
-    assert_eq!((0..FRAMES + 1).position(|_| !r.lacks(false, good, gib / 2, false)), Some(FRAMES as usize - 1));
-    // Far over at once, and just after it came back: slowly.
-    assert!(r.lacks(true, Some([room + FAR_OVER + 1, room]), 0, false));
-    assert_eq!((0..1000).position(|_| !r.lacks(false, good, 0, true)), Some(SLOW_FRAMES as usize - 1));
+    assert_eq!((0..STRAINED).filter(|_| r.lacks(true, over, 0, false, t0)).count(), 1);
+    // Before cooldown elapses, it stays paused even with plenty of free VRAM.
+    let good = Some([room - 2 * gib, room]);
+    assert!((0..FRAMES + 10).all(|_| r.lacks(false, good, gib / 2, true, t0 + Duration::from_secs(30))));
+    // After cooldown, headroom below need + SPARE (1,200 MiB) still keeps it paused.
+    let tight = Some([room - SPARE, room]);
+    assert!((0..FRAMES + 10).all(|_| r.lacks(false, tight, 1, true, after)));
+    // After cooldown with >= need + 1,200 MiB free for enough frames, it resumes.
+    assert!((0..ROOMY_FRAMES - 1).all(|_| r.lacks(false, good, gib / 2, true, after)) && r.lacks(false, good, gib, true, after));
+    assert_eq!((0..FRAMES + 1).position(|_| !r.lacks(false, good, gib / 2, false, after)), Some(FRAMES as usize - 1));
+    // Far over at once, and just after it came back: slowly after cooldown.
+    assert!(r.lacks(true, Some([room + FAR_OVER + 1, room]), 0, false, after));
+    assert_eq!((0..1000).position(|_| !r.lacks(false, good, 0, true, after + COOLDOWN)), Some(SLOW_FRAMES as usize - 1));
     // One that is not made yet does not begin on a full card.
-    assert!(Room::NEW.lacks(false, Some([room + 1, room]), 0, false));
+    assert!(Room::NEW.lacks(false, Some([room + 1, room]), 0, false, t0));
 }
 
 #[test]

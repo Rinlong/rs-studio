@@ -107,17 +107,46 @@ pub fn ask_generator(who: Option<u32>) {
     XESS_START.store(u32::MAX, Relaxed);
 }
 
-/// The one that is chosen; if nobody chose: DLSS where it is to be had, else FSR where that is.
-fn generator() -> Generator {
-    match WHO.load(Relaxed) {
-        1 => Generator::Dlss,
+/// Chooses the effective generator with fallback when DLSS FG or XeSS FG is unavailable.
+fn pick_generator(who: u32, dlss_ok: bool, xess_ok: impl FnOnce() -> bool, fsr_ok: impl FnOnce() -> bool) -> Generator {
+    match who {
         2 => Generator::Fsr,
-        // (Rather FSR's than none where Intel's cannot be had, as in Tequila's `xefg.rs`; the menu says so.)
-        3 if super::xefg::why_not().is_some() && FSR.offers().is_ok() => Generator::Fsr,
-        3 => Generator::Xess,
-        _ if DLSS.offers().is_err() && FSR.offers().is_ok() => Generator::Fsr,
+        3 => {
+            if !xess_ok() && fsr_ok() {
+                Generator::Fsr
+            } else {
+                Generator::Xess
+            }
+        }
+        _ if dlss_ok => Generator::Dlss,
+        _ if xess_ok() => Generator::Xess,
+        _ if fsr_ok() => Generator::Fsr,
         _ => Generator::Dlss,
     }
+}
+
+/// The one that is chosen; if DLSS cannot be had (both Auto and explicit DLSS), falls back to XeSS then FSR.
+fn generator() -> Generator {
+    let who = WHO.load(Relaxed);
+    let asking = match XESS_START.load(Relaxed) {
+        u32::MAX => ASKED.load(Relaxed),
+        n => n,
+    } > 0;
+    let dlss_err = DLSS.offers().err();
+    let picked = pick_generator(
+        who,
+        dlss_err.is_none(),
+        || asking && super::xefg::why_not().is_none(),
+        || FSR.offers().is_ok(),
+    );
+    static FELL_BACK: AtomicBool = AtomicBool::new(false);
+    if asking && matches!(who, 0 | 1) && picked != Generator::Dlss
+        && let Some(why) = dlss_err
+        && !FELL_BACK.swap(true, Relaxed)
+    {
+        tracing::warn!("frame generation: DLSS unavailable ({why}); falling back to {}", picked.name());
+    }
+    picked
 }
 
 /// So many the driver offers of DLSS's for the card by itself, and so many are asked for at the most since it refused more.
@@ -192,9 +221,18 @@ pub(crate) fn status() -> String {
     let name = who.name();
     // (What is needed of a frame is only there where one of ours makes it as large as the screen.)
     let own = super::upscaler::who() == super::upscaler::Who::Own;
-    let instead = || match super::xefg::why_not() {
-        Some(why) if who == Generator::Fsr && WHO.load(Relaxed) == 3 => format!(" in the place of XeSS ({why})"),
-        _ => String::new(),
+    let instead = || {
+        let sel = WHO.load(Relaxed);
+        if sel == 3 && who == Generator::Fsr {
+            if let Some(why) = super::xefg::why_not() {
+                return format!(" in the place of XeSS ({why})");
+            }
+        } else if sel == 1 && who != Generator::Dlss {
+            if let Err(why) = DLSS.offers() {
+                return format!(" in the place of DLSS ({why})");
+            }
+        }
+        String::new()
     };
     match wanted {
         _ if asked == 0 => "Frame generation is off".into(),

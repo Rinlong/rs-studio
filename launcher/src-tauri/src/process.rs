@@ -505,6 +505,9 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_XBOX_LED",
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
+    "LARP_STREAM_BUDGET_MB",
+    "LARP_CARD_BUDGET_MB",
+    "LARP_RRB",
     "LARP_TEXTURE_POLICY",
     "LARP_QUAD_PREWARM",
     "LARP_RAIN_BARRIERS",
@@ -608,6 +611,128 @@ fn apply_telemetry_env(child: &mut Command, mode: &str, logs_dir: &Path) {
             child.env("LARP_HITCH_MS", "35");
         }
     }
+}
+
+/// Effective core-locked & VRAM-guarded launch overrides resolved right before launching the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EffectiveLaunchOptions {
+    engine: String,
+    stream_budget: Option<u64>,
+    card_budget: Option<u64>,
+    kept_mips_mb: Option<u64>,
+    texture_policy: Option<String>,
+    rrb: Option<&'static str>,
+    raw_shadows: String,
+    rt_ultra: String,
+    dlss_int8: String,
+    dlss_preset: String,
+    lazy_pipelines: bool,
+    lighting_split: String,
+    async_bvh_builds: String,
+    rcas_tiled: bool,
+    aniso_all: bool,
+    keep_mod_job_hooks: bool,
+}
+
+fn dlss_int8_forced_by_env() -> bool {
+    std::env::var("LARP_DLSS_INT8_FORCE")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+}
+
+fn resolve_effective_launch(
+    launch: &config::LaunchOptions,
+    vram_bytes: u64,
+    core_lock: bool,
+    gpu_supports_dlss_fg: bool,
+    force_int8: bool,
+) -> EffectiveLaunchOptions {
+    let mut eff = EffectiveLaunchOptions {
+        engine: launch.engine.clone(),
+        stream_budget: launch.stream_budget,
+        card_budget: launch.card_budget,
+        kept_mips_mb: launch.kept_mips_mb,
+        texture_policy: launch.texture_policy.clone(),
+        rrb: None,
+        raw_shadows: launch.raw_shadows.clone(),
+        rt_ultra: launch.rt_ultra.clone(),
+        dlss_int8: launch.dlss_int8.clone(),
+        dlss_preset: launch.dlss_preset.clone(),
+        lazy_pipelines: launch.lazy_pipelines,
+        lighting_split: launch.lighting_split.clone(),
+        async_bvh_builds: launch.async_bvh_builds.clone(),
+        rcas_tiled: launch.rcas_tiled,
+        aniso_all: launch.aniso_all,
+        keep_mod_job_hooks: launch.keep_mod_job_hooks,
+    };
+    // Block SM86 DLSS INT8 wrapper (dlssg_sm86.dll) on RTX 40/50 (Ada/Blackwell) regardless of core_lock:
+    // those GPUs run native FP8/FP16 DLSS; SM86 INT8 disables MFGUnlocker and doubles GPU frame time.
+    if gpu_supports_dlss_fg && !force_int8 {
+        eff.dlss_int8 = "off".into();
+    }
+    if !core_lock {
+        return eff;
+    }
+    // Core Optimization Lock enforces anti-bottleneck Native PC defaults across ALL VRAM tiers.
+    eff.engine = config::ENGINE_NATIVE.into();
+    eff.lazy_pipelines = false;
+    eff.lighting_split = "on".into();
+    eff.async_bvh_builds = "on".into();
+    eff.rcas_tiled = true;
+    eff.aniso_all = true;
+    eff.keep_mod_job_hooks = true;
+
+    if vram_bytes == 0 {
+        return eff;
+    }
+    match settings::VramTier::from_bytes(vram_bytes) {
+        settings::VramTier::Gb6 => {
+            eff.stream_budget = Some(launch.stream_budget.map_or(1792, |v| v.min(1792)));
+            eff.card_budget = Some(launch.card_budget.map_or(4096, |v| v.min(4096)));
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(64, |v| v.min(64)));
+            eff.texture_policy = Some("vram".into());
+            eff.rrb = Some("1");
+            eff.raw_shadows = "off".into();
+            eff.rt_ultra = "off".into();
+            eff.dlss_int8 = "off".into();
+            if matches!(
+                launch.dlss_preset.trim().to_ascii_uppercase().as_str(),
+                "M" | "L" | "N" | "O"
+            ) {
+                eff.dlss_preset = "K".into();
+            }
+        }
+        settings::VramTier::Gb8 => {
+            eff.stream_budget = Some(launch.stream_budget.map_or(3328, |v| v.min(3328)));
+            eff.card_budget = Some(launch.card_budget.map_or(6656, |v| v.min(6656)));
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(192, |v| v.min(192)));
+            eff.texture_policy = Some("vram".into());
+            eff.rrb = Some("1");
+            eff.raw_shadows = "off".into();
+            eff.rt_ultra = "off".into();
+        }
+        settings::VramTier::Gb10 => {
+            eff.stream_budget = Some(launch.stream_budget.map_or(4096, |v| v.min(4096)));
+            eff.card_budget = Some(launch.card_budget.map_or(8704, |v| v.min(8704)));
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(256, |v| v.min(256)));
+            eff.texture_policy = Some("vram".into());
+            eff.rrb = Some("1");
+            eff.raw_shadows = "off".into();
+            eff.rt_ultra = "off".into();
+        }
+        settings::VramTier::Gb12 => {
+            eff.stream_budget = Some(launch.stream_budget.map_or(4608, |v| v.min(4608)));
+            eff.card_budget = Some(launch.card_budget.map_or(10240, |v| v.min(10240)));
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(512, |v| v.min(512)));
+            eff.texture_policy = Some("vram".into());
+            eff.rrb = Some("1");
+            eff.rt_ultra = "off".into();
+            if eff.raw_shadows == "both" {
+                eff.raw_shadows = "sun".into();
+            }
+        }
+        settings::VramTier::Gb16 | settings::VramTier::Gb24Plus | settings::VramTier::Unknown => {}
+    }
+    eff
 }
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
@@ -736,16 +861,23 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else {
         None
     };
-    let gpu_allows_dlss_fg = settings::detected_gpu_supports_dlss_fg();
+    let gpu_supports_dlss_fg = settings::detected_gpu_supports_dlss_fg();
+    let gpu_needs_mfg_unlocker = settings::detected_gpu_needs_mfg_unlocker();
     if let Some(mult) = xess_fg_mult {
         if kind == Kind::Play {
             child.env("LARP_XESS_FG", mult);
         }
-    } else if !should_load_mfg_unlocker(gpu_allows_dlss_fg, &saved_settings) {
-        if launch.use_mfg_unlocker && kind == Kind::Play && !gpu_allows_dlss_fg {
-            eprintln!(
-                "launcher: skipping MFGUnlocker.dll — detected GPU does not support native DLSS Frame Generation (RTX 40/50 required); RTX 20/30 cards should use XeSS Frame Generation"
-            );
+    } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) {
+        if launch.use_mfg_unlocker && kind == Kind::Play && !gpu_needs_mfg_unlocker {
+            if gpu_supports_dlss_fg {
+                eprintln!(
+                    "launcher: skipping MFGUnlocker.dll — RTX 50 (Blackwell) supports native 4x Multi Frame Gen directly in the NVIDIA driver"
+                );
+            } else {
+                eprintln!(
+                    "launcher: skipping MFGUnlocker.dll — detected GPU does not support native DLSS Frame Generation (RTX 40 required for MFGUnlocker); RTX 20/30 cards should use XeSS Frame Generation"
+                );
+            }
         }
     } else {
         match resolve_mfg_unlocker_for_gpu(
@@ -753,7 +885,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             &paths.game_dir,
             launch,
             streamline_dir.is_some(),
-            gpu_allows_dlss_fg,
+            gpu_needs_mfg_unlocker,
             &saved_settings,
         ) {
             Ok(Some(mfg)) => {
@@ -777,14 +909,31 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         let resolution = SETTINGS.iter().find(|def| def.key == "resolution").unwrap();
         child.env(resolution.env.unwrap(), &launch.resolution);
     }
-    if launch.dlss_preset != DEFAULT {
-        child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
+    let force_int8 = dlss_int8_forced_by_env();
+    let eff = if kind == Kind::Play {
+        resolve_effective_launch(
+            launch,
+            settings::detected_vram(),
+            launch.core_lock,
+            gpu_supports_dlss_fg,
+            force_int8,
+        )
+    } else {
+        resolve_effective_launch(launch, 0, false, gpu_supports_dlss_fg, force_int8)
+    };
+    if launch.dlss_int8 != "off" && eff.dlss_int8 == "off" && gpu_supports_dlss_fg && !force_int8 {
+        eprintln!(
+            "launcher: blocking DLSS INT8 (dlssg_sm86.dll) on RTX 40/50 GPU — SM86 INT8 is for RTX 20/30 only (set LARP_DLSS_INT8_FORCE=1 to override)"
+        );
     }
-    if launch.dlss_int8 != "off" {
+    if eff.dlss_preset != DEFAULT {
+        child.env("LARP_DLSS_PRESET", &eff.dlss_preset);
+    }
+    if eff.dlss_int8 != "off" {
         let dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll")
             .unwrap_or_else(|| root.join("dlss-int8"));
         child
-            .env("LARP_DLSS_INT8", &launch.dlss_int8)
+            .env("LARP_DLSS_INT8", &eff.dlss_int8)
             .env("LARP_DLSS_INT8_DIR", dir);
     }
     child
@@ -798,7 +947,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if kind == Kind::Shaders {
         return Ok(child);
     }
-    child.env("LARP_ENGINE", &launch.engine);
+    child.env("LARP_ENGINE", &eff.engine);
     // Unset, both engines take the game's own camera.
     if launch.fg_camera == config::FG_CAMERA_PROJECTION {
         child.env("LARP_FG_CAMERA", &launch.fg_camera);
@@ -838,7 +987,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         )
         .env(
             "LARP_LAZY_PIPELINES",
-            if launch.lazy_pipelines { "1" } else { "0" },
+            if eff.lazy_pipelines { "1" } else { "0" },
         )
         .env(
             "LARP_PERF_OVERLAY",
@@ -904,11 +1053,14 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.xbox_led != "auto" && !launch.xbox_led.is_empty() {
         child.env("LARP_XBOX_LED", &launch.xbox_led);
     }
-    if let Some(kept) = launch.kept_mips_mb {
+    if let Some(kept) = eff.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", kept.to_string());
     }
-    if let Some(policy) = &launch.texture_policy {
+    if let Some(policy) = &eff.texture_policy {
         child.env("LARP_TEXTURE_POLICY", policy);
+    }
+    if let Some(rrb) = eff.rrb {
+        child.env("LARP_RRB", rrb);
     }
     child.env(
         "LARP_QUAD_PREWARM",
@@ -920,20 +1072,20 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(cap) = launch.dstorage_cache_gb {
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
     }
-    if matches!(launch.raw_shadows.as_str(), "sun" | "both") {
-        child.env("LARP_RAW_SHADOWS", &launch.raw_shadows);
+    if matches!(eff.raw_shadows.as_str(), "sun" | "both") {
+        child.env("LARP_RAW_SHADOWS", &eff.raw_shadows);
     }
     if !launch.sun_leaf_shadows {
         child.env("LARP_SUN_LEAF_SHADOWS", "0");
     }
-    if matches!(launch.rt_ultra.as_str(), "crisp" | "max" | "raw") {
-        child.env("LARP_RT_ULTRA", &launch.rt_ultra);
+    if matches!(eff.rt_ultra.as_str(), "crisp" | "max" | "raw") {
+        child.env("LARP_RT_ULTRA", &eff.rt_ultra);
     }
-    if launch.aniso_all {
+    if eff.aniso_all {
         child.env("LARP_ANISO_ALL", "1");
     }
-    child.env("LARP_SHARPEN_RCAS_TILE", if launch.rcas_tiled { "1" } else { "0" });
-    match launch.lighting_split.as_str() {
+    child.env("LARP_SHARPEN_RCAS_TILE", if eff.rcas_tiled { "1" } else { "0" });
+    match eff.lighting_split.as_str() {
         "on" => {
             child.env("LARP_LIGHTING_SPLIT", "1");
         }
@@ -942,7 +1094,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
         _ => {}
     }
-    match launch.async_bvh_builds.as_str() {
+    match eff.async_bvh_builds.as_str() {
         "on" => {
             child.env("LARP_T4_P78_BUILDS", "1");
         }
@@ -953,7 +1105,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if let Some(explicit) = env::var_os("LARP_MODS_KEEP_JOB_HOOKS") {
         child.env("LARP_MODS_KEEP_JOB_HOOKS", explicit);
-    } else if (launch.keep_mod_job_hooks || crate::mods::only_builtin_localization_mods(root))
+    } else if (eff.keep_mod_job_hooks || crate::mods::only_builtin_localization_mods(root))
         && !mod_job_hooks_disabled_by_env()
     {
         child.env("LARP_MODS_KEEP_JOB_HOOKS", "1");
@@ -965,12 +1117,18 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .arg("--execute")
         .args(["--console", &launch.console]);
     for (flag, value) in [
-        ("--stream-budget", launch.stream_budget),
-        ("--card-budget", launch.card_budget),
+        ("--stream-budget", eff.stream_budget),
+        ("--card-budget", eff.card_budget),
     ] {
         if let Some(value) = value {
             child.arg(flag).arg(value.to_string());
         }
+    }
+    if let Some(stream) = eff.stream_budget {
+        child.env("LARP_STREAM_BUDGET_MB", stream.to_string());
+    }
+    if let Some(card) = eff.card_budget {
+        child.env("LARP_CARD_BUDGET_MB", card.to_string());
     }
     child.arg("--");
     if launch.skip_intro {
@@ -1033,6 +1191,12 @@ struct RunReport {
     removal_reason: Option<u32>,
     /// The native version's word for a lost graphics device, which names no code.
     lost: bool,
+    /// True when the run printed VRAM exhaustion markers (`VRAM FULL`, `a heap for textures`, etc.).
+    vram_exhausted: bool,
+    /// True when the game executable failed magic/BLAKE3 build validation.
+    bad_game_image: bool,
+    /// True when the GPU or driver lacks Shader Model 6.6 / Enhanced Barriers (`0x887A0004`).
+    unsupported_gpu_sm66: bool,
     /// Why the native game says it cannot start.
     cannot: Option<String>,
 }
@@ -1045,6 +1209,9 @@ struct Findings {
     fault: Vec<String>,
     removal_reason: Option<u32>,
     lost: bool,
+    vram_exhausted: bool,
+    bad_game_image: bool,
+    unsupported_gpu_sm66: bool,
     cannot: Option<String>,
 }
 
@@ -1053,6 +1220,31 @@ impl Findings {
         let lower = text.to_ascii_lowercase();
         if self.removal_reason.is_none() && lower.contains("dxgi_removal_reason=") {
             self.removal_reason = host_removal_reason(&lower);
+        }
+        if lower.contains("vram full")
+            || lower.contains("a heap for textures")
+            || lower.contains("out of video memory")
+            || lower.contains("e_outofmemory")
+        {
+            self.vram_exhausted = true;
+        }
+        if lower.contains("malformed image")
+            || lower.contains("unknown file magic")
+            || lower.contains("is not the known")
+            || lower.contains("the addresses are for")
+            || (lower.contains("blake3")
+                && (lower.contains("mismatch")
+                    || lower.contains("expected")
+                    || lower.contains("unsupported")))
+        {
+            self.bad_game_image = true;
+        }
+        if lower.contains("shader model 6.6")
+            || lower.contains("enhanced barriers")
+            || lower.contains("0x887a0004")
+            || lower.contains("dxgi_error_unsupported")
+        {
+            self.unsupported_gpu_sm66 = true;
         }
         if self.panic.is_none()
             && let Some(at) = lower.find("panicked at ")
@@ -1089,6 +1281,9 @@ impl Findings {
             fault: self.fault,
             removal_reason: self.removal_reason,
             lost: self.lost,
+            vram_exhausted: self.vram_exhausted,
+            bad_game_image: self.bad_game_image,
+            unsupported_gpu_sm66: self.unsupported_gpu_sm66,
             cannot: self.cannot,
         }
     }
@@ -1291,7 +1486,7 @@ impl Runner {
         &self,
         app: AppHandle,
         base: &Path,
-        config: Config,
+        mut config: Config,
         kind: Kind,
         changes: Values,
         benchmark: bool,
@@ -1300,7 +1495,34 @@ impl Runner {
         ensure!(active.kind.is_none(), "An operation is already running");
         ensure!(!native::running(), native::RUNNING);
         config.validate()?;
+        if config.launch.core_lock {
+            config.launch.engine = config::ENGINE_NATIVE.into();
+            config.launch.prepare_mode = "full".into();
+        }
         let root = runtime_dir(&config.paths.larp_exe)?;
+        let mut healed_note: Option<String> = None;
+        if kind == Kind::Play {
+            config::data_dir(&config.paths.data_dir)?;
+            settings::save(&config.paths.data_dir, &changes)?;
+            if config.launch.core_lock {
+                match settings::enforce_safe_title_settings(&config.paths.data_dir, &config.launch.resolution) {
+                    Ok(healed) if !healed.is_empty() => {
+                        let summary = healed
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        healed_note = Some(format!(
+                            "Core Optimization Lock repaired legacy/unsafe settings.ini keys: {summary}"
+                        ));
+                    }
+                    Err(err) => {
+                        eprintln!("launcher: could not enforce safe title settings: {err:#}");
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut first = prepare_command(&config, &root, kind)?;
         if benchmark {
             ensure!(kind == Kind::Play, "Only a start of the game can be a benchmark");
@@ -1311,7 +1533,6 @@ impl Runner {
         let mut details = false;
         let mut embed_dir: Option<PathBuf> = None;
         if kind == Kind::Play {
-            settings::save(&config.paths.data_dir, &changes)?;
             let off = std::env::var("LARP_GPU_CRASH_DETAILS").is_ok_and(|v| v.trim() == "0");
             let chosen = std::env::var_os("LARP_D3D12_DRED").is_some()
                 || first.get_envs().any(|(key, _)| key == "LARP_D3D12_DRED");
@@ -1398,6 +1619,9 @@ impl Runner {
                 kind.label(),
                 config.paths.larp_exe.display()
             ));
+            if let Some(note) = healed_note {
+                output.note(note);
+            }
             if details {
                 output.note("The last run lost the graphics device: this start logs what the card was doing (LARP_GPU_CRASH_DETAILS=0 turns this off).");
             }
@@ -1533,7 +1757,7 @@ impl Runner {
         {
             ensure!(
                 config.launch.prepare_mode != "balanced",
-                "Balanced requires a newer TEQUILA core. Update or choose Fast or Full."
+                "Balanced requires a newer R&S Studio core. Update or choose Fast or Full."
             );
             output.status.done = None;
             output.status.total = None;
@@ -1781,14 +2005,33 @@ fn read_recent_crash_tail(root: &Path, data_dir: &Path) -> String {
     lines[start..].join("\n")
 }
 
+const BAD_GAME_IMAGE_MSG: &str = "Invalid or corrupted game files (Unknown file magic / BLAKE3 mismatch): game_scarlett_master.exe is damaged, encrypted, or from an unsupported build. Verify your Xbox Series X|S build 1.0.2.1 game dump and point Game Directory to the right folder.";
+const UNSUPPORTED_SM66_MSG: &str = "Unsupported GPU or outdated graphics driver (Shader Model 6.6 / 0x887A0004): Your graphics card or driver does not support Direct3D 12 Shader Model 6.6 / Enhanced Barriers. Update your GPU driver to the latest version (requires RTX 20-series, RX 6000-series, or Intel Arc or newer).";
+
 fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -> String {
     if let Some(reason) = report.removal_reason {
-        return removal_message(reason, report.exit.code());
+        return removal_message(reason, report.exit.code(), report.vram_exhausted);
     }
     if report.lost {
+        if report.vram_exhausted {
+            return "Out of VRAM (DXGI_ERROR_DEVICE_HUNG / DEVICE_REMOVED 0x887A0006): the GPU ran out of video memory while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.".into();
+        }
         return "The graphics card stopped answering while the native version ran. Keep the latest log from Console → Open Logs Folder. Include the GPU, driver version, Frame Generation setting and scene in your report. Redact personal paths.".into();
     }
+    if report.bad_game_image {
+        return BAD_GAME_IMAGE_MSG.into();
+    }
+    if report.unsupported_gpu_sm66 {
+        return UNSUPPORTED_SM66_MSG.into();
+    }
     if let Some(why) = &report.cannot {
+        let lower_why = why.to_ascii_lowercase();
+        if lower_why.contains("malformed image") || lower_why.contains("unknown file magic") {
+            return BAD_GAME_IMAGE_MSG.into();
+        }
+        if lower_why.contains("shader model 6.6") || lower_why.contains("enhanced barriers") {
+            return UNSUPPORTED_SM66_MSG.into();
+        }
         return format!("The native version cannot start: {why}");
     }
     if let Some(panic) = &report.panic {
@@ -1802,7 +2045,7 @@ fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -
     diagnose_exit_code(kind, report.exit.code(), &tail)
 }
 
-/// VODKA stopped on an internal error of its own (a Rust panic). Those also
+/// R&S Studio stopped on an internal error of its own (a Rust panic). Those also
 /// end with 0xC0000409 (a panic on a thread that cannot unwind) or exit code
 /// 101, which must not be reported as a VRAM, pagefile or GPU problem.
 fn diagnose_panic(kind: Kind, code: Option<i32>, panic: &str) -> String {
@@ -1812,7 +2055,7 @@ fn diagnose_panic(kind: Kind, code: Option<i32>, panic: &str) -> String {
         at.push('…');
     }
     format!(
-        "{} stopped on an internal TEQUILA error{code}: {at}. Check for updates or report it on GitHub with your logs (Console → Open Logs Folder).",
+        "{} stopped on an internal R&S Studio error{code}: {at}. Check for updates or report it on GitHub with your logs (Console → Open Logs Folder).",
         kind.label()
     )
 }
@@ -1843,7 +2086,7 @@ fn host_removal_reason(line: &str) -> Option<u32> {
     u32::from_str_radix(digits, 16).ok().filter(|v| *v >= 0x8000_0000)
 }
 
-fn removal_message(reason: u32, exit: Option<i32>) -> String {
+fn removal_message(reason: u32, exit: Option<i32>, vram_exhausted: bool) -> String {
     let name = match reason {
         0x887A_0005 => "DXGI_ERROR_DEVICE_REMOVED",
         0x887A_0006 => "DXGI_ERROR_DEVICE_HUNG",
@@ -1852,6 +2095,9 @@ fn removal_message(reason: u32, exit: Option<i32>) -> String {
     };
     let wrapper = exit.map(|v| v as u32).filter(|v| *v != reason)
         .map(|v| format!(" (process exit 0x{v:08X})")).unwrap_or_default();
+    if vram_exhausted {
+        return format!("Out of VRAM ({name} 0x{reason:08X}{wrapper}): the GPU exceeded its DXGI video memory budget while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.");
+    }
     format!("{name} 0x{reason:08X}{wrapper}. Please keep the latest log from Console → Open Logs Folder. Include the error, GPU, driver version, Frame Generation setting and scene in your report. Redact personal paths.")
 }
 
@@ -1860,10 +2106,27 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
         return format!("{} ended unexpectedly", kind.label());
     };
     let hex = raw as u32;
-    if matches!(hex, 0x887A_0005..=0x887A_0007) {
-        return removal_message(hex, code);
-    }
     let lower = crash_tail.to_ascii_lowercase();
+    let vram_exhausted = lower.contains("vram full")
+        || lower.contains("a heap for textures")
+        || lower.contains("out of video memory")
+        || lower.contains("e_outofmemory");
+    if matches!(hex, 0x887A_0005..=0x887A_0007) {
+        return removal_message(hex, code, vram_exhausted);
+    }
+    if hex == 0x887A_0004
+        || lower.contains("shader model 6.6")
+        || lower.contains("enhanced barriers")
+        || lower.contains("0x887a0004")
+    {
+        return UNSUPPORTED_SM66_MSG.into();
+    }
+    if lower.contains("malformed image")
+        || lower.contains("unknown file magic")
+        || (lower.contains("blake3") && (lower.contains("mismatch") || lower.contains("unsupported")))
+    {
+        return BAD_GAME_IMAGE_MSG.into();
+    }
     if lower.contains("os error 1455")
         || lower.contains("paging file is too small")
         || lower.contains("llvm error: out of memory")
@@ -1890,7 +2153,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
             }
         }
         0xC000_0409 => {
-            "TEQUILA stopped unexpectedly (0xC0000409). Check Console → Open Logs Folder for the final error before restarting.".into()
+            "R&S Studio stopped unexpectedly (0xC0000409). Check Console → Open Logs Folder for the final error before restarting.".into()
         }
         0x8000_0003 => {
             if lower.contains("+0x3e42541") {
@@ -2010,6 +2273,7 @@ mod tests {
         cfg.paths.larp_exe = root.join("tequila.exe");
         cfg.paths.cache_dir = root.join("cache");
         cfg.paths.data_dir = root.join("data");
+        cfg.launch.core_lock = false;
         let engine = |cfg: &Config, kind| {
             let cmd = prepare_command(cfg, root, kind).unwrap();
             cmd.get_envs().find(|(k, _)| *k == "LARP_ENGINE").and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
@@ -2151,6 +2415,12 @@ mod tests {
         let exit = command("cmd.exe").args(["/c", "exit 1"]).status().unwrap();
         let report = lost.report(exit);
         assert!(diagnose_exit(Kind::Play, &report, Path::new("x"), Path::new("")).contains("stopped answering"));
+        let mut oom_lost = Findings::default();
+        oom_lost.read_native("WARN Advisor: VRAM FULL (4.9/4.9 GB)");
+        oom_lost.read_native("ERROR a heap for textures: 0x887A0005");
+        oom_lost.read_native("ERROR host GPU device removed; dxgi_removal_reason=0x887a0006");
+        let oom_msg = diagnose_exit(Kind::Play, &oom_lost.report(exit), Path::new("x"), Path::new(""));
+        assert!(oom_msg.contains("Out of VRAM") && oom_msg.contains("VODKA-CarPacks") && oom_msg.contains("0x887A0006"), "{oom_msg}");
         let mut cannot = Findings::default();
         cannot.read_native("ERROR tequila: the game cannot start: no render.pack ");
         let message = diagnose_exit(Kind::Play, &cannot.report(exit), Path::new("x"), Path::new(""));
@@ -2180,8 +2450,10 @@ mod tests {
             assert!(direct.contains(label) && direct.contains(&format!("0x{code:08X}")));
             let line = format!("error: device removed; dxgi_removal_reason=0x{code:08x}; debug layer");
             assert_eq!(host_removal_reason(&line), Some(code));
-            let wrapped = removal_message(code, Some(101));
+            let wrapped = removal_message(code, Some(101), false);
             assert!(wrapped.contains(label) && wrapped.contains("process exit 0x00000065"));
+            let oom = removal_message(code, Some(101), true);
+            assert!(oom.contains("Out of VRAM") && oom.contains(label) && oom.contains("VODKA-CarPacks"));
         }
         for line in ["0x887a0006", "; dxgi_removal_reason=0x887a0",
                      "; dxgi_removal_reason=0x887a00055", "; dxgi_removal_reason=0x00000000"] {
@@ -2216,7 +2488,7 @@ mod tests {
             Some(101),
             "panicked at crates\\larp-shader\\src\\emit\\bitcode\\opt.rs:4211:27:",
         );
-        assert!(text.contains("internal TEQUILA error (0x00000065)"));
+        assert!(text.contains("internal R&S Studio error (0x00000065)"));
         assert!(text.contains("opt.rs:4211"));
         assert!(!text.contains("VRAM"));
     }
@@ -2666,6 +2938,119 @@ mod tests {
         // (a managed key matches whatever case the variable was set in)
         assert!(is_managed_larp_env("LARP_RESOLUTION"));
         assert!(is_managed_larp_env("LARP_CACHE_DIR"));
+        assert!(is_managed_larp_env("LARP_RRB"));
+        assert!(is_managed_larp_env("LARP_STREAM_BUDGET_MB"));
+        assert!(is_managed_larp_env("LARP_CARD_BUDGET_MB"));
+    }
+
+    #[test]
+    fn vram_guard_protects_6gb_laptop_when_core_lock_is_on() {
+        let mut launch = Config::default().launch;
+        launch.engine = config::ENGINE_CLASSIC.into();
+        launch.stream_budget = Some(4096);
+        launch.card_budget = None;
+        launch.kept_mips_mb = Some(256);
+        launch.texture_policy = Some("full".into());
+        launch.raw_shadows = "sun".into();
+        launch.dlss_int8 = "auto-performance".into();
+        launch.dlss_preset = "M".into();
+        launch.lazy_pipelines = true;
+        launch.lighting_split = "off".into();
+        launch.async_bvh_builds = "off".into();
+        launch.rcas_tiled = false;
+        launch.aniso_all = false;
+        launch.keep_mod_job_hooks = false;
+
+        launch.rt_ultra = "max".into();
+        let guarded = resolve_effective_launch(&launch, 6 << 30, true, false, false);
+        assert_eq!(guarded.engine, config::ENGINE_NATIVE);
+        assert_eq!(guarded.stream_budget, Some(1792));
+        assert_eq!(guarded.card_budget, Some(4096));
+        assert_eq!(guarded.kept_mips_mb, Some(64));
+        assert_eq!(guarded.texture_policy.as_deref(), Some("vram"));
+        assert_eq!(guarded.rrb, Some("1"));
+        assert_eq!(guarded.raw_shadows, "off");
+        assert_eq!(guarded.rt_ultra, "off");
+        assert_eq!(guarded.dlss_int8, "off");
+        assert_eq!(guarded.dlss_preset, "K");
+        assert!(!guarded.lazy_pipelines);
+        assert_eq!(guarded.lighting_split, "on");
+        assert_eq!(guarded.async_bvh_builds, "on");
+        assert!(guarded.rcas_tiled);
+        assert!(guarded.aniso_all);
+        assert!(guarded.keep_mod_job_hooks);
+
+        // Unlocked core_lock respects manual overrides on RTX 20/30, but still blocks SM86 INT8 on RTX 40/50 unless forced.
+        let unlocked = resolve_effective_launch(&launch, 6 << 30, false, false, false);
+        assert_eq!(unlocked.engine, config::ENGINE_CLASSIC);
+        assert_eq!(unlocked.stream_budget, Some(4096));
+        assert_eq!(unlocked.dlss_preset, "M");
+        assert_eq!(unlocked.raw_shadows, "sun");
+        assert_eq!(unlocked.rt_ultra, "max");
+        assert_eq!(unlocked.dlss_int8, "auto-performance");
+        assert!(unlocked.lazy_pipelines);
+        assert_eq!(unlocked.lighting_split, "off");
+        assert_eq!(unlocked.async_bvh_builds, "off");
+        assert!(!unlocked.rcas_tiled);
+        assert!(!unlocked.aniso_all);
+        assert!(!unlocked.keep_mod_job_hooks);
+
+        let ada_blocked = resolve_effective_launch(&launch, 12 << 30, false, true, false);
+        assert_eq!(ada_blocked.dlss_int8, "off");
+        let ada_forced = resolve_effective_launch(&launch, 12 << 30, false, true, true);
+        assert_eq!(ada_forced.dlss_int8, "auto-performance");
+
+        // 8 GB / 10 GB / 12 GB tiers get progressive VRAM ceilings when core_lock is ON, rt_ultra off, raw_shadows <= sun.
+        let g8 = resolve_effective_launch(&launch, 8 << 30, true, false, false);
+        assert_eq!((g8.stream_budget, g8.card_budget, g8.kept_mips_mb, g8.rrb), (Some(3328), Some(6656), Some(192), Some("1")));
+        assert_eq!((g8.raw_shadows.as_str(), g8.rt_ultra.as_str()), ("off", "off"));
+        let g10 = resolve_effective_launch(&launch, 10 << 30, true, false, false);
+        assert_eq!((g10.stream_budget, g10.card_budget, g10.kept_mips_mb, g10.rrb), (Some(4096), Some(8704), Some(256), Some("1")));
+        assert_eq!((g10.raw_shadows.as_str(), g10.rt_ultra.as_str()), ("off", "off"));
+        let mut launch_12 = launch.clone();
+        launch_12.raw_shadows = "both".into();
+        let g12 = resolve_effective_launch(&launch_12, 12 << 30, true, true, false);
+        assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4096), Some(10240), Some(256), Some("1")));
+        assert_eq!((g12.raw_shadows.as_str(), g12.rt_ultra.as_str(), g12.dlss_int8.as_str()), ("sun", "off", "off"));
+
+        // 24 GB GPU with core_lock ON still enforces Native PC & anti-bottleneck flags
+        // while keeping roomy VRAM budgets untouched (and still blocking SM86 INT8 on RTX 40/50).
+        let roomy = resolve_effective_launch(&launch, 24 << 30, true, true, false);
+        assert_eq!(roomy.engine, config::ENGINE_NATIVE);
+        assert_eq!(roomy.stream_budget, Some(4096));
+        assert_eq!(roomy.dlss_preset, "M");
+        assert_eq!(roomy.raw_shadows, "sun");
+        assert_eq!(roomy.rt_ultra, "max");
+        assert_eq!(roomy.dlss_int8, "off");
+        assert_eq!(roomy.rrb, None);
+        assert!(!roomy.lazy_pipelines);
+        assert_eq!(roomy.lighting_split, "on");
+        assert_eq!(roomy.async_bvh_builds, "on");
+        assert!(roomy.rcas_tiled);
+        assert!(roomy.aniso_all);
+        assert!(roomy.keep_mod_job_hooks);
+    }
+
+    #[test]
+    fn diagnoses_bad_game_image_and_missing_shader_model_66() {
+        let exit = command("cmd.exe").args(["/c", "exit 1"]).status().unwrap();
+        let mut bad = Findings::default();
+        bad.read_native("ERROR malformed image: Unknown file magic");
+        let msg = diagnose_exit(Kind::Play, &bad.report(exit), Path::new("x"), Path::new(""));
+        assert!(msg.contains("Unknown file magic") && msg.contains("1.0.2.1"), "{msg}");
+
+        let mut blake = Findings::default();
+        blake.read_native("ERROR BLAKE3 hash mismatch for game_scarlett_master.exe");
+        let msg = diagnose_exit(Kind::Play, &blake.report(exit), Path::new("x"), Path::new(""));
+        assert!(msg.contains("BLAKE3 mismatch"), "{msg}");
+
+        let mut sm = Findings::default();
+        sm.read_native("ERROR renderer requires Shader Model 6.6");
+        let msg = diagnose_exit(Kind::Play, &sm.report(exit), Path::new("x"), Path::new(""));
+        assert!(msg.contains("Shader Model 6.6") && msg.contains("0x887A0004"), "{msg}");
+
+        let code_msg = diagnose_exit_code(Kind::Play, Some(0x887A_0004u32 as i32), "");
+        assert!(code_msg.contains("Shader Model 6.6") && code_msg.contains("0x887A0004"), "{code_msg}");
     }
 
     #[test]
@@ -2737,6 +3122,7 @@ mod tests {
         assert_eq!(get_env(&child, "LARP_LIGHTING_SPLIT").as_deref(), Some("1"));
         assert_eq!(get_env(&child, "LARP_T4_P78_BUILDS").as_deref(), Some("1"));
 
+        config.launch.core_lock = false;
         config.launch.raw_shadows = "both".into();
         config.launch.sun_leaf_shadows = false;
         config.launch.rt_ultra = "crisp".into();
@@ -2837,7 +3223,8 @@ mod tests {
         let default_vh = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert_eq!(keep_env(&default_vh).as_deref(), Some("1"));
 
-        // When user disables keep_mod_job_hooks, built-in localization still keeps JOB_HOOKS while 3rd-party mods do not.
+        // When user unlocks core_lock and disables keep_mod_job_hooks, built-in localization still keeps JOB_HOOKS while 3rd-party mods do not.
+        cfg.launch.core_lock = false;
         cfg.launch.keep_mod_job_hooks = false;
         let only_vh = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert_eq!(keep_env(&only_vh).as_deref(), Some("1"));

@@ -241,6 +241,9 @@ interface OptGuardWarning {
   toLabel: string
   reason: string
   revert: () => void
+  keep?: () => void
+  revertLabel?: string
+  keepLabel?: string
 }
 let optGuardWarning: OptGuardWarning | null = null
 let optGuardSilent = false
@@ -251,6 +254,9 @@ let oneClickStep = ''
 let oneClickPct: number | null = null
 let preGameStage = ''
 let preGameStartedAt: number | null = null
+let prePlayStepText = ''
+let prePlayPct: number | null = null
+let prePlayCancelled = false
 let packages: Package[] = []
 let runtimesChecked = false
 let runtimeRequest = 0
@@ -401,6 +407,21 @@ function nvidiaSupportsDlssFg(gpu: string | null | undefined = hardware?.gpu): b
   return false
 }
 
+/** Strictly true for NVIDIA RTX 40 (Ada Lovelace) only — RTX 50 Blackwell has native 4× MFG in the driver. */
+function nvidiaNeedsMfgUnlocker(gpu: string | null | undefined = hardware?.gpu): boolean {
+  if (!gpu) return false
+  const lower = gpu.trim().toLowerCase()
+  if (/blackwell/.test(lower)) return false
+  if (/ada generation/.test(lower)) return true
+  if (/\bgtx\b|quadro|titan|\brtx\s*a\d/.test(lower)) return false
+  const m = lower.match(/rtx[\s_-]*(\d{4})/)
+  if (m) {
+    const num = Number(m[1])
+    return num >= 4000 && num < 5000
+  }
+  return false
+}
+
 function isIntelGpu(): boolean {
   return Boolean(hardware?.gpu && /\bintel\b|\barc\b/i.test(hardware.gpu))
 }
@@ -418,7 +439,7 @@ const nativeMfgTexts: Record<NativeMfg, string> = {
 /** That, or nothing where it is no question: the classic engine makes them without the file, an RTX 50 does by itself, and RTX 20/30 use XeSS FG instead. */
 function nativeMfg(): NativeMfg | undefined {
   if (config.launch.engine !== 'native' || !mfgStatus) return undefined
-  if (!isNvidiaGpu() || !nvidiaSupportsDlssFg(hardware?.gpu) || /RTX\s*50\d\d/i.test(hardware?.gpu ?? '')) return undefined
+  if (!isNvidiaGpu() || !nvidiaNeedsMfgUnlocker(hardware?.gpu)) return undefined
   if (['fsr', 'xess'].includes(settingValue('frame_generator'))) return undefined
   if (!mfgStatus.found) return 'missing'
   if (mfgStatus.streamline === false) return 'streamline'
@@ -521,7 +542,20 @@ function getFieldDimState(key: string): DimState {
       return { disabled: true, offHint: 'Turn on Frame Warp to adjust its reach.' }
     }
   }
-  if (key === 'dlssPreset' || key === 'ray_reconstruction' || key === 'dlssInt8') {
+  if (key === 'dlssInt8') {
+    if (hardware?.gpu && (!isNvidiaGpu() || nvidiaSupportsDlssFg(hardware.gpu))) {
+      return {
+        disabled: true,
+        offHint: nvidiaSupportsDlssFg(hardware.gpu)
+          ? 'RTX 20/30 only: RTX 40/50 GPUs run native FP8/FP16 DLSS — enabling SM86 INT8 doubles GPU time and disables MFG-Unlocker.'
+          : 'Only supported on NVIDIA GeForce RTX 20/30 GPUs.',
+      }
+    }
+    if (up === 'off' || up === 'fsr' || up === 'xess') {
+      return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto.' }
+    }
+  }
+  if (key === 'dlssPreset' || key === 'ray_reconstruction') {
     if (up === 'off' || up === 'fsr' || up === 'xess') {
       return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto.' }
     }
@@ -545,8 +579,13 @@ function getFieldDimState(key: string): DimState {
     return { disabled: true, offHint: 'Set by the CPU Profile. Choose Custom to change it.' }
   }
   if (key === 'useMfgUnlocker') {
-    if (isNvidiaGpu() && hardware?.gpu && !nvidiaSupportsDlssFg(hardware.gpu)) {
-      return { disabled: true, offHint: 'Only supported on GeForce RTX 40 / 50. RTX 20/30 cards should use XeSS Frame Generation.' }
+    if (isNvidiaGpu() && hardware?.gpu && !nvidiaNeedsMfgUnlocker(hardware.gpu)) {
+      return {
+        disabled: true,
+        offHint: nvidiaSupportsDlssFg(hardware.gpu)
+          ? 'Not needed on GeForce RTX 50 (Blackwell): native 4× MFG is built into the NVIDIA driver.'
+          : 'Only needed on GeForce RTX 40 (Ada). RTX 20/30 cards should use XeSS Frame Generation.',
+      }
     }
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to use MFG-Unlocker.' }
     if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
@@ -721,6 +760,16 @@ function refineFailureNotice(raw: string): { text: string; actions: NoticeAction
   }
 
   if (isGpuReset || /0xc0000409/i.test(raw)) {
+    if (/Out of VRAM/i.test(raw) && /0x887a000[567]/i.test(raw)) {
+      return {
+        text: raw,
+        actions: [
+          { label: 'Open Graphics Settings', action: 'notice-open-graphics', primary: true },
+          { label: 'Open Mods', action: 'notice-open-mods' },
+          { label: 'Open Logs Folder', action: 'open-logs' },
+        ],
+      }
+    }
     // Never infer a removal HRESULT, or replace a panic with memory advice.
     return {
       text: raw,
@@ -911,9 +960,19 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     }
   }
 
+  // Frame Warp conflicts with Frame Generation pacing: disable frame_warp automatically when FG turns ON.
+  let autoDisabledFrameWarp = false
+  if (key === 'frame_generation' && ['2x', '3x', '4x'].includes(nextValue) && settingValue('frame_warp') === 'on') {
+    values.frame_warp = 'off'
+    pendingSettingWrites.frame_warp = 'off'
+    autoDisabledFrameWarp = true
+  }
+
   const readable = label ?? definitions.get(key)?.label ?? key
   const valLabel = nextValue === 'default' ? 'Auto' : formatChoiceLabel(nextValue)
-  const flashMsg = `${readable}: ${valLabel}`
+  const flashMsg = autoDisabledFrameWarp
+    ? 'Turned off Reflex 2 Frame Warp while Frame Generation is enabled to avoid pacing conflicts.'
+    : `${readable}: ${valLabel}`
 
   if (debounceMs > 0) {
     window.clearTimeout(settingFlushTimer)
@@ -927,6 +986,9 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   if (!optGuardSilent && prevValue !== nextValue) {
     const warning = evaluateTitleDowngrade(key, prevValue, nextValue, readable)
     if (warning) openOptGuardModal(warning)
+  }
+  if (tab === 'Play' && currentHomeMode() === 'easy' && ['resolution', 'upscaler_mode', 'upscaler', 'frame_generation', 'frame_generator', 'ray_reconstruction', 'neural_rendering'].includes(key)) {
+    void refreshEstimatedVram()
   }
 }
 
@@ -1548,9 +1610,18 @@ function updatePreGamePanel(): void {
   const cancelBtn = el<HTMLButtonElement>('pregame-cancel')
 
   const prep = preparationNow()
+  let effectivePct: number | null = prePlayPct
   if (msgEl) {
-    if (prep) {
+    if (runtimeBusy && runtimeProgress && starting) {
+      const hasTotal = runtimeProgress.total != null && runtimeProgress.total > 0
+      const dlPct = hasTotal ? Math.min(100, Math.round((runtimeProgress.bytes / runtimeProgress.total!) * 100)) : null
+      msgEl.textContent = runtimeProgress.message || prePlayStepText || 'Step 1/3 · Installing missing core runtimes…'
+      if (dlPct != null) effectivePct = Math.round(8 + dlPct * 0.62)
+    } else if (prePlayStepText && starting) {
+      msgEl.textContent = prePlayStepText
+    } else if (prep) {
       msgEl.textContent = `Step ${prep.step}/${prep.steps} · ${prep.percent}%`
+      effectivePct = prep.percent
     } else {
       msgEl.textContent =
         preGameStage ||
@@ -1558,18 +1629,20 @@ function updatePreGamePanel(): void {
           ? 'Loading Native PC engine & checking shader cache…'
           : 'Launching game window…')
     }
+  } else if (prep) {
+    effectivePct = prep.percent
   }
   if (timerEl) {
     const started = preGameStartedAt ?? telemetry.startedAt
     timerEl.textContent = started ? formatDuration(Date.now() - started) : '00:00'
   }
   if (track && fill) {
-    const det = prep != null
+    const det = effectivePct != null
     track.classList.toggle('indeterminate', !det)
-    fill.style.width = det ? `${Math.min(100, Math.max(0, prep!.percent))}%` : '38%'
+    fill.style.width = det ? `${Math.min(100, Math.max(4, effectivePct!))}%` : '38%'
   }
   if (cancelBtn) {
-    cancelBtn.disabled = stopping || !process?.active
+    cancelBtn.disabled = stopping || (!process?.active && !starting)
   }
 }
 
@@ -1643,9 +1716,9 @@ async function runOneClickOptimizeAndInstall(): Promise<void> {
     if (!hardware) await detectHardware()
     await refreshRuntimes(false)
 
-    // Step 1/3: Install all missing core runtimes (plus MFG-Unlocker on RTX 40/50 only).
+    // Step 1/3: Install all missing core runtimes (plus MFG-Unlocker on RTX 40 Ada only).
     const missingStd = standardRuntimes().filter(p => p.status !== 'Verified')
-    const wantMfg = isNvidiaGpu() && nvidiaSupportsDlssFg()
+    const wantMfg = isNvidiaGpu() && nvidiaNeedsMfgUnlocker()
     const mfgPkg = packages.find(p => p.id === 'mfg-unlocker')
     const missingMfg = wantMfg && mfgPkg && mfgPkg.status !== 'Verified'
 
@@ -1872,7 +1945,7 @@ function renderFirstRunSetup(): string {
 }
 
 function renderMfgBannerOnPlay(): string {
-  if (!isNvidiaGpu() || !nvidiaSupportsDlssFg()) return ''
+  if (!isNvidiaGpu() || !nvidiaNeedsMfgUnlocker()) return ''
   const stack = dlssFgStackState()
   const fgVal = settingValue('frame_generation')
   const fgActive = fgVal !== 'default' && fgVal !== 'off'
@@ -2087,6 +2160,9 @@ function renderLowVramWarningOnPlay(): string {
 function updateQuickGraphics(): void {
   const host = el('quick-graphics-body')
   if (host) host.innerHTML = renderQuickGraphicsInner()
+  const actHost = el('ps5-activity-host')
+  if (actHost) actHost.innerHTML = renderPlayActivityCards()
+  updateEasyHome()
   syncNrLockCallout()
   updateChrome()
 }
@@ -2177,15 +2253,94 @@ const HARDWARE_PROFILES: readonly HardwareProfileCard[] = [
 function recommendedProfileId(): HardwareProfileCard['id'] | null {
   if (hardware?.vramBytes == null) return null
   const gb = hardware.vramBytes / 1024 ** 3
-  if (gb >= 15.5) return 'ultra'
+  if (gb >= 20) return 'ultra'
   if (gb >= 11) return 'ps5_pro'
-  if (gb >= 7.5) return 'medium'
+  if (gb >= 7) return 'medium'
   return 'low'
+}
+
+function vramTierLabel(vramBytes: number | null | undefined): string {
+  if (!vramBytes || vramBytes <= 0) return 'Auto VRAM'
+  const gb = vramBytes / 1024 ** 3
+  if (gb < 7) return '6 GB VRAM'
+  if (gb < 9.3) return '8 GB VRAM'
+  if (gb < 11) return '10 GB VRAM'
+  if (gb < 14) return '12 GB VRAM'
+  if (gb < 20) return '16 GB VRAM'
+  return '24+ GB VRAM'
+}
+
+function currentHomeMode(): 'easy' | 'advanced' {
+  return config?.homeMode === 'advanced' ? 'advanced' : 'easy'
+}
+
+function syncAppHomeMode(): void {
+  const mode = currentHomeMode()
+  const frame = el('app-frame')
+  if (frame) frame.dataset.homeMode = mode
+  document.querySelectorAll<HTMLButtonElement>('.ps5-mode-btn[data-home-mode]').forEach(btn => {
+    const active = btn.dataset.homeMode === mode
+    btn.classList.toggle('is-active', active)
+    btn.setAttribute('aria-selected', String(active))
+  })
+  if (mode === 'easy' && (tab === 'Setup' || tab === 'Settings' || tab === 'Runtimes')) {
+    selectTab('Play')
+  }
+}
+
+let vramEstimateReq = 0
+async function refreshEstimatedVram(): Promise<void> {
+  if (!hardware || !config?.paths) return
+  const req = ++vramEstimateReq
+  try {
+    const est = await invoke<number>('estimate_vram', { config, values })
+    if (req !== vramEstimateReq || !hardware) return
+    hardware.estimatedVramMib = est
+    syncEasyVramMeter()
+  } catch {
+    // Non-fatal: keep previous estimate.
+  }
+}
+
+function syncEasyVramMeter(): void {
+  const fill = el('easy-vram-bar')
+  const text = el('easy-vram-text')
+  const pill = el('easy-vram-pill')
+  if (!fill && !text && !pill) return
+  const estMib = hardware?.estimatedVramMib
+  const totalBytes = hardware?.vramBudgetBytes || hardware?.vramBytes || 0
+  const budgetMib = totalBytes > 0 ? Math.round(totalBytes / 1048576) : 0
+  if (estMib == null || budgetMib <= 0) {
+    if (text) text.textContent = 'Calculating…'
+    if (fill) fill.style.width = '0%'
+    return
+  }
+  const pct = Math.max(4, Math.min(100, Math.round((estMib / budgetMib) * 100)))
+  const tone = pct >= 95 ? 'bad' : pct >= 82 ? 'warn' : 'ok'
+  if (fill) {
+    fill.style.width = `${pct}%`
+    fill.className = `easy-vram-fill is-${tone}`
+  }
+  if (text) {
+    text.textContent = `${(estMib / 1024).toFixed(1)} / ${(budgetMib / 1024).toFixed(1)} GiB`
+  }
+  if (pill) {
+    pill.className = `easy-vram-pill is-${tone}`
+    pill.textContent = tone === 'ok' ? 'Safe headroom' : tone === 'warn' ? 'Near budget' : 'Over budget'
+  }
+}
+
+function updateEasyHome(): void {
+  const host = el('easy-home-host')
+  if (host) host.innerHTML = renderEasyHome()
 }
 
 function updateHardwareProfiles(): void {
   const host = el('rs-profiles-host')
   if (host) host.innerHTML = renderHardwareProfilesCard()
+  const actHost = el('ps5-activity-host')
+  if (actHost) actHost.innerHTML = renderPlayActivityCards()
+  updateEasyHome()
 }
 
 function renderHardwareProfilesCard(): string {
@@ -2361,6 +2516,7 @@ async function applyHardwareProfile(profileId: HardwareProfileCard['id']): Promi
     activeProfileId = reply.config.hardwareProfile || profileId
     const label = HARDWARE_PROFILES.find(p => p.id === profileId)?.name ?? profileId
     setNotice(`Applied hardware profile: ${label} (${reply.console}). Previous settings backed up.`)
+    void refreshEstimatedVram()
     if (tab === 'Play') renderPane()
     else if (tab === 'Settings') drawSettingsTabContent()
   } catch (error) {
@@ -2378,10 +2534,6 @@ function renderPlayActivityCards(): string {
   const totalVramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : 12
   const estVramGb = Math.min(totalVramGb, chosenId === 'ultra' ? 13.8 : chosenId === 'ps5_pro' ? 8.6 : chosenId === 'medium' ? 7.2 : 5.4)
   const vramPct = Math.max(12, Math.min(100, Math.round((estVramGb / Math.max(1, totalVramGb)) * 100)))
-  const vh = vietHoaStatus
-  const vhActive = Boolean(vh?.installed && vh?.enabled)
-  const vhCount = (vh?.stringCount ?? 579495).toLocaleString('en-US')
-  const native = config.launch.engine === 'native'
   const resText = config.launch.resolution === 'default' ? 'Auto' : config.launch.resolution.replace('x', ' × ')
   const resAsp = resolutionAspect(config.launch.resolution)
   const hdrOn = settingValue('hdr') === 'on'
@@ -2433,54 +2585,7 @@ function renderPlayActivityCards(): string {
           </div>
         </article>
 
-        <!-- Card 2: Community VietHoa Pack -->
-        <article class="ps5-acard-wrap">
-          <div class="ps5-acard is-vn">
-            <div class="ps5-acard-top">
-              <span class="ps5-acard-kicker">Localization</span>
-              <span class="ps5-badge-green${vhActive ? '' : ' is-warn'}">${vhActive ? 'Active' : vh?.installed ? 'Off' : vh?.packageAvailable ? 'Ready · 1-Click' : 'Online · 1-Click'}</span>
-            </div>
-            <div class="ps5-acard-body">
-              <strong>${vh ? esc(vh.versionLabel ? `RSStudio-VietHoa ${vh.versionLabel}` : 'RSStudio-VietHoa v2.1') : 'RSStudio-VietHoa v2.1'}</strong>
-              <span>${vhCount} lines with unified Jason, Lucia &amp; police pronouns</span>
-            </div>
-            <div class="ps5-acard-foot">
-              <div class="ps5-switch-row">
-                <button type="button" class="ps5-pill-action" data-tab="Mods">Manage pack</button>
-                ${
-                  vh?.installed
-                    ? `<label class="switch" title="Turn on / off"><input type="checkbox" data-action-toggle="viethoa"${vhActive ? ' checked' : ''}${vietHoaBusy ? ' disabled' : ''}><span class="switch-track"></span></label>`
-                    : `<button type="button" class="ps5-pill-action is-white" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Installing…' : vh?.packageAvailable ? 'Install' : 'Download & Install'}</span></button>`
-                }
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Card 3: Core Engine & Native PC -->
-        <article class="ps5-acard-wrap">
-          <div class="ps5-acard is-eng">
-            <div class="ps5-acard-top">
-              <span class="ps5-acard-kicker">R&amp;S Core Engine</span>
-              <span class="ps5-card-accent">${native ? 'Native PC' : 'Classic'}</span>
-            </div>
-            <div class="ps5-acard-body">
-              <strong>Native PC Renderer</strong>
-              <span>RAM PSO Cache · Zero-freeze RR · P/E core balance</span>
-            </div>
-            <div class="ps5-acard-foot">
-              <div class="ps5-switch-row">
-                <button type="button" class="ps5-pill-action" data-jump-settings="upscaling">Configure</button>
-                <label class="switch" title="Native PC Renderer">
-                  <input type="checkbox" data-option="engine"${native ? ' checked' : ''}>
-                  <span class="switch-track"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Card 4: Display & F10 Sync -->
+        <!-- Card 2: Display & F10 Sync -->
         <article class="ps5-acard-wrap">
           <div class="ps5-acard is-disp">
             <div class="ps5-acard-top">
@@ -2572,6 +2677,228 @@ async function refreshNrLock(): Promise<void> {
   syncNrLockCallout()
 }
 
+function renderEasyHome(): string {
+  const rec = recommendedProfileId()
+  const chosenId = (activeProfileId as HardwareProfileCard['id'] | undefined) || rec || 'ps5_pro'
+  const chosen = HARDWARE_PROFILES.find(p => p.id === chosenId) ?? HARDWARE_PROFILES[2]
+  const gpuShort = compactGpuName(hardware?.gpu)
+  const tierLabel = vramTierLabel(hardware?.vramBytes)
+  const cpuShort = hardware?.cpu?.name
+    ? hardware.cpu.name.replace(/\(R\)|\(TM\)|Processor|CPU|@.*/gi, '').trim().slice(0, 26)
+    : `${hardware?.logicalCores ?? '—'} threads`
+  const ramGb = hardware?.ramBytes ? `${Math.round(hardware.ramBytes / 1024 ** 3)} GB` : '—'
+  const dispText =
+    hardware?.displayWidth && hardware?.displayHeight
+      ? `${hardware.displayWidth}×${hardware.displayHeight}`
+      : '—'
+  const estMib = hardware?.estimatedVramMib
+  const totalBytes = hardware?.vramBudgetBytes || hardware?.vramBytes || 0
+  const budgetMib = totalBytes > 0 ? Math.round(totalBytes / 1048576) : 0
+  const vramPct = estMib != null && budgetMib > 0 ? Math.max(4, Math.min(100, Math.round((estMib / budgetMib) * 100))) : 0
+  const vramTone = vramPct >= 95 ? 'bad' : vramPct >= 82 ? 'warn' : 'ok'
+  const vramText = estMib != null && budgetMib > 0 ? `${(estMib / 1024).toFixed(1)} / ${(budgetMib / 1024).toFixed(1)} GiB` : 'Calculating…'
+  const vramPillLabel = vramTone === 'ok' ? 'Safe headroom' : vramTone === 'warn' ? 'Near budget' : 'Over budget'
+
+  const shortLabels: Record<HardwareProfileCard['id'], string> = {
+    low: 'Low',
+    medium: 'Balanced',
+    ps5_pro: 'PS5 Pro',
+    ultra: 'Ultra',
+  }
+  const presetPills = HARDWARE_PROFILES.map(p => {
+    const isAct = p.id === chosenId
+    const isRec = p.id === rec
+    return `<button type="button" class="easy-pill${isAct ? ' is-active' : ''}" data-hw-profile="${p.id}"${profileBusy ? ' disabled' : ''}>
+      <span>${shortLabels[p.id]}</span>${isRec && !isAct ? '<i class="easy-rec-dot" title="Recommended"></i>' : ''}
+    </button>`
+  }).join('')
+
+  const curAspect = resolutionAspect(config.launch.resolution) ?? 'default'
+  const aspects: { value: string; label: string }[] = [
+    { value: 'default', label: 'Auto' },
+    { value: '16:9', label: '16:9' },
+    { value: '21:9', label: '21:9' },
+    { value: '32:9', label: '32:9' },
+    { value: '16:10', label: '16:10' },
+  ]
+  const aspectPills = aspects
+    .map(a => `<button type="button" class="easy-pill${curAspect === a.value ? ' is-active' : ''}" data-easy-aspect="${a.value}">${a.label}</button>`)
+    .join('')
+
+  const upBackend = settingValue('upscaler')
+  const upChip =
+    upBackend === 'default'
+      ? isNvidiaGpu()
+        ? 'DLSS'
+        : isIntelGpu()
+          ? 'XeSS'
+          : 'FSR'
+      : upBackend.toUpperCase()
+  const upModeRaw = settingValue('upscaler_mode')
+  const upMode = upModeRaw === 'default' ? 'quality' : upModeRaw
+  const nativeBlocked = isSeriesS() || ((hardware?.vramBytes ?? 0) > 0 && (hardware?.vramBytes ?? 0) < 11 * 1024 ** 3)
+  const qualityChoices: { value: string; label: string; disabled?: boolean; title?: string }[] = [
+    { value: 'performance', label: 'Max FPS' },
+    { value: 'balanced', label: 'Balanced' },
+    { value: 'quality', label: 'Sharp' },
+    {
+      value: 'native',
+      label: 'Native',
+      disabled: nativeBlocked,
+      title: nativeBlocked ? 'Requires 12 GB+ VRAM (Series X profile).' : 'Full native resolution (DLAA / Native AA).',
+    },
+  ]
+  const qualityPills = qualityChoices
+    .map(
+      q => `<button type="button" class="easy-pill${upMode === q.value ? ' is-active' : ''}" data-easy-upscale-mode="${q.value}"${q.disabled ? ' disabled' : ''}${q.title ? ` title="${esc(q.title)}"` : ''}>${q.label}</button>`,
+    )
+    .join('')
+
+  const fgVal = settingValue('frame_generation')
+  const fgCur = fgVal === 'default' ? 'off' : fgVal
+  const fgGen = settingValue('frame_generator')
+  const fgChip =
+    fgGen === 'default'
+      ? isNvidiaGpu() && nvidiaSupportsDlssFg(hardware?.gpu)
+        ? 'DLSS FG'
+        : isNvidiaGpu() || isIntelGpu()
+          ? 'XeSS FG'
+          : 'FSR FG'
+      : `${fgGen.toUpperCase()} FG`
+  const fgAllowed = new Map(frameGenerationOptions().map(o => [o.value, o]))
+  const fgPills = (['off', '2x', '3x', '4x'] as const)
+    .map(v => {
+      const opt = fgAllowed.get(v)
+      const label = v === 'off' ? 'Off' : v.replace('x', '×')
+      const dis = Boolean(opt?.disabled)
+      return `<button type="button" class="easy-pill${fgCur === v ? ' is-active' : ''}" data-easy-fg="${v}"${dis ? ' disabled' : ''}${opt?.title ? ` title="${esc(opt.title)}"` : ''}>${label}</button>`
+    })
+    .join('')
+
+  const fpsVal = settingValue('frame_rate')
+  const fpsCur = fpsVal === 'default' ? '60' : fpsVal
+  const fpsPills = (['60', '120', 'unlimited'] as const)
+    .map(v => `<button type="button" class="easy-mini-pill${fpsCur === v ? ' is-active' : ''}" data-easy-fps="${v}">${v === 'unlimited' ? 'Auto' : `${v}`}</button>`)
+    .join('')
+
+  const enabledMods = modList ? modList.mods.filter(m => m.enabled).length : 0
+  const modLabel =
+    !modList
+      ? 'Ready to mod'
+      : enabledMods === 0
+        ? 'No active mods'
+        : `${enabledMods} active mod${enabledMods === 1 ? '' : 's'}`
+  const vh = vietHoaStatus
+  const vhActive = Boolean(vh?.installed && vh?.enabled)
+  const vhBtnLabel = vh?.installed
+    ? vhActive
+      ? 'VietHoa: Active'
+      : 'VietHoa: Off'
+    : 'Install VietHoa'
+  const vhAction = vh?.installed ? 'viethoa-toggle' : 'viethoa-install'
+  const locked = config.launch.coreLock !== false
+
+  return `
+    <div class="easy-dashboard">
+      <div class="easy-grid-top">
+        <article class="easy-card easy-card-pc">
+          <div class="easy-card-head">
+            <span class="easy-kicker">System &amp; VRAM</span>
+            <span class="easy-chip is-accent" data-no-i18n>${esc(tierLabel)}</span>
+          </div>
+          <div class="easy-gpu-title" data-no-i18n>${esc(gpuShort)}</div>
+          <div class="easy-spec-strip">
+            <div class="easy-spec"><span>CPU</span><strong data-no-i18n>${esc(cpuShort)}</strong></div>
+            <div class="easy-spec"><span>RAM</span><strong data-no-i18n>${esc(ramGb)}</strong></div>
+            <div class="easy-spec"><span>Display</span><strong data-no-i18n>${esc(dispText)}</strong></div>
+          </div>
+          <div class="easy-vram-meter">
+            <div class="easy-vram-meta">
+              <span class="easy-vram-label">
+                <span class="dot ${locked ? 'ok' : 'warn'}"></span>
+                <span>${locked ? 'Core Lock ON' : 'Core Lock OFF'}</span>
+              </span>
+              <span class="easy-vram-stats">
+                <span id="easy-vram-pill" class="easy-vram-pill is-${vramTone}">${vramPillLabel}</span>
+                <span id="easy-vram-text" data-no-i18n>${esc(vramText)}</span>
+              </span>
+            </div>
+            <div class="easy-vram-track">
+              <div id="easy-vram-bar" class="easy-vram-fill is-${vramTone}" style="width:${vramPct}%"></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="easy-card easy-card-preset">
+          <div class="easy-card-head">
+            <span class="easy-kicker">Ready Presets</span>
+            ${hasSettingsBackup ? `<button type="button" class="easy-undo-link" data-action="restore-settings-backup">↺ Restore previous</button>` : `<span class="easy-chip is-soft">Auto-tuned</span>`}
+          </div>
+          <div class="easy-preset-title">${esc(chosen.name)}</div>
+          <p class="easy-card-desc">${esc(chosen.desc)}</p>
+          <div class="easy-pill-group is-4" role="group" aria-label="Preset settings">${presetPills}</div>
+        </article>
+      </div>
+
+      <div class="easy-grid-controls">
+        <article class="easy-card">
+          <div class="easy-card-head">
+            <span class="easy-kicker">Screen Size &amp; Aspect Ratio</span>
+            <span class="easy-chip" data-no-i18n>${esc(curAspect === 'default' ? 'AUTO' : curAspect)}</span>
+          </div>
+          <div class="easy-pill-group is-5" role="group" aria-label="Aspect ratio">${aspectPills}</div>
+          <div class="easy-select-slot">${renderResolutionSelectHtml('easy-resolution')}</div>
+        </article>
+
+        <article class="easy-card">
+          <div class="easy-card-head">
+            <span class="easy-kicker">Graphics Quality</span>
+            <span class="easy-chip is-accent" data-no-i18n>${esc(upChip)}</span>
+          </div>
+          <p class="easy-card-sub">Balances sharpness and real GPU performance via upscaling.</p>
+          <div class="easy-pill-group is-4" role="group" aria-label="Upscale quality">${qualityPills}</div>
+        </article>
+
+        <article class="easy-card">
+          <div class="easy-card-head">
+            <span class="easy-kicker">Smoothness &amp; FPS</span>
+            <span class="easy-chip is-accent" data-no-i18n>${esc(fgChip)}</span>
+          </div>
+          <div class="easy-pill-group is-4" role="group" aria-label="Frame generation">${fgPills}</div>
+          <div class="easy-fps-row">
+            <span class="easy-fps-label">FPS Cap</span>
+            <div class="easy-mini-group" role="group" aria-label="FPS cap">${fpsPills}</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="easy-mod-strip">
+        <div class="easy-mod-info">
+          <span class="easy-mod-icon">${icons.mods}</span>
+          <div class="easy-mod-copy">
+            <strong>Mods &amp; VietHoa</strong>
+            <span>${esc(modLabel)} · ${vhActive ? 'Vietnamese active' : vh?.installed ? 'Vietnamese installed (off)' : 'Supports .zip, .dll, .asi, .lua'}</span>
+          </div>
+        </div>
+        <div class="easy-mod-actions">
+          <button type="button" class="btn sm" data-action="${vhAction}"${vietHoaBusy ? ' disabled' : ''}>
+            <span>${esc(vhBtnLabel)}</span>
+          </button>
+          <button type="button" class="btn sm primary" data-action="mods-add">
+            ${icons.upload}<span>Install Mod</span>
+          </button>
+          <button type="button" class="btn sm ghost" data-tab="Mods">
+            <span>Manage Mods</span>${icons.arrowRight}
+          </button>
+        </div>
+      </div>
+    </div>`
+}
+
+function renderPlayModeBarRemoved(): string {
+  return ''
+}
+
 function renderPlay(): string {
   if (!ready) {
     return `
@@ -2581,6 +2908,23 @@ function renderPlay(): string {
   }
 
   const nrCallout = renderNrLockCallout()
+  const mode = currentHomeMode()
+  const bodyHtml =
+    mode === 'easy'
+      ? `<div id="easy-home-host">${renderEasyHome()}</div>`
+      : `
+        <div id="ps5-activity-host">${renderPlayActivityCards()}</div>
+        <section class="quick-card" aria-label="Quick graphics settings">
+          <div class="section-head">
+            <h2 class="section-title">Quick settings</h2>
+            <button type="button" class="link-btn" data-jump-settings="graphics">
+              <span>All settings</span>${icons.arrowRight}
+            </button>
+          </div>
+          <div id="quick-graphics-body">${renderQuickGraphicsInner()}</div>
+        </section>
+        <div id="rs-profiles-host">${renderHardwareProfilesCard()}</div>`
+
   return `
     <div class="play-stack">
       <div class="rs-stage-banner" id="pregame-panel" aria-label="Starting Game & Pre-Game Preparation" hidden>
@@ -2654,8 +2998,7 @@ function renderPlay(): string {
 
       <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
       ${renderModConflictCallout()}
-      ${renderNativeRecommendCallout()}
-      ${renderPlayActivityCards()}
+      ${renderNrVramWarningOnPlay()}
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -2671,17 +3014,8 @@ function renderPlay(): string {
         </div>
         <div class="live-runtime" id="telemetry-runtime" hidden></div>
       </section>
-
-      <section class="quick-card" aria-label="Quick graphics settings">
-        <div class="section-head">
-          <h2 class="section-title">Quick settings</h2>
-          <button type="button" class="link-btn" data-jump-settings="graphics">
-            <span>All settings</span>${icons.arrowRight}
-          </button>
-        </div>
-        <div id="quick-graphics-body">${renderQuickGraphicsInner()}</div>
-      </section>
-      <div id="rs-profiles-host">${renderHardwareProfilesCard()}</div>
+      ${renderPlayModeBarRemoved()}
+      ${bodyHtml}
     </div>`
 }
 
@@ -3054,7 +3388,8 @@ function renderUpscalingCallout(): string {
 
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
-  const dlssAvailable = !getFieldDimState('dlssInt8').disabled
+  const dlssAvailable = !getFieldDimState('dlssPreset').disabled
+  const dlssInt8Available = !getFieldDimState('dlssInt8').disabled
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
@@ -3066,7 +3401,7 @@ function renderDlssRuntimeCallouts(): string {
     { enabled: nr && /RTX\s*[234]0\d\d/i.test(gpu), id: 'dlss-nr-compat', label: 'unsigned openNR for DLSS 5' },
     { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
-    { enabled: dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator' },
+    { enabled: dlssInt8Available && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator' },
   ]
   const unavailable = !config.paths.larpExe
   const disabled = unavailable || runtimeBusy || isBusyProcess() || updateInstalling
@@ -3855,7 +4190,8 @@ function drawSettingsTabContent(): void {
           </div>
         </div>
       </div>
-      ${renderAbout()}`
+      ${renderAbout()}
+      ${renderCoreLockSection()}`
     updateChrome()
     return
   }
@@ -3946,7 +4282,31 @@ function drawSettingsTabContent(): void {
         ${icons.refresh}<span>Reload INI</span>
       </button>
     </div>
-    ${sections || `<div class="empty-state">No advanced settings match “${esc(search.trim())}”.</div>`}`
+    ${sections || `<div class="empty-state">No advanced settings match “${esc(search.trim())}”.</div>`}
+    ${renderCoreLockSection()}`
+}
+
+function renderCoreLockSection(): string {
+  const locked = config.launch.coreLock !== false
+  return `
+    <div class="adv-section" id="core-lock-card">
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label-row">
+            <span class="setting-label">Core Optimization Lock</span>
+            <span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'LOCKED · ON' : 'UNLOCKED'}</span>
+          </div>
+          <p class="setting-desc">Protects pre-launch VRAM budgets (especially 6–8 GB laptops), auto-heals legacy/unsafe settings.ini keys, and prevents 0x887A0006 GPU hangs.</p>
+        </div>
+        <div class="setting-control-cell">
+          ${
+            locked
+              ? `<button type="button" class="btn sm ghost" data-action="core-lock-unlock">Advanced Unlock (Dev / Pro)</button>`
+              : `<button type="button" class="btn sm primary" data-action="core-lock-enable">Re-enable Core Lock</button>`
+          }
+        </div>
+      </div>
+    </div>`
 }
 
 function renderSettings(): string {
@@ -5047,10 +5407,131 @@ async function launchProcess(kind: ProcessKind, benchmark = false): Promise<void
   if (kind === 'play' && !ready) return
   starting = true
   resetLiveMetrics(kind)
-  updateChrome()
   setNotice()
 
+  if (kind === 'play') {
+    prePlayCancelled = false
+    preGameStartedAt = Date.now()
+    prePlayStepText = 'Step 1/3 · Checking core runtimes…'
+    prePlayPct = 8
+    updateChrome()
+    updatePreGamePanel()
+  } else {
+    updateChrome()
+  }
+
   try {
+    if (kind === 'play') {
+      // Step 1/3: Auto-install missing core runtimes (+ MFG-Unlocker on RTX 40 Ada only).
+      if (!hardware) await detectHardware()
+      if (prePlayCancelled) {
+        setNotice('Setup canceled.')
+        return
+      }
+      if (!runtimesChecked) await refreshRuntimes(false)
+      if (prePlayCancelled) {
+        setNotice('Setup canceled.')
+        return
+      }
+      const missingStd = standardRuntimes().filter(p => p.status !== 'Verified')
+      const wantMfg = isNvidiaGpu() && nvidiaNeedsMfgUnlocker()
+      const mfgPkg = packages.find(p => p.id === 'mfg-unlocker')
+      const missingMfg = wantMfg && mfgPkg && mfgPkg.status !== 'Verified'
+      if (missingStd.length > 0 || missingMfg) {
+        prePlayStepText = 'Step 1/3 · Installing missing core runtimes…'
+        prePlayPct = 14
+        runtimeBusy = true
+        runtimeRequest++
+        runtimeLoading = false
+        updatePreGamePanel()
+        try {
+          if (missingStd.length > 0) {
+            runtimeProgress = {
+              id: '',
+              message: 'Step 1/3 · Installing missing core runtimes…',
+              bytes: 0,
+              total: null,
+            }
+            updatePreGamePanel()
+            packages = await invoke<Package[]>('install_runtimes', {
+              larpExe: config.paths.larpExe,
+              id: null,
+            })
+          }
+          if (!prePlayCancelled && missingMfg) {
+            runtimeProgress = {
+              id: 'mfg-unlocker',
+              message: 'Installing MFG-Unlocker…',
+              bytes: 0,
+              total: null,
+            }
+            updatePreGamePanel()
+            packages = await invoke<Package[]>('install_runtimes', {
+              larpExe: config.paths.larpExe,
+              id: 'mfg-unlocker',
+            })
+          }
+          runtimesChecked = true
+        } finally {
+          runtimeBusy = false
+          runtimeProgress = undefined
+        }
+        await refreshMfgStatus()
+        updateFactsBar()
+      }
+      if (prePlayCancelled) {
+        setNotice('Setup canceled.')
+        return
+      }
+
+      // Step 2/3: Auto-apply hardware profile & lock anti-bottleneck Native PC core defaults.
+      prePlayStepText = 'Step 2/3 · Applying Native PC & optimal GPU settings…'
+      prePlayPct = 78
+      updatePreGamePanel()
+      if (
+        !config.hardwareProfile ||
+        (!config.initialProfileApplied && Object.keys(values).length < 5)
+      ) {
+        const profileId: HardwareProfileCard['id'] = recommendedProfileId() ?? 'ps5_pro'
+        const reply = await invoke<HardwareProfileReply>('apply_hardware_profile', {
+          config,
+          profileId,
+        })
+        values = reply.values
+        config = reply.config
+        activeProfileId = reply.config.hardwareProfile || profileId
+        hasSettingsBackup = true
+      }
+      if (config.launch.coreLock !== false) {
+        config.launch.engine = 'native'
+        config.launch.prepareMode = 'full'
+        config.launch.lazyPipelines = false
+        config.launch.lightingSplit = 'on'
+        config.launch.asyncBvhBuilds = 'on'
+        config.launch.rcasTiled = true
+        config.launch.anisoAll = true
+        config.launch.sunLeafShadows = true
+        config.launch.keepModJobHooks = true
+        config.launch.cpuProfile = 'auto'
+        config.launch.useMfgUnlocker = wantMfg
+        config.initialProfileApplied = true
+        await saveConfig()
+      }
+      if (nrLockActive) {
+        await invoke<boolean>('clear_nr_session_lock').catch(() => false)
+        nrLockActive = false
+      }
+      if (prePlayCancelled) {
+        setNotice('Setup canceled.')
+        return
+      }
+
+      // Step 3/3: Hand off to Native PC full shader/pipeline preparation & launch.
+      prePlayStepText = 'Step 3/3 · Preparing shaders & starting Native PC…'
+      prePlayPct = null
+      updatePreGamePanel()
+    }
+
     await flushSettingWrites()
     await Promise.all([configQueue, settingsQueue])
     await invoke<void>('start_process', { config, kind, changes: {}, benchmark })
@@ -5059,12 +5540,22 @@ async function launchProcess(kind: ProcessKind, benchmark = false): Promise<void
     setNotice(error, true)
   } finally {
     starting = false
+    prePlayStepText = ''
+    prePlayPct = null
+    prePlayCancelled = false
+    updatePreGamePanel()
+    updateFactsBar()
     updateChrome()
   }
 }
 
 async function stopProcess(): Promise<void> {
-  if (stopping || !process?.active) return
+  if (stopping) return
+  if (starting && !process?.active) {
+    prePlayCancelled = true
+    return
+  }
+  if (!process?.active) return
   stopping = true
   updateChrome()
   try {
@@ -6100,6 +6591,36 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       settingsTab = 'graphics'
       selectTab('Settings')
       break
+    case 'notice-open-mods':
+      selectTab('Mods')
+      break
+    case 'core-lock-unlock':
+      openOptGuardModal({
+        settingLabel: 'Core Optimization Lock',
+        fromLabel: 'LOCKED · ON',
+        toLabel: 'UNLOCKED',
+        reason: 'Unlocking disables pre-launch VRAM/worker safety guards and automatic settings.ini healing. On 6–8 GB GPUs or dirty configs, this can trigger DXGI_ERROR_DEVICE_HUNG (0x887A0006) crashes and heavy stutter. Only unlock for debugging or manual tuning.',
+        revert: () => {
+          config.launch.coreLock = true
+          void saveConfig()
+          drawSettingsTabContent()
+        },
+        keep: () => {
+          config.launch.coreLock = false
+          void saveConfig()
+          drawSettingsTabContent()
+          setNotice('Core Optimization Lock unlocked (Dev / Pro mode).')
+        },
+        revertLabel: 'Keep Core Lock ON',
+        keepLabel: 'Unlock anyway (Dev / Pro)',
+      })
+      break
+    case 'core-lock-enable':
+      config.launch.coreLock = true
+      await saveConfig()
+      drawSettingsTabContent()
+      setNotice('Core Optimization Lock enabled.')
+      break
     case 'hero-play':
     case 'topbar-launch':
       if (process?.active) await stopProcess()
@@ -6658,10 +7179,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
-    case 'opt-guard-keep':
+    case 'opt-guard-keep': {
+      const active = optGuardWarning
       optGuardWarning = null
       drawOptGuardModal()
+      active?.keep?.()
       break
+    }
     case 'oneclick-optimize-install':
       await runOneClickOptimizeAndInstall()
       break
@@ -6947,17 +7471,26 @@ function evaluateLaunchDowngrade(
       true,
     )
   }
+  if (key === 'dlssInt8' && nextValue !== 'off' && hardware?.gpu && nvidiaSupportsDlssFg(hardware.gpu)) {
+    return make(
+      'DLSS INT8 (dlssg_sm86.dll) is for RTX 20/30 only. On RTX 40/50 GPUs it disables MFG-Unlocker and replaces native FP8/FP16 DLSS with the SM86 wrapper, roughly doubling GPU frame time.',
+      'off',
+    )
+  }
   if (key === 'useMfgUnlocker') {
+    const needsMfg = isNvidiaGpu() && nvidiaNeedsMfgUnlocker()
     const dlssFg = isNvidiaGpu() && nvidiaSupportsDlssFg()
-    if (nextValue === false && prevValue === true && dlssFg) {
+    if (nextValue === false && prevValue === true && needsMfg) {
       return make(
-        'Turning off MFG-Unlocker disables native Streamline DLSS Frame Generation (2×–4×) on your RTX 40/50 GPU.',
+        'Turning off MFG-Unlocker disables 3×/4× Multi Frame Generation on your GeForce RTX 40 (Ada) GPU.',
         true,
       )
     }
-    if (nextValue === true && prevValue === false && hardware && !dlssFg) {
+    if (nextValue === true && prevValue === false && hardware && !needsMfg) {
       return make(
-        'Enabling MFG-Unlocker on RTX 20/30 or non-DLSS-FG GPUs lacks hardware Optical Flow, inflating latency, adding +1.3 GiB VRAM overhead, and halving FPS. Use XeSS 2× Frame Gen instead.',
+        dlssFg
+          ? 'RTX 50 (Blackwell) already supports native 4× Multi Frame Generation directly in the NVIDIA driver. Loading MFGUnlocker.dll is unnecessary and can cause Streamline mutex warnings.'
+          : 'Enabling MFG-Unlocker on RTX 20/30 or non-DLSS-FG GPUs lacks hardware Optical Flow, inflating latency, adding +1.3 GiB VRAM overhead, and halving FPS. Use XeSS 2× Frame Gen instead.',
         false,
       )
     }
@@ -7032,6 +7565,17 @@ function evaluateTitleDowngrade(
     )
   }
   if (
+    key === 'frame_warp' &&
+    nextValue === 'on' &&
+    prevValue !== 'on' &&
+    ['2x', '3x', '4x'].includes(settingValue('frame_generation'))
+  ) {
+    return make(
+      'Enabling Reflex 2 Frame Warp together with Frame Generation can cause frame-pacing conflicts and stutter. Turn Frame Generation off first if you want to test Frame Warp.',
+      'off',
+    )
+  }
+  if (
     key === 'frame_generator' &&
     nextValue === 'dlss' &&
     prevValue !== 'dlss' &&
@@ -7080,9 +7624,9 @@ function drawOptGuardModal(): void {
     <p class="rs-update-sub">${esc(w.reason)}</p>
     <div class="rs-update-actions">
       <button type="button" class="rs-update-primary-btn rs-opt-guard-revert-btn" data-action="opt-guard-revert">
-        ${icons.revert}<span>Revert to Optimal Setting</span>
+        ${icons.revert}<span>${esc(w.revertLabel ?? 'Revert to Optimal Setting')}</span>
       </button>
-      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">Keep my custom setting anyway</button>
+      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">${esc(w.keepLabel ?? 'Keep my custom setting anyway')}</button>
     </div>`
 
   translateDom(modal)
@@ -7104,8 +7648,8 @@ async function maybeAutoInitializeProfile(): Promise<void> {
   }
   autoInitProfileRunning = true
   try {
-    // Only auto-populate settings.ini on fresh installs with no existing settings or saved profile.
-    if (config.hardwareProfile || Object.keys(values).length > 0) {
+    // Only auto-populate settings.ini on fresh or sparse legacy installs (< 5 recognized keys).
+    if (config.hardwareProfile || Object.keys(values).length >= 5) {
       config.initialProfileApplied = true
       await saveConfig().catch(() => undefined)
       return
@@ -7513,6 +8057,42 @@ function wireEvents(): void {
           b.setAttribute('aria-pressed', String(b.dataset.logFilter === logFilter))
         }
         appendConsoleLines(logLines, true)
+      } else if (button.dataset.homeMode) {
+        const nextMode = button.dataset.homeMode === 'advanced' ? 'advanced' : 'easy'
+        config.homeMode = nextMode
+        syncAppHomeMode()
+        await saveConfig()
+        if (tab === 'Play') {
+          renderPane()
+          void refreshEstimatedVram()
+        }
+      } else if (button.dataset.easyAspect) {
+        const aspect = button.dataset.easyAspect
+        if (aspect === '21:9' || aspect === '32:9') {
+          config.launch.ultrawide = true
+        }
+        setLaunchOptionValue('resolution', resolutionForAspect(aspect, config.launch.resolution, resolutionChoices(), hardware))
+        updateEasyHome()
+        void refreshEstimatedVram()
+      } else if (button.dataset.easyUpscaleMode) {
+        saveTitleSetting('upscaler_mode', button.dataset.easyUpscaleMode, 'Upscaler Mode')
+        updateEasyHome()
+        void refreshEstimatedVram()
+      } else if (button.dataset.easyFg) {
+        const nextFg = button.dataset.easyFg
+        if (nextFg !== 'off') {
+          const gen = settingValue('frame_generator')
+          if (gen === 'default') {
+            const bestGen = isNvidiaGpu() && nvidiaSupportsDlssFg(hardware?.gpu) ? 'dlss' : isNvidiaGpu() || isIntelGpu() ? 'xess' : 'fsr'
+            saveTitleSetting('frame_generator', bestGen, 'Frame Generator')
+          }
+        }
+        saveTitleSetting('frame_generation', nextFg, 'Frame Generation')
+        updateEasyHome()
+        void refreshEstimatedVram()
+      } else if (button.dataset.easyFps) {
+        saveTitleSetting('frame_rate', button.dataset.easyFps, 'FPS Cap')
+        updateEasyHome()
       } else if (button.dataset.hwProfile) {
         await applyHardwareProfile(button.dataset.hwProfile as HardwareProfileCard['id'])
       } else if (button.dataset.preset) {
@@ -7721,6 +8301,11 @@ function wireEvents(): void {
 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault()
+      if (currentHomeMode() === 'easy') {
+        config.homeMode = 'advanced'
+        syncAppHomeMode()
+        void saveConfig()
+      }
       settingsTab = 'advanced'
       if (tab !== 'Settings') selectTab('Settings')
       else drawSettingsTabContent()
@@ -7729,7 +8314,7 @@ function wireEvents(): void {
     }
 
     if (!(event.target instanceof HTMLElement) || !event.target.closest('.ps5-squircle-bar[role="tablist"], .rs-side-nav[role="tablist"], .top-tabs[role="tablist"], .rail-nav[role="tablist"]')) return
-    const tabIds = TABS.map(t => t.id)
+    const tabIds: Tab[] = currentHomeMode() === 'easy' ? ['Play', 'Mods', 'Console'] : TABS.map(t => t.id)
     const index = tabIds.indexOf(tab)
     switch (event.key) {
       case 'ArrowUp':
@@ -7969,7 +8554,7 @@ function mountShell(): void {
     { id: 'Console', shortLabel: 'Log', icon: icons.console },
   ]
   app.innerHTML = `
-    <div class="app-frame teq-shell rs-ps5e-shell" id="app-frame" data-tab="${tab}">
+    <div class="app-frame teq-shell rs-ps5e-shell" id="app-frame" data-tab="${tab}" data-home-mode="${currentHomeMode()}">
       <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
       <div class="ps5-ambient-stage" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
 
@@ -7978,6 +8563,10 @@ function mountShell(): void {
         <div class="ps5-sys-tabs" data-tauri-drag-region>
           <button type="button" class="ps5-sys-tab" id="ps5-sys-games" data-tab="Play" aria-pressed="${tab === 'Play'}">Games</button>
           <button type="button" class="ps5-sys-tab" id="ps5-sys-tools" data-tab="Setup" aria-pressed="${tab !== 'Play'}">Tools</button>
+          <div class="ps5-mode-switch ps5-sys-mode-switch" role="tablist" aria-label="Interface mode">
+            <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'easy' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'easy'}" data-home-mode="easy"><span>Simple</span></button>
+            <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'advanced' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'advanced'}" data-home-mode="advanced"><span>Advanced</span></button>
+          </div>
         </div>
 
         <div class="ps5-sys-right">
@@ -8084,21 +8673,16 @@ function mountShell(): void {
                         ${icons.play}<span>Play game</span>
                       </button>
                     </div>
-                    <button type="button" class="btn ps5-sec-pill" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
-                      ${icons.shaders}<span>Prepare Shaders</span>
-                    </button>
-                    <button type="button" class="btn ps5-sec-pill ps5-oneclick-pill" id="rs-oneclick-btn" data-action="oneclick-optimize-install" title="1-Click Setup & Optimize">
-                      ${icons.shieldCheck}<span id="rs-oneclick-label">1-Click Optimize &amp; Core</span>
-                      <span class="ps5-oneclick-badge" id="rs-oneclick-badge" hidden></span>
-                    </button>
                     <div class="ps5-more-wrap">
                       <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
                       <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
-                        <button type="button" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>
-                        <button type="button" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
-                        <button type="button" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
-                        <button type="button" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
-                        <button type="button" role="menuitem" data-tab="Setup">${icons.setup}<span>Import saves &amp; settings</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="oneclick-optimize-install">${icons.shieldCheck}<span>1-Click Optimize &amp; Core</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-process="shaders">${icons.shaders}<span>Prepare Shaders</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
+                        <button type="button" class="ps5-pro-only" role="menuitem" data-tab="Setup">${icons.setup}<span>Import saves &amp; settings</span></button>
                         <button type="button" role="menuitem" data-action="open-palette">${icons.palette}<span>Palette Studio</span></button>
                         <button type="button" role="menuitem" data-action="replay-intro">${icons.play}<span>Replay 3D Intro</span></button>
                         <button type="button" role="menuitem" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
@@ -8290,6 +8874,7 @@ async function main(): Promise<void> {
   outsideGame = running === true
   benchmarkAvailable = benchmark === true
   void refreshBenchmark()
+  syncAppHomeMode()
   syncGameRunning()
 
   await Promise.all([
@@ -8375,6 +8960,7 @@ async function main(): Promise<void> {
       runtimeProgress = payload
       updateTopbarLiveChip()
       if (oneClickBusy) updateOneClickPanel()
+      if (starting) updatePreGamePanel()
       if (tab === 'Runtimes') drawRuntimeProgress()
     }),
     listen<UpdateProgress>('update-progress', ({ payload }) => {

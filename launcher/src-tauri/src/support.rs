@@ -134,7 +134,7 @@ impl Anonymizer {
             out = replace_ci(&out, prefix, "<USER>");
         }
         for name in &self.names {
-            out = replace_word_ci(&out, name, "<USER>");
+            out = replace_user_in_paths(&out, name);
         }
         redact_secrets(&out)
     }
@@ -164,30 +164,54 @@ fn replace_ci(text: &str, needle: &str, with: &str) -> String {
     out
 }
 
-fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.'
-}
-
-fn replace_word_ci(text: &str, needle: &str, with: &str) -> String {
+/// Replaces `needle` with `<USER>` ONLY when it appears as a username directory
+/// segment right after `\Users\`, `/Users/`, `\\Users\\`, `\home\`, `/home/`, or `\\home\\`.
+/// Standalone prose words (for example username `"PC"` in `"PC renderer:"`) are left untouched.
+fn replace_user_in_paths(text: &str, needle: &str) -> String {
+    const PREFIXES: &[&str] = &[
+        r"\\users\\",
+        r"\users\",
+        "/users/",
+        r"\\home\\",
+        r"\home\",
+        "/home/",
+    ];
     let lower = text.to_lowercase();
     if needle.is_empty() || lower.len() != text.len() {
         return text.to_owned();
     }
-    let bytes = text.as_bytes();
+    let bytes = lower.as_bytes();
     let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    for (at, _) in lower.match_indices(needle) {
-        let end = at + needle.len();
-        let before = at == 0 || !is_word_byte(bytes[at - 1]);
-        let after = end == bytes.len() || !is_word_byte(bytes[end]);
-        if at < last || !before || !after {
-            continue;
+    let mut i = 0;
+    while i < text.len() {
+        let mut matched = None;
+        for prefix in PREFIXES {
+            if lower[i..].starts_with(prefix) {
+                let name_start = i + prefix.len();
+                let name_end = name_start + needle.len();
+                if name_end <= text.len() && &lower[name_start..name_end] == needle {
+                    let after_ok = name_end == bytes.len()
+                        || matches!(
+                            bytes[name_end],
+                            b'\\' | b'/' | b'"' | b'\'' | b' ' | b'\t' | b')' | b']' | b'}' | b',' | b';' | b':'
+                        );
+                    if after_ok {
+                        matched = Some((prefix.len(), name_end));
+                        break;
+                    }
+                }
+            }
         }
-        out.push_str(&text[last..at]);
-        out.push_str(with);
-        last = end;
+        if let Some((plen, name_end)) = matched {
+            out.push_str(&text[i..i + plen]);
+            out.push_str("<USER>");
+            i = name_end;
+        } else {
+            let ch = text[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
     }
-    out.push_str(&text[last..]);
     out
 }
 
@@ -820,14 +844,48 @@ mod tests {
             a.clean(r#"{"p":"C:\\Users\\Jane.Doe\\x"}"#),
             r#"{"p":"<USER>\\x"}"#
         );
-        assert_eq!(a.clean("logged in as Jane.Doe today"), "logged in as <USER> today");
-        assert_eq!(a.clean(r"D:\Games\jane.doe\x"), r"D:\Games\<USER>\x");
+        assert_eq!(
+            a.clean(r"D:\Users\Jane.Doe\Games\x.log"),
+            r"D:\Users\<USER>\Games\x.log"
+        );
+        assert_eq!(
+            a.clean("/home/jane.doe/.local/share/x.log"),
+            "/home/<USER>/.local/share/x.log"
+        );
     }
 
     #[test]
-    fn user_name_is_replaced_only_as_a_whole_word() {
+    fn short_username_like_pc_does_not_corrupt_log_text() {
+        let a = Anonymizer::new(Some(r"C:\Users\PC"), Some("PC"));
+        assert_eq!(
+            a.clean("INFO rinphetamin_pc: PC renderer: the PC: RTX 4070 SUPER"),
+            "INFO rinphetamin_pc: PC renderer: the PC: RTX 4070 SUPER"
+        );
+        assert_eq!(a.clean("Open PC Setup"), "Open PC Setup");
+        assert_eq!(
+            a.clean(r"C:\Users\PC\AppData\Local\rs-studio\logs"),
+            r"<USER>\AppData\Local\rs-studio\logs"
+        );
+        assert_eq!(
+            a.clean(r"D:\Users\pc\Documents\save.dat"),
+            r"D:\Users\<USER>\Documents\save.dat"
+        );
+        assert_eq!(
+            a.clean("d:/users/PC/Desktop/file.txt"),
+            "d:/users/<USER>/Desktop/file.txt"
+        );
+        assert_eq!(
+            a.clean(r#"{"p":"D:\\Users\\PC\\x"}"#),
+            r#"{"p":"D:\\Users\\<USER>\\x"}"#
+        );
+    }
+
+    #[test]
+    fn user_name_is_replaced_only_inside_user_paths() {
         let a = Anonymizer::new(None, Some("al"));
-        assert_eq!(a.clean("normal value al"), "normal value <USER>");
+        assert_eq!(a.clean("normal value al"), "normal value al");
+        assert_eq!(a.clean(r"C:\Users\al\x.log"), r"C:\Users\<USER>\x.log");
+        assert_eq!(a.clean(r"C:\Users\alice\x.log"), r"C:\Users\alice\x.log");
     }
 
     #[test]

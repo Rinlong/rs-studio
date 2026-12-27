@@ -25,7 +25,7 @@ pub struct Hardware {
 // Adapted from VODKA 94ca6b8 (GPL-3.0-or-later). Match larp-ultrawide's
 // physical primary screen size even when Windows display scaling is active.
 #[cfg(windows)]
-fn primary_display() -> Option<(u32, u32)> {
+pub(crate) fn primary_display() -> Option<(u32, u32)> {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetSystemMetrics(index: i32) -> i32;
@@ -43,7 +43,7 @@ fn primary_display() -> Option<(u32, u32)> {
 }
 
 #[cfg(not(windows))]
-fn primary_display() -> Option<(u32, u32)> {
+pub(crate) fn primary_display() -> Option<(u32, u32)> {
     None
 }
 

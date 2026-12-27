@@ -232,7 +232,7 @@ impl Programs {
         let mut touched = 0usize;
         let touch_began = Instant::now();
         if touch && hydrated > 0 {
-            if let Some(count) = touch_pipeline_states(device, &targets) {
+            if let Some(count) = touch_pipeline_states(device, &targets, PREWARM_TOUCH_LIMIT) {
                 touched = count;
             }
         }
@@ -429,16 +429,26 @@ impl Programs {
     }
 }
 
+/// Maximum hydrated PSOs touched via `SetPipelineState` before Frame 1.
+/// Keeps driver lazy first-bind finalization bounded so large shader caches do not pin excessive VRAM.
+pub(crate) const PREWARM_TOUCH_LIMIT: usize = 1_500;
+
 /// Records `SetPipelineState` once per hydrated `Made` on a throwaway unexecuted DIRECT command list.
 /// Never submits to any queue; lets NVIDIA/AMD drivers perform lazy first-bind finalization cleanly
 /// on one thread before gameplay frame 1 begins.
-fn touch_pipeline_states(device: &ID3D12Device, targets: &[Arc<Made>]) -> Option<usize> {
+fn touch_pipeline_states(device: &ID3D12Device, targets: &[Arc<Made>], max_touch: usize) -> Option<usize> {
+    if max_touch == 0 {
+        return Some(0);
+    }
     // SAFETY: standard D3D12 creation on a valid device; the list is closed and dropped without submission.
     unsafe {
         let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).ok()?;
         let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).ok()?;
         let mut touched = 0usize;
         for made in targets {
+            if touched >= max_touch {
+                break;
+            }
             if made.set(&list) {
                 touched += 1;
             }

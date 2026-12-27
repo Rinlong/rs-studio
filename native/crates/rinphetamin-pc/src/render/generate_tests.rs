@@ -235,3 +235,18 @@ fn a_point_is_where_the_other_camera_sees_it() {
     assert!(View::of(&camera_at([0.0; 3], 0.0), [900.0, 0.2], fov * 1.1, true).is_none());
     assert!(View::of(&camera_at([f32::NAN; 3], 0.0), [900.0, 0.2], fov, true).is_none());
 }
+
+#[test]
+fn dlss_failure_falls_back_to_xess_then_fsr() {
+    use Generator::*;
+    for who in [0, 1] {
+        assert_eq!(pick_generator(who, true, || true, || true), Dlss);
+        assert_eq!(pick_generator(who, false, || true, || true), Xess);
+        assert_eq!(pick_generator(who, false, || false, || true), Fsr);
+        assert_eq!(pick_generator(who, false, || false, || false), Dlss);
+    }
+    assert_eq!(pick_generator(2, false, || true, || true), Fsr);
+    assert_eq!(pick_generator(3, true, || true, || true), Xess);
+    assert_eq!(pick_generator(3, true, || false, || true), Fsr);
+    assert_eq!(pick_generator(3, true, || false, || false), Xess);
+}

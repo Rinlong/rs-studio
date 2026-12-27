@@ -63,28 +63,39 @@ pub(crate) const STEP: u64 = 2 << 30;
 pub(crate) const GRANULE: u64 = 64 << 10;
 /// Granules between the beginnings of two windows.
 const PER: u64 = STEP / GRANULE;
-/// The size of a heap whose granules are dealt out one by one. Small: one granule in use keeps all of it. (Memory of the card that the processor sees
-/// takes 0.3 ms to make and 0.3 more for each MiB.) And no smaller: with 256 KiB a tenth of them had nothing in it instead of a sixth, but the card
-/// got its lists up to 60 ms late, for Windows looks after each heap at each of them, and the city lost 5 % of its frames.
-/// 1 MiB heap sizing, dynamic short spare cap, `owners()`, and non-Resizable BAR (`twins.rs` + `upload()`) adapted from
-/// ClemEsBot1/vodka-continued (0c367166, b81077e6, e53953bc, 55d7f3f5, 5cb024cd, GPL-3.0-or-later).
-const HEAP: u64 = 1 << 20;
+/// Scale buffer tile heap size by dedicated VRAM to cut D3D12 heap count and `UpdateTileMappings`
+/// queue waits on 10 GB+ GPUs while keeping 1 MiB granularity on 6–8 GB cards.
+fn heap_bytes_for_vram(vram_bytes: u64) -> u64 {
+    if vram_bytes >= (14u64 << 30) {
+        4 << 20
+    } else if vram_bytes >= (9_500u64 << 20) {
+        2 << 20
+    } else {
+        1 << 20
+    }
+}
+
 /// Frames such a heap stays with nothing in it.
 const KEPT: u64 = 300;
 /// With fewer free granules than this, heaps are made ahead of need ...
 const LOW: usize = (32 << 20) / GRANULE as usize;
-/// ... and so many heaps with nothing in them stay for good. (No less than [`LOW`], or what goes back is made ahead again at once.)
-const SPARE: usize = (48 << 20) / HEAP as usize;
 
-/// [`SPARE`], and no more than [`LOW`] while the card is short of memory.
-fn spare() -> usize {
-    if card::short() { LOW * GRANULE as usize / HEAP as usize } else { SPARE }
+/// Spare empty heaps kept resident: ~48 MiB normally, capped at `LOW` while the card is short of memory.
+fn spare_heaps(heap_bytes: u64, short: bool) -> usize {
+    if short {
+        (LOW * GRANULE as usize) / heap_bytes as usize
+    } else {
+        ((48 << 20) / heap_bytes) as usize
+    }
 }
-/// The first buffers use about 892 MiB here, over 400 MiB in one frame. Count heaps already taken towards that, too.
-const FIRST_HEAPS: u64 = (832 << 20) / HEAP;
 
-fn first_heaps(made: u64, frame: u64, world: bool, short: bool) -> bool {
-    made < FIRST_HEAPS && frame < 150 && !world && !short
+/// The first buffers use about 892 MiB here, over 400 MiB in one frame. Count heaps already taken towards that, too.
+fn first_heaps_cap(heap_bytes: u64) -> u64 {
+    (832 << 20) / heap_bytes
+}
+
+fn first_heaps(made: u64, cap: u64, frame: u64, world: bool, short: bool) -> bool {
+    made < cap && frame < 150 && !world && !short
 }
 /// The most blocks of the title's memory that the card is shown.
 const SHOWS: usize = 4096;
@@ -182,7 +193,8 @@ impl Tiles {
         Tiles { heap: Some(heap), used: 0, shows: Vec::new() }
     }
     fn dealt(heap: Heap) -> Tiles {
-        Tiles { heap: Some(heap), used: 0, shows: vec![Vec::new(); (HEAP / GRANULE) as usize] }
+        let count = (heap.bytes / GRANULE) as usize;
+        Tiles { heap: Some(heap), used: 0, shows: vec![Vec::new(); count] }
     }
     fn there(&self) -> &Heap {
         self.heap.as_ref().expect("a heap something lies in is there")
@@ -346,6 +358,7 @@ struct Shown {
 /// See the module.
 pub(crate) struct Space {
     device: ID3D12Device,
+    heap_bytes: u64,
     /// One for every [`STEP`] of the span.
     parts: Box<[OnceLock<Box<Part>>]>,
     shown: Box<[OnceLock<Shown>]>,
@@ -498,9 +511,24 @@ impl Second {
 impl Space {
     pub(crate) fn new(device: &ID3D12Device) -> Result<Space, String> {
         let second = second();
+        let vram_bytes = card::get()
+            .map(|c| c.memory)
+            .or_else(|| {
+                use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIFactory4};
+                // SAFETY: plain DXGI query against our live device LUID.
+                unsafe {
+                    CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
+                        .and_then(|f| f.EnumAdapterByLuid::<windows::Win32::Graphics::Dxgi::IDXGIAdapter1>(device.GetAdapterLuid()))
+                        .and_then(|a| a.GetDesc1())
+                        .ok()
+                        .map(|d| d.DedicatedVideoMemory as u64)
+                }
+            })
+            .unwrap_or(0);
         Ok(Space {
             second_from: second.as_ref().map_or(0, |s| s.from),
             device: device.clone(),
+            heap_bytes: heap_bytes_for_vram(vram_bytes),
             parts: (0..SPAN / STEP).map(|_| OnceLock::new()).collect(),
             shown: (0..SHOWS).map(|_| OnceLock::new()).collect(),
             backing: Mutex::new(Backing {
@@ -1167,9 +1195,10 @@ impl Space {
         let began = Instant::now();
         let mut ahead = 0;
         let c = &self.counts;
-        while first_heaps(c.ahead.load(Relaxed) + c.at_once.load(Relaxed), self.frames(), super::frames::world_drawn(), card::short()) {
+        let cap = first_heaps_cap(self.heap_bytes);
+        while first_heaps(c.ahead.load(Relaxed) + c.at_once.load(Relaxed), cap, self.frames(), super::frames::world_drawn(), card::short()) {
             // Check the player's limit as well as the current budget every 64 MiB. Leave small or busy cards to the ordinary worker.
-            if (ahead * HEAP) % (64 << 20) == 0 && !card::memory_used().is_some_and(|[used, room]| room.saturating_sub(used) >= 6 << 30) {
+            if (ahead * self.heap_bytes) % (64 << 20) == 0 && !card::memory_used().is_some_and(|[used, room]| room.saturating_sub(used) >= 6 << 30) {
                 break;
             }
             let Ok(heap) = self.pieces() else { break };
@@ -1218,18 +1247,20 @@ impl Space {
     }
 
     fn let_heaps_go(&self, gone: Vec<Heap>) {
-        self.counts.heaps.fetch_sub(HEAP * gone.len() as u64, Relaxed);
+        let freed: u64 = gone.iter().map(|h| h.bytes).sum();
+        self.counts.heaps.fetch_sub(freed, Relaxed);
         self.counts.heaps_gone.fetch_add(gone.len() as u64, Relaxed);
     }
 
     /// The granules of a heap are there for whoever needs some.
     fn deal(b: &mut Backing, heap: Heap) -> u32 {
+        let tiles = (heap.bytes / GRANULE) as u32;
         let n = b.vacant.pop_first().unwrap_or(b.heaps.len() as u32);
         match b.heaps.get_mut(n as usize) {
             Some(t) => *t = Tiles::dealt(heap),
             None => b.heaps.push(Tiles::dealt(heap)),
         }
-        b.free.extend((0..(HEAP / GRANULE) as u32).map(|t| (n, t)));
+        b.free.extend((0..tiles).map(|t| (n, t)));
         n
     }
 
@@ -1245,7 +1276,7 @@ impl Space {
             if !idle(&b.heaps[n as usize]) || b.empty.iter().any(|e| e.1 == n) {
                 continue;
             }
-            if b.heaps.iter().filter(|t| idle(t)).count() <= spare() {
+            if b.heaps.iter().filter(|t| idle(t)).count() <= spare_heaps(self.heap_bytes, card::short()) {
                 spared.push((now, n, Instant::now()));
                 continue;
             }
@@ -1567,8 +1598,9 @@ impl Space {
 
     /// A heap whose granules are dealt out: written in place, or on the card alone with a twin the processor writes.
     fn pieces(&self) -> Result<Heap, String> {
+        let heap_bytes = self.heap_bytes;
         let Some(twins) = &self.mapper.twins else {
-            return self.heap_of(HEAP, upload(&self.device), D3D12_HEAP_FLAG_CREATE_NOT_ZEROED);
+            return self.heap_of(heap_bytes, upload(&self.device), D3D12_HEAP_FLAG_CREATE_NOT_ZEROED);
         };
         let ordinary = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_CUSTOM,
@@ -1576,18 +1608,18 @@ impl Space {
             MemoryPoolPreference: D3D12_MEMORY_POOL_L0,
             ..Default::default()
         };
-        let mut heap = self.on_card(HEAP, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)?;
+        let mut heap = self.on_card(heap_bytes, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)?;
         let mut own: Option<ID3D12Resource> = None;
         // SAFETY: a plain creation, mapped for good.
         unsafe {
             self.device
-                .CreateCommittedResource(&ordinary, D3D12_HEAP_FLAG_NONE, &buffer_desc(HEAP, D3D12_RESOURCE_FLAG_NONE), D3D12_RESOURCE_STATE_COMMON, None, &mut own)
+                .CreateCommittedResource(&ordinary, D3D12_HEAP_FLAG_NONE, &buffer_desc(heap_bytes, D3D12_RESOURCE_FLAG_NONE), D3D12_RESOURCE_STATE_COMMON, None, &mut own)
                 .map_err(err("a heap's twin"))?;
             let own = own.ok_or("no twin")?;
             let mut cpu = std::ptr::null_mut();
             own.Map(0, None, Some(&mut cpu)).map_err(err("a twin's mapping"))?;
             heap.cpu = cpu as usize;
-            twins.add(heap.cpu, heap._whole.clone(), own, 0, HEAP as usize);
+            twins.add(heap.cpu, heap._whole.clone(), own, 0, heap_bytes as usize);
         }
         heap.twin = Some(self.mapper.clone());
         Ok(heap)
@@ -1777,8 +1809,9 @@ impl Space {
             let b = self.lock();
             let of = b.heaps.iter().filter(|t| t.heap.is_some() && !t.shows.is_empty());
             let heaps = of.fold((0, 0, 0), |(n, empty, half), t| {
+                let bytes = t.there().bytes;
                 let used = u64::from(t.used) * GRANULE;
-                (n + (HEAP >> 20), empty + u64::from(used == 0), half + u64::from(used != 0 && used < HEAP / 2))
+                (n + (bytes >> 20), empty + u64::from(used == 0), half + u64::from(used != 0 && used < bytes / 2))
             });
             (b.meant.values().filter(|m| m.named.is_some()).count(), heaps)
         };
@@ -1968,7 +2001,7 @@ mod tests {
             let (window, at) = space.place(address).expect("a window");
             assert!(gpu.read_buffer(window, at, bytes.len() as u64) == *bytes, "at {address:#x}");
         }
-        assert_eq!((space.counts.heaps.load(Relaxed), space.counts.given_back.load(Relaxed)), ((7 * GRANULE).next_multiple_of(HEAP), 3 * GRANULE));
+        assert_eq!((space.counts.heaps.load(Relaxed), space.counts.given_back.load(Relaxed)), ((7 * GRANULE).next_multiple_of(space.heap_bytes), 3 * GRANULE));
         println!("{}", space.line());
     }
 
@@ -2005,8 +2038,9 @@ mod tests {
         }
         // Scattered tiles one by one, and all at once.
         {
-            let heap = space.heap_of(HEAP, upload(&space.device), D3D12_HEAP_FLAG_CREATE_NOT_ZEROED).expect("a heap");
-            let rows: Vec<Row> = (0..32).map(|n| Row { to: 2 * n, from: n % (HEAP / GRANULE) as u32, tiles: 1 }).collect();
+            let heap_sz = space.heap_bytes;
+            let heap = space.heap_of(heap_sz, upload(&space.device), D3D12_HEAP_FLAG_CREATE_NOT_ZEROED).expect("a heap");
+            let rows: Vec<Row> = (0..32).map(|n| Row { to: 2 * n, from: n % (heap_sz / GRANULE) as u32, tiles: 1 }).collect();
             let took = |rows: &[Row]| {
                 let began = std::time::Instant::now();
                 for _ in 0..100 {
@@ -2056,10 +2090,12 @@ mod tests {
     fn heaps_with_nothing_in_them_go_back_and_nothing_leads_to_them() {
         let Some(gpu) = Gpu::get() else { return };
         let space = Space::new(&gpu.device).expect("the space");
+        let heap = space.heap_bytes;
+        let spare_cnt = spare_heaps(heap, false);
         // So many stay in any case: they are used by something, and let go at the end only.
         let spare = 60u64 << 30;
-        space.hold(spare, SPARE as u64 * HEAP).expect("held");
-        let there = || (space.counts.heaps.load(Relaxed) / HEAP - SPARE as u64, space.counts.heaps_gone.load(Relaxed));
+        space.hold(spare, spare_cnt as u64 * heap).expect("held");
+        let there = || (space.counts.heaps.load(Relaxed) / heap - spare_cnt as u64, space.counts.heaps_gone.load(Relaxed));
         let frames = |n: u64| (0..n).for_each(|_| space.frame());
         let put = |address: u64, seed: usize, len: u32| {
             space.hold(address, len.into()).expect("held");
@@ -2074,9 +2110,9 @@ mod tests {
         };
         // The first fills a heap. The second lies in two others, over a seam between two windows, and has a second address and one for texels
         // of twelve bytes.
-        let (a, b, c) = (3u64 << 30, (40u64 << 30) - HEAP, 50u64 << 30);
-        put(a, 1, HEAP as u32);
-        let of_b = put(b, 2, (HEAP + 4 * GRANULE) as u32);
+        let (a, b, c) = (3u64 << 30, (40u64 << 30) - heap, 50u64 << 30);
+        put(a, 1, heap as u32);
+        let of_b = put(b, 2, (heap + 4 * GRANULE) as u32);
         let before = b / STEP * STEP + STEP;
         assert_eq!(before, 40 << 30);
         let short = space.short(b, 64).expect("a second address");
@@ -2086,14 +2122,14 @@ mod tests {
         assert_eq!(there(), (3, 0));
         // Both go. The third lies in the first heap then, and takes the second address the second one had. (The spare ones are empty as well: of
         // all with nothing in them so many stay.)
-        space.let_go(a, HEAP);
-        space.let_go(b, HEAP + 4 * GRANULE);
+        space.let_go(a, heap);
+        space.let_go(b, heap + 4 * GRANULE);
         frames(FRAMES);
         let of_c = put(c, 3, 100);
         assert_eq!(space.short(c, 64), Some(short), "a second address is used again");
         assert!(seen(short, 64) == of_c[..64]);
         assert!(seen(b + GRANULE, 64) == of_b[GRANULE as usize..][..64], "nobody reads there, but it is still to be seen");
-        space.let_go(spare, SPARE as u64 * HEAP);
+        space.let_go(spare, spare_cnt as u64 * heap);
         frames(FRAMES + KEPT - 1);
         assert_eq!(there(), (3, 0));
         frames(FRAMES + 1);
@@ -2101,65 +2137,81 @@ mod tests {
         assert_eq!(there(), (3, 0));
         gpu.run(|_| {});
         frames(1);
-        assert_eq!(there(), (1, 2), "two of the fourteen empty ones went");
+        assert_eq!(there(), (1, 2), "two of the empty ones went");
         for from in [b + GRANULE, before + GRANULE] {
             assert_eq!(seen(from, 64), vec![0; 64], "nothing is behind {from:#x}");
         }
         assert_eq!(gpu.read_buffer(twelve, at, 24), vec![0; 24]);
         assert!(seen(short, 64) == of_c[..64] && seen(c, 100) == of_c, "what leads elsewhere by now stays");
         // Used again, they have memory again, and a new heap has the number of one that went.
-        let more = 2 + SPARE as u64;
-        let of_b = put(b, 4, (more * HEAP) as u32);
-        assert!(seen(b, 3 * HEAP / 2) == of_b[..(3 * HEAP / 2) as usize]);
-        assert!(seen(before, HEAP) == of_b[HEAP as usize..2 * HEAP as usize]);
-        assert!(seen(b + (more - 1) * HEAP, 64) == of_b[((more - 1) * HEAP) as usize..][..64]);
+        let more = 2 + spare_cnt as u64;
+        let of_b = put(b, 4, (more * heap) as u32);
+        assert!(seen(b, 3 * heap / 2) == of_b[..(3 * heap / 2) as usize]);
+        assert!(seen(before, heap) == of_b[heap as usize..2 * heap as usize]);
+        assert!(seen(b + (more - 1) * heap, 64) == of_b[((more - 1) * heap) as usize..][..64]);
         assert!(seen(short, 64) == of_c[..64]);
-        assert_eq!((there(), space.lock().heaps.len()), ((3, 2), SPARE + 3));
+        assert_eq!((there(), space.lock().heaps.len()), ((3, 2), spare_cnt + 3));
         println!("{}", space.line());
         let said = gpu.complaints();
         assert!(said.is_empty(), "{said:?}");
     }
 
     #[test]
+    fn space_heap_size_scales_with_vram() {
+        assert_eq!(heap_bytes_for_vram(6 << 30), 1 << 20);
+        assert_eq!(heap_bytes_for_vram(8 << 30), 1 << 20);
+        assert_eq!(heap_bytes_for_vram(10 << 30), 2 << 20);
+        assert_eq!(heap_bytes_for_vram(12 << 30), 2 << 20);
+        assert_eq!(heap_bytes_for_vram(16 << 30), 4 << 20);
+        assert_eq!(heap_bytes_for_vram(24 << 30), 4 << 20);
+        assert_eq!(spare_heaps(1 << 20, false), 48);
+        assert_eq!(spare_heaps(2 << 20, false), 24);
+        assert_eq!(spare_heaps(4 << 20, false), 12);
+    }
+
+    #[test]
     fn the_first_heaps_have_a_budget_and_stop_before_play() {
-        assert!(first_heaps(FIRST_HEAPS - 1, 90, false, false));
-        assert!(!first_heaps(FIRST_HEAPS, 90, false, false));
-        assert!(!first_heaps(1, 150, false, false));
-        assert!(!first_heaps(1, 50, true, false));
-        assert!(!first_heaps(1, 50, false, true));
+        let cap = first_heaps_cap(2 << 20);
+        assert!(first_heaps(cap - 1, cap, 90, false, false));
+        assert!(!first_heaps(cap, cap, 90, false, false));
+        assert!(!first_heaps(1, cap, 150, false, false));
+        assert!(!first_heaps(1, cap, 50, true, false));
+        assert!(!first_heaps(1, cap, 50, false, true));
     }
 
     #[test]
     fn heaps_are_made_ahead_and_let_go_by_another_thread() {
         let Some(gpu) = Gpu::get() else { return };
         let space = Space::new(&gpu.device).expect("the space");
+        let heap = space.heap_bytes;
+        let spare_cnt = spare_heaps(heap, false);
         space.worker.store(true, Release);
         let c = &space.counts;
         let now = || [&c.ahead, &c.at_once, &c.heaps_gone].map(|n| n.load(Relaxed));
         // (The rounds of that thread, one by one.)
         let work = || while space.round(false).expect("a round") {};
         work();
-        let low = (LOW as u64 * GRANULE).div_ceil(HEAP);
+        let low = (LOW as u64 * GRANULE).div_ceil(heap);
         assert_eq!(now(), [low, 0, 0]);
         // Whoever takes no more than is there makes nothing; what was taken is made up for. Who takes more makes the rest themselves.
         let a = 3u64 << 30;
-        space.hold(a, low * HEAP).expect("held");
+        space.hold(a, low * heap).expect("held");
         assert_eq!(now(), [low, 0, 0]);
         work();
         assert_eq!(now(), [2 * low, 0, 0]);
-        space.hold(a + (1 << 30), (low + 1) * HEAP).expect("held");
+        space.hold(a + (1 << 30), (low + 1) * heap).expect("held");
         assert_eq!(now(), [2 * low, 1, 0]);
         // Everything goes, in time; the frames only say so, and the thread does it.
-        space.let_go(a, low * HEAP);
-        space.let_go(a + (1 << 30), (low + 1) * HEAP);
+        space.let_go(a, low * heap);
+        space.let_go(a + (1 << 30), (low + 1) * heap);
         (0..FRAMES + KEPT).for_each(|_| space.frame());
         gpu.run(|_| {});
         std::thread::sleep(std::time::Duration::from_millis(50));
         space.frame();
         assert_eq!(now(), [2 * low, 1, 0]);
         work();
-        assert_eq!(now(), [2 * low, 1, 2 * low + 1 - SPARE as u64]);
-        assert_eq!(c.heaps.load(Relaxed), SPARE as u64 * HEAP);
+        assert_eq!(now(), [2 * low, 1, 2 * low + 1 - spare_cnt as u64]);
+        assert_eq!(c.heaps.load(Relaxed), spare_cnt as u64 * heap);
         println!("{}", space.line());
         let said = gpu.complaints();
         assert!(said.is_empty(), "{said:?}");

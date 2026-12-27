@@ -6,12 +6,14 @@ use super::*;
 #[test]
 fn a_small_card_has_no_room_for_it_beside_generated_pictures() {
     const GIB: u64 = 1 << 30;
-    let first = |room, generates, short| no_room(room, generates, short, false, 5, 0);
+    const MIB: u64 = 1 << 20;
+    let first = |room: u64, generates, short| no_room(room.saturating_sub(2 * GIB), room, generates, short, false, 5, 0);
     assert_eq!([first(8 * GIB, true, false), first(8 * GIB, false, true), first(8 * GIB, false, false)], [(true, 5), (true, 5), (false, 0)]);
     assert_eq!([first(NEEDS_CARD, true, true), first(0, true, true)], [(false, 0); 2]);
-    // It stays away for a while.
-    assert_eq!(no_room(8 * GIB, false, false, true, 15_004, 5), (true, 5));
-    assert_eq!(no_room(8 * GIB, false, false, true, 15_005, 5), (false, 5));
+    // It stays away for at least 120 s AND until >= 1,200 MiB VRAM is free.
+    assert_eq!(no_room(6 * GIB, 8 * GIB, false, false, true, 120_004, 5), (true, 5));
+    assert_eq!(no_room(8 * GIB - 1_199 * MIB, 8 * GIB, false, false, true, 120_005, 5), (true, 5));
+    assert_eq!(no_room(8 * GIB - 1_200 * MIB, 8 * GIB, false, false, true, 120_005, 5), (false, 5));
 }
 
 const PITCH: u32 = 256;

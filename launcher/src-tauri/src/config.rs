@@ -153,6 +153,14 @@ pub struct LaunchOptions {
     /// Missing in older files: checked once by [`review_optimizations`].
     #[serde(default)]
     pub optimizations_reviewed: bool,
+    /// Enforces pre-launch safe VRAM, worker, and `settings.ini` healing guards.
+    /// Defaults to `true` (locked on) for stability; dev/pro users can unlock from Settings.
+    #[serde(default = "default_core_lock")]
+    pub core_lock: bool,
+}
+
+fn default_core_lock() -> bool {
+    true
 }
 
 fn deserialize_mip_bias<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -278,6 +286,7 @@ impl Default for LaunchOptions {
             perf_telemetry: "standard".into(),
             keep_mod_job_hooks: true,
             optimizations_reviewed: true,
+            core_lock: true,
         }
     }
 }
@@ -349,6 +358,10 @@ pub fn language_supported(value: &str) -> bool {
     )
 }
 
+fn default_home_mode() -> String {
+    "easy".into()
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Config {
@@ -360,6 +373,9 @@ pub struct Config {
     pub language: String,
     #[serde(default, rename = "hardwareProfile")]
     pub hardware_profile: String,
+    /// Play home screen view mode: `"easy"` (default) or `"advanced"`.
+    #[serde(default = "default_home_mode", rename = "homeMode")]
+    pub home_mode: String,
     /// Set once the launcher checked or auto-initialized `settings.ini` for the detected GPU/VRAM on first run.
     #[serde(default, rename = "initialProfileApplied")]
     pub initial_profile_applied: bool,
@@ -374,6 +390,7 @@ impl Default for Config {
             discord: DiscordRpc::default(),
             language: default_language(),
             hardware_profile: String::new(),
+            home_mode: default_home_mode(),
             initial_profile_applied: false,
         }
     }
@@ -636,7 +653,7 @@ impl Config {
                     dirty = true;
                 }
                 if !config.launch.optimizations_reviewed {
-                    if review_optimizations(&mut config.launch, crate::settings::detected_gpu_supports_dlss_fg()) {
+                    if review_optimizations(&mut config.launch, crate::settings::detected_gpu_needs_mfg_unlocker()) {
                         eprintln!(
                             "launcher: upgraded legacy profile once to v0.9.5 anti-bottleneck defaults \
                              (Native PC, full shader prep, lighting split, async BVH, tiled RCAS, 16x aniso, mod job hooks)"
@@ -752,6 +769,9 @@ impl Config {
         ) {
             self.hardware_profile.clear();
         }
+        if !matches!(self.home_mode.as_str(), "easy" | "advanced") {
+            self.home_mode = default_home_mode();
+        }
         self.theme.colors.retain(|key, value| theme_color_supported(key, value));
         *self != before
     }
@@ -803,6 +823,10 @@ impl Config {
             "DirectStorage cache cap is too large"
         );
         ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
+        ensure!(
+            matches!(self.home_mode.as_str(), "easy" | "advanced"),
+            "Choose a valid home mode"
+        );
         for (key, value) in &self.theme.colors {
             ensure!(theme_color_supported(key, value), "Invalid theme color {key}");
         }
@@ -933,7 +957,32 @@ pub fn absolute(path: &Path) -> Result<PathBuf> {
 }
 
 fn is_in_source_tree(path: &Path) -> bool {
-    path.ancestors().any(|dir| dir.join(".larp-root").is_file())
+    path.ancestors().any(|dir| {
+        dir.join(".larp-root").is_file()
+            && (dir.join("Cargo.toml").is_file() || dir.join(".git").exists())
+    })
+}
+
+#[test]
+fn stray_larp_root_without_repo_markers_is_not_source_tree() {
+    let temp = tempfile::tempdir().unwrap();
+    let stray = temp.path().join("stray");
+    fs::create_dir_all(&stray).unwrap();
+    fs::write(stray.join(".larp-root"), b"").unwrap();
+    assert!(!is_in_source_tree(&stray));
+    assert!(!is_in_source_tree(&stray.join("sub")));
+
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join(".larp-root"), b"").unwrap();
+    fs::write(repo.join("Cargo.toml"), b"").unwrap();
+    assert!(is_in_source_tree(&repo));
+    assert!(is_in_source_tree(&repo.join("sub")));
+
+    let git_repo = temp.path().join("git-repo");
+    fs::create_dir_all(git_repo.join(".git")).unwrap();
+    fs::write(git_repo.join(".larp-root"), b"").unwrap();
+    assert!(is_in_source_tree(&git_repo));
 }
 
 pub fn writable_dir(path: &Path) -> Result<PathBuf> {

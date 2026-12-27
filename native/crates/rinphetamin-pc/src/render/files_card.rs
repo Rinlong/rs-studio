@@ -30,10 +30,19 @@ use crate::d3d::err;
 
 /// Steps in which memory is dealt out: to textures whose finest level is small, and to all others.
 const STEP: [u64; 2] = [4 << 10, 64 << 10];
-/// Bytes of a heap for either. (A larger texture gets one of its own size.)
-/// 16 MiB normal texture heaps and tighter short compaction adapted from
-/// ClemEsBot1/vodka-continued (55d7f3f5, 5cb024cd, GPL-3.0-or-later).
-const HEAP: [u64; 2] = [4 << 20, 16 << 20];
+/// Small texture heap size (for textures whose finest level fits in 4 KiB alignment).
+const SMALL_HEAP: u64 = 4 << 20;
+
+/// Heap sizes `[small, normal]` scaled by dedicated VRAM:
+/// 10 GB+ GPUs (>= 9.5 GiB) use 32 MiB normal heaps to avoid compaction/allocation storms;
+/// 6–8 GB cards keep 16 MiB normal heaps for finer residency trimming.
+fn heap_sizes_for_vram(vram_bytes: u64) -> [u64; 2] {
+    if vram_bytes >= (9_500u64 << 20) {
+        [SMALL_HEAP, 32 << 20]
+    } else {
+        [SMALL_HEAP, 16 << 20]
+    }
+}
 /// A heap with nothing in it stays so long.
 const KEPT: Duration = Duration::from_secs(5);
 /// Textures that move at a time, and their bytes; the same when the card is short of memory.
@@ -260,7 +269,7 @@ impl Tex {
             let desc = D3D12_RESOURCE_DESC1 { Alignment: alignment, ..self.desc };
             (self.card.alloc_info(&desc), desc)
         };
-        let small = (self.finest <= STEP[1]).then(|| ask(STEP[0])).filter(|(i, _)| i.Alignment == STEP[0] && i.SizeInBytes < HEAP[0]);
+        let small = (self.finest <= STEP[1]).then(|| ask(STEP[0])).filter(|(i, _)| i.Alignment == STEP[0] && i.SizeInBytes < SMALL_HEAP);
         let kind = usize::from(small.is_none());
         let (info, desc) = small.unwrap_or_else(|| ask(0));
         if info.SizeInBytes == u64::MAX {
@@ -426,6 +435,7 @@ pub(super) struct Card {
     broken_blocks: bool,
     /// Cached `(SizeInBytes, Alignment)` per texture shape to avoid redundant driver calls across 250k+ streamed textures.
     alloc_cache: RwLock<HashMap<AllocKey, D3D12_RESOURCE_ALLOCATION_INFO>>,
+    heap_bytes: [u64; 2],
     heaps: Mutex<[Vec<Option<Heap>>; 2]>,
     graves: Mutex<Vec<(ID3D12Resource, Place)>>,
     /// Textures that are to lie elsewhere.
@@ -465,13 +475,20 @@ impl Card {
             let queue: ID3D12CommandQueue = device.CreateCommandQueue(&desc).map_err(err("the files' queue"))?;
             let mut o = D3D12_FEATURE_DATA_D3D12_OPTIONS8::default();
             let asked = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS8, (&raw mut o).cast(), size_of_val(&o) as u32);
-            let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapterByLuid(device.GetAdapterLuid())).ok();
+            let adapter: Option<IDXGIAdapter3> = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapterByLuid(device.GetAdapterLuid())).ok();
+            let vram_bytes = adapter
+                .as_ref()
+                .and_then(|a: &IDXGIAdapter3| a.GetDesc1().ok())
+                .map(|d| d.DedicatedVideoMemory as u64)
+                .or_else(|| card::get().map(|c| c.memory))
+                .unwrap_or(0);
             let card = Arc::new(Card {
                 queue,
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(err("the files' fence"))?,
                 sent: Mutex::new(0),
                 broken_blocks: asked.is_ok() && o.UnalignedBlockTexturesSupported.as_bool(),
                 alloc_cache: RwLock::default(),
+                heap_bytes: heap_sizes_for_vram(vram_bytes),
                 heaps: Mutex::default(),
                 graves: Mutex::default(),
                 moves: Mutex::default(),
@@ -530,7 +547,7 @@ impl Card {
     /// A stretch of a heap of this kind for a texture, and the heap.
     fn take(&self, kind: usize, bytes: u64, of: &Weak<Tex>) -> Result<(ID3D12Heap, Place), String> {
         let bytes = bytes.max(1).next_multiple_of(STEP[kind]);
-        let size = HEAP[kind].max(bytes);
+        let size = self.heap_bytes[kind].max(bytes);
         let mut heaps = lock(&self.heaps);
         // (What is free on the card costs nothing more. What is beside it is for when no more is to be had there.)
         let full = limit::beside() && self.left.load(Relaxed) < size as i64;
@@ -631,19 +648,19 @@ impl Card {
             }
             let rested = |h: &Heap| h.closing.is_none() && h.used > 0 && h.rests.is_none_or(|r| r.elapsed() >= REST);
             if closing == 0
-                && let Some(from) = turns(limit::beside(), self.left.load(Relaxed), HEAP[kind])
-                && (from || limit::ordinary_has(HEAP[kind]))
-                && let Some(h) = heaps.iter_mut().flatten().filter(|h| h.beside == from && rested(h) && h.bytes == HEAP[kind]).min_by_key(|h| h.used)
+                && let Some(from) = turns(limit::beside(), self.left.load(Relaxed), self.heap_bytes[kind])
+                && (from || limit::ordinary_has(self.heap_bytes[kind]))
+                && let Some(h) = heaps.iter_mut().flatten().filter(|h| h.beside == from && rested(h) && h.bytes == self.heap_bytes[kind]).min_by_key(|h| h.used)
             {
                 h.closing = Some(Instant::now());
                 moves.extend(h.of.values().cloned());
                 continue;
             }
-            if closing >= if short { 3 } else { 1 } || free < (2 * HEAP[kind]).max(all / if short { 32 } else { 8 }) {
+            if closing >= if short { 3 } else { 1 } || free < (2 * self.heap_bytes[kind]).max(all / if short { 16 } else { 8 }) {
                 continue;
             }
             // (Some is lost where the others have it in short stretches.)
-            let full = if short { 7 } else { 6 };
+            let full = 6;
             let fits = |h: &Heap| h.used <= h.bytes / 8 * full && h.used + h.used / 4 <= free - (h.bytes - h.used);
             if let Some(h) = heaps.iter_mut().flatten().filter(|h| !h.beside && fits(h) && rested(h)).min_by_key(|h| h.used) {
                 h.closing = Some(Instant::now());
@@ -1390,12 +1407,12 @@ mod tests {
         limit::set_beside(true);
         card.left.store(i64::MAX, Relaxed);
         fill(&mut worker, 0);
-        assert_eq!((card.memory().0, card.memory_beside().0), (HEAP[1], 0));
+        assert_eq!((card.memory().0, card.memory_beside().0), (card.heap_bytes[1], 0));
         // (What is free of a heap on the card is taken first.)
         card.left.store(0, Relaxed);
         (1..40).for_each(|n| fill(&mut worker, n));
-        assert_eq!(card.memory().0, HEAP[1]);
-        assert!(card.memory_beside().0 >= HEAP[1], "{}", card.line());
+        assert_eq!(card.memory().0, card.heap_bytes[1]);
+        assert!(card.memory_beside().0 >= card.heap_bytes[1], "{}", card.line());
         // More than the card is to have: what is left there goes as well.
         card.left.store(-1, Relaxed);
         let mut until = |so: &dyn Fn() -> bool| {
@@ -1509,6 +1526,16 @@ mod tests {
             assert!(view(not).is_none(), "{format} as {not}");
         }
         assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn heap_sizes_scale_by_vram_tier() {
+        assert_eq!(heap_sizes_for_vram(6 << 30), [SMALL_HEAP, 16 << 20]);
+        assert_eq!(heap_sizes_for_vram(8 << 30), [SMALL_HEAP, 16 << 20]);
+        assert_eq!(heap_sizes_for_vram(10 << 30), [SMALL_HEAP, 32 << 20]);
+        assert_eq!(heap_sizes_for_vram(12 << 30), [SMALL_HEAP, 32 << 20]);
+        assert_eq!(heap_sizes_for_vram(16 << 30), [SMALL_HEAP, 32 << 20]);
+        assert_eq!(heap_sizes_for_vram(24 << 30), [SMALL_HEAP, 32 << 20]);
     }
 
     #[test]

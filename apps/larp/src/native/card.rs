@@ -14,7 +14,6 @@ use windows::core::Interface;
 
 const CAN: &str = "card: ";
 const CANNOT: &str = "no card: ";
-const IN_PLACE: &str = "Resizable BAR (is it on in the BIOS?)";
 const PATIENCE: Duration = Duration::from_secs(30);
 const NVIDIA: u32 = 0x10de;
 
@@ -97,13 +96,10 @@ struct Can {
     mesh: i32,
     rays: i32,
     barriers: bool,
-    in_place: bool,
 }
 
 impl Can {
-    /// (`asks`: NVIDIA's driver is asked for the memory the processor writes, by the program itself: a card for which it says no ends that start, and the
-    /// classic one goes on.)
-    fn of(device: &ID3D12Device, asks: bool) -> Can {
+    fn of(device: &ID3D12Device) -> Can {
         /// Noughts where the device does not know the group.
         ///
         /// # Safety
@@ -124,8 +120,6 @@ impl Can {
                 mesh: asked(device, D3D12_FEATURE_D3D12_OPTIONS7, D3D12_FEATURE_DATA_D3D12_OPTIONS7::default()).MeshShaderTier.0,
                 rays: asked(device, D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5::default()).RaytracingTier.0,
                 barriers: asked(device, D3D12_FEATURE_D3D12_OPTIONS12, D3D12_FEATURE_DATA_D3D12_OPTIONS12::default()).EnhancedBarriersSupported.as_bool(),
-                in_place: asked(device, D3D12_FEATURE_D3D12_OPTIONS16, D3D12_FEATURE_DATA_D3D12_OPTIONS16::default()).GPUUploadHeapSupported.as_bool()
-                    || asks,
             }
         }
     }
@@ -138,17 +132,11 @@ impl Can {
             (self.mesh >= D3D12_MESH_SHADER_TIER_1.0, "mesh shaders"),
             (self.rays >= D3D12_RAYTRACING_TIER_1_1.0, "ray tracing 1.1"),
             (self.barriers, "enhanced barriers"),
-            (self.in_place, IN_PLACE),
         ]
         .into_iter()
         .filter_map(|(can, what)| (!can).then_some(what))
         .collect()
     }
-}
-
-/// What else could be tried for a card that lacks only what NVIDIA's driver may have.
-fn advice(lacks: &[&str], vendor: u32) -> &'static str {
-    if lacks == [IN_PLACE] && vendor == NVIDIA { "; if it is on, NVAPI CPU-Visible VRAM (`nvapi_cvv = on` in settings.ini) gets it from NVIDIA's driver" } else { "" }
 }
 
 /// The first card that can do all of it, in the order the native program looks at them.
@@ -170,14 +158,13 @@ fn find() -> Result<String, String> {
                 refused.push(format!("{name} makes no Direct3D 12 device"));
                 continue;
             };
-            let asks = said.VendorId == NVIDIA && std::env::var("LARP_CVV").is_ok_and(|v| v == "1");
-            let lacks = Can::of(&device, asks).lacks();
+            let lacks = Can::of(&device).lacks();
             if lacks.is_empty() {
                 let driver = card.CheckInterfaceSupport(&IDXGIDevice::IID).unwrap_or(0) as u64;
                 let version: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
                 return Ok(format!("{name}, driver {}{KIND}{}", version.join("."), kind_of(&said, &name, &device)));
             }
-            refused.push(format!("{name} lacks {}{}", lacks.join(", "), advice(&lacks, said.VendorId)));
+            refused.push(format!("{name} lacks {}", lacks.join(", ")));
         }
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })
@@ -189,17 +176,11 @@ mod tests {
 
     #[test]
     fn a_card_is_told_all_it_lacks() {
-        assert_eq!(Can::default().lacks().len(), 7);
-        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, in_place: true };
+        assert_eq!(Can::default().lacks().len(), 6);
+        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true };
         assert!(enough.lacks().is_empty());
         assert_eq!(Can { rays: 10, ..enough }.lacks(), ["ray tracing 1.1"]);
-        assert_eq!(Can { model: 0x65, in_place: false, ..enough }.lacks().len(), 2);
-    }
-
-    #[test]
-    fn only_a_card_of_nvidias_that_lacks_nothing_else_is_told_of_its_driver() {
-        assert!(!advice(&[IN_PLACE], 0x10de).is_empty());
-        assert_eq!([advice(&[IN_PLACE], 0x1002), advice(&["mesh shaders", IN_PLACE], 0x10de), advice(&["mesh shaders"], 0x10de)], [""; 3]);
+        assert_eq!(Can { model: 0x65, barriers: false, ..enough }.lacks().len(), 2);
     }
 
     #[test]

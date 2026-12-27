@@ -167,7 +167,7 @@ fn choose(run: &Run) -> Result<Start> {
     println!("engine         native");
     let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));
     let threads = threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref());
-    let cvv = is_on(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
+    let cvv = !is_off(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
     let own = std::env::var_os("LARP_LOG_FILE").map(PathBuf::from).filter(|log| log.is_absolute());
     let logs = Logs { log: log_beside(own.as_deref().unwrap_or(&settings.with_file_name("logs").join("rinphetamin.log"))), said_here: own.is_none() };
     let start = Native { run, title, beside: &beside, folder: &folder, logs: &logs, config: &config, threads, cvv };
@@ -207,8 +207,8 @@ fn threads(asked: Option<&str>) -> usize {
     }
 }
 
-fn is_on(said: Option<&str>) -> bool {
-    said.is_some_and(|said| matches!(said.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true" | "yes"))
+fn is_off(said: Option<&str>) -> bool {
+    said.is_some_and(|said| matches!(said.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"))
 }
 
 /// Where the native program writes its log.
@@ -472,7 +472,7 @@ fn run_prepare_only(game: &Path) -> Result<i32> {
     println!("engine         native (prepare-all)");
     let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));
     let threads = threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref());
-    let cvv = is_on(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
+    let cvv = !is_off(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
     let own = std::env::var_os("LARP_LOG_FILE").map(PathBuf::from).filter(|log| log.is_absolute());
     let logs = Logs { log: log_beside(own.as_deref().unwrap_or(&settings.with_file_name("logs").join("rinphetamin.log"))), said_here: own.is_none() };
     let run = Run { game, series_s: false, stream_budget: None, card_budget: None, arguments: &[] };
@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn one_worker_is_not_taken_for_all_of_them() {
         assert_eq!([None, Some(""), Some("0"), Some("1"), Some("8")].map(threads), [1, 1, 1, 2, 8]);
-        assert_eq!([None, Some("default"), Some("off"), Some("On"), Some("1")].map(is_on), [false, false, false, true, true]);
+        assert_eq!([None, Some("default"), Some("off"), Some("0"), Some("On"), Some("1")].map(is_off), [false, false, true, true, false, false]);
     }
 
     #[test]

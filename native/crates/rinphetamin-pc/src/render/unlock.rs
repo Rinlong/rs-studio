@@ -61,7 +61,7 @@ fn int8_makes() -> bool {
 /// The package reads this when it is loaded.
 fn int8_ini([dlss, rays]: [&str; 2], makes: bool) -> String {
     format!(
-        "; Written by TEQUILA from LARP_DLSS_INT8\n[General]\nEnabled={}\n\n[SuperResolution]\nMode={dlss}\n\n[RayReconstruction]\nMode={rays}\n\n\
+        "; Written by R&S Studio from LARP_DLSS_INT8\n[General]\nEnabled={}\n\n[SuperResolution]\nMode={dlss}\n\n[RayReconstruction]\nMode={rays}\n\n\
          [Logging]\nLevel=2\nDirectory=dlssg_sm86\\logs\n",
         u8::from(makes)
     )

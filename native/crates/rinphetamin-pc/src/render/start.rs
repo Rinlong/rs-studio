@@ -179,7 +179,12 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     }
     let descriptions = Arc::new(known(places).into_iter().map(created::List::new).collect::<Vec<_>>());
     let prewarm = env_on_default_true("LARP_PC_RENDER_PREWARM");
-    let prewarm_touch = env_on_default_true("LARP_PC_RENDER_PREWARM_TOUCH");
+    let card_memory = card::get().map_or(0, |c| c.memory);
+    let prewarm_touch = prewarm_touch_enabled(
+        std::env::var("LARP_PC_RENDER_PREWARM_TOUCH").ok().as_deref(),
+        prepared,
+        card_memory,
+    );
     if prewarm {
         let warm_began = Instant::now();
         if !prepared {
@@ -348,9 +353,31 @@ fn alive(beats: &AtomicU64, waiting: u64, since: Option<Instant>) -> Option<Inst
     since.or_else(|| Some(Instant::now()))
 }
 
+/// Decides whether pre-play PSO touch runs on a throwaway DIRECT list.
+/// An explicit `LARP_PC_RENDER_PREWARM_TOUCH` env override always wins; otherwise touch stays off
+/// when shaders are already prepared or on <= 12 GB GPUs (<= 14 GiB dedicated VRAM) to reclaim ~240–330 MiB VRAM.
+fn prewarm_touch_enabled(env_val: Option<&str>, prepared: bool, card_memory_bytes: u64) -> bool {
+    if let Some(val) = env_val.map(str::trim).filter(|v| !v.is_empty()) {
+        return !matches!(val.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no");
+    }
+    !prepared && card_memory_bytes > (14u64 << 30)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prewarm_touch_defaults_off_when_prepared_or_on_12gb_cards() {
+        assert!(!prewarm_touch_enabled(None, true, 24 << 30));
+        assert!(!prewarm_touch_enabled(None, false, 12 << 30));
+        assert!(!prewarm_touch_enabled(None, false, 14 << 30));
+        assert!(prewarm_touch_enabled(None, false, 16 << 30));
+        assert!(prewarm_touch_enabled(Some("1"), true, 12 << 30));
+        assert!(!prewarm_touch_enabled(Some("0"), false, 24 << 30));
+        assert!(!prewarm_touch_enabled(Some("off"), false, 24 << 30));
+        assert!(prewarm_touch_enabled(Some(""), false, 16 << 30));
+    }
 
     #[test]
     fn the_engine_is_told_that_it_gets_on_only_while_pipelines_are_made() {

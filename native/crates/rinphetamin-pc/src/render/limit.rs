@@ -11,9 +11,13 @@ use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORY
 
 /// Bytes the player lets the game have (0: what Windows gives).
 static MOST: AtomicU64 = AtomicU64::new(0);
-static BESIDE: AtomicBool = AtomicBool::new(false);
+static BESIDE: AtomicBool = AtomicBool::new(true);
 /// So much stays free under the limit at the least.
 const FREE: u64 = 512 << 20;
+/// Small cards (<= 9 GiB budget, e.g. 6 GB laptop GPUs at ~4.8 GiB DXGI budget) keep a wider cushion
+/// so render targets and RT BVH stay pinned in VRAM while file textures soft-spill to RAM.
+const SMALL_CARD_ROOM: u64 = 9 << 30;
+const SMALL_FREE: u64 = 768 << 20;
 /// So much of the PC's memory, and of what Windows can promise of it, is left to others.
 const OTHERS: u64 = 2 << 30;
 
@@ -50,7 +54,12 @@ pub(super) fn left([used, room]: [u64; 2]) -> i64 {
 }
 
 fn spill_at(room: u64) -> u64 {
-    room.saturating_sub((room / 10).max(FREE))
+    let cushion = if room <= SMALL_CARD_ROOM {
+        (room / 8).max(SMALL_FREE)
+    } else {
+        (room / 10).max(FREE)
+    };
+    room.saturating_sub(cushion)
 }
 
 /// Show a separate target only when a cap or the texture placement policy sets one.
@@ -91,17 +100,21 @@ mod tests {
     #[test]
     fn the_panel_distinguishes_the_cap_and_spill_point_from_the_budget() {
         const GB: u64 = 1 << 30;
+        const MIB: u64 = 1 << 20;
         assert_eq!(target(12 * GB, 12 * GB, false), None);
         assert_eq!(target(12 * GB, 10 * GB, false), Some(10 * GB));
         assert_eq!(target(12 * GB, 10 * GB, true), Some(9 * GB));
-        assert_eq!(target(4 * GB, 4 * GB, true), Some(4 * GB - FREE));
+        assert_eq!(target(4 * GB, 4 * GB, true), Some(4 * GB - SMALL_FREE));
+        assert_eq!(target(4895 * MIB, 4895 * MIB, true), Some(4127 * MIB));
     }
 
     #[test]
     fn a_tenth_stays_free_and_half_a_gigabyte_at_the_least() {
         const GIB: u64 = 1 << 30;
+        const MIB: u64 = 1 << 20;
         assert_eq!(left([4 * GIB, 10 * GIB]), 5 * GIB as i64);
-        assert_eq!(left([4 * GIB, 4 * GIB]), -(FREE as i64));
+        assert_eq!(left([4 * GIB, 4 * GIB]), -(SMALL_FREE as i64));
+        assert_eq!(left([4127 * MIB, 4895 * MIB]), 0);
         assert_eq!(left([GIB, 0]), -(GIB as i64));
     }
 }

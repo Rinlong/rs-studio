@@ -24,16 +24,22 @@ pub enum PolicyError {
     },
 }
 
+/// Returns `true` only when `dir` looks like a real source tree root:
+/// it must contain `.larp-root` AND either `Cargo.toml` or `.git`.
+fn is_source_tree_root(dir: &Path) -> bool {
+    dir.join(ROOT_MARKER).is_file()
+        && (dir.join("Cargo.toml").is_file() || dir.join(".git").exists())
+}
+
 /// Returns `Ok` only if `path` is outside every larp source tree.
 ///
-/// `path` does not have to exist yet: none of its ancestors may contain the
-/// [`ROOT_MARKER`] file. (The tree this was built from has it like every
-/// other copy; its path is not kept in the program.)
+/// `path` does not have to exist yet: none of its ancestors may be a source
+/// tree root (see [`is_source_tree_root`]).
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     let resolved = resolve(path)?;
 
     for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() {
+        if is_source_tree_root(ancestor) {
             return Err(PolicyError::InsideRepo {
                 path: path.to_path_buf(),
                 root: ancestor.to_path_buf(),
@@ -139,6 +145,7 @@ mod tests {
         let copy = scratch.0.join("copy");
         std::fs::create_dir_all(copy.join("crates")).unwrap();
         std::fs::write(copy.join(ROOT_MARKER), b"").unwrap();
+        std::fs::write(copy.join("Cargo.toml"), b"").unwrap();
         assert!(inside(&copy));
         assert!(inside(&copy.join("crates")));
         assert!(inside(&copy.join("target").join("cache").join("ab")));
@@ -146,7 +153,24 @@ mod tests {
         // A directory named like the marker is not the marker.
         let other = scratch.0.join("other");
         std::fs::create_dir_all(other.join(ROOT_MARKER)).unwrap();
+        std::fs::write(other.join("Cargo.toml"), b"").unwrap();
         ensure_outside_repo(&other.join("cache")).unwrap();
+    }
+
+    #[test]
+    fn stray_marker_without_repo_files_is_allowed() {
+        let scratch = Scratch::new("stray");
+        let stray = scratch.0.join("stray");
+        std::fs::create_dir_all(&stray).unwrap();
+        std::fs::write(stray.join(ROOT_MARKER), b"").unwrap();
+        ensure_outside_repo(&stray).unwrap();
+        ensure_outside_repo(&stray.join("cache")).unwrap();
+
+        let with_git = scratch.0.join("gitrepo");
+        std::fs::create_dir_all(with_git.join(".git")).unwrap();
+        std::fs::write(with_git.join(ROOT_MARKER), b"").unwrap();
+        assert!(inside(&with_git));
+        assert!(inside(&with_git.join("cache")));
     }
 
     #[cfg(unix)]
@@ -156,6 +180,7 @@ mod tests {
         let copy = scratch.0.join("copy");
         std::fs::create_dir_all(copy.join("child")).unwrap();
         std::fs::write(copy.join(ROOT_MARKER), b"").unwrap();
+        std::fs::write(copy.join("Cargo.toml"), b"").unwrap();
         std::os::unix::fs::symlink(copy.join("child"), scratch.0.join("alias")).unwrap();
         assert!(inside(&scratch.0.join("missing/../alias/cache")));
         assert!(inside(&scratch.0.join("missing/../alias/../cache")));
@@ -167,6 +192,7 @@ mod tests {
         let copy = scratch.0.join("copy");
         std::fs::create_dir_all(&copy).unwrap();
         std::fs::write(copy.join(ROOT_MARKER), b"").unwrap();
+        std::fs::write(copy.join("Cargo.toml"), b"").unwrap();
 
         // Out of the copy and back to the scratch directory.
         ensure_outside_repo(&scratch.0.join("missing").join("..").join("cache")).unwrap();

@@ -144,6 +144,8 @@ export interface LaunchOptions {
   /** Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled. */
   keepModJobHooks: boolean
   optimizationsReviewed: boolean
+  /** Enforces pre-launch safe VRAM, worker, and `settings.ini` healing guards (default true). */
+  coreLock: boolean
 }
 
 export interface PlaySessionEnded {
@@ -197,6 +199,7 @@ export interface Config {
   discord?: DiscordRpcConfig
   language?: string
   hardwareProfile?: string
+  homeMode?: 'easy' | 'advanced'
   initialProfileApplied?: boolean
 }
 
@@ -260,6 +263,7 @@ export interface Hardware {
   gpu: string | null
   vramBytes: number | null
   vramBudgetBytes: number | null
+  estimatedVramMib?: number | null
   ramBytes: number | null
   logicalCores: number
   os: string

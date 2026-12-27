@@ -1,5 +1,24 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.7 (2026-12-28) — Easy/Advanced Mode, Core Optimization Lock, 6-Tier VRAM Tuning, Win10 ReBAR CVV & Native PC Stability Fixes
+
+### Easy / Advanced Launcher UI & 1-Click Play Auto-Setup (`main.ts`, `rinphetamin-ui.css`, `types.ts`)
+- **Global `Simple | Advanced` Mode (`homeMode`):** **Simple** mode presents large, streamlined controls on Home (System & VRAM gauge, Ready Presets, Screen Size & Aspect Ratio, Graphics Quality, Smoothness & FPS, Mods & VietHoa) plus only **Mods** and **Console** tabs; **Advanced** reveals all tabs and raw tuning controls.
+- **1-Click Pre-Play Auto-Setup Inside Play:** clicking **Play** automatically checks/installs missing core runtimes, applies Native PC & optimal GPU/VRAM settings, and finishes full shader preparation with a clear 3-step live progress bar before launching.
+- **Full 16-Language Sync (`locales/rinphetamin/*.ts`):** synced all 59 new `v0.9.7` strings across all 15 non-English locale files with zero duplicate keys, and removed personal preview paths and leftover runtime brand strings from `vi.ts`.
+
+### Windows 10 ReBAR, Core Optimization Lock & 6-Tier VRAM Tuning (`cvv.rs`, `card.rs`, `limit.rs`, `rows.rs`, `settings.rs`, `process.rs`)
+- **Windows 10 ReBAR via NVAPI CVV & Non-ReBAR Native PC:** enables NVAPI CVV probing by default when `GPUUploadHeapSupported` is unavailable (fixes `cvv::MAKES.set` guard), drops the hard `in_place` block in `apps/larp/src/native/card.rs`, and enables Smart Texture Spill (`LARP_RRB=1`) by default with a `max(room / 8, 768 MiB)` cushion on cards `≤ 9 GiB`.
+- **Core Optimization Lock (`core_lock = true`):** enforces Native PC, `lazy_pipelines = false`, `lighting_split = on`, `async_bvh_builds = on`, `rcas_tiled = true`, `aniso_all = true`, `keep_mod_job_hooks = true`, and safe VRAM ceilings across all tiers; auto-heals dirty/legacy `settings.ini` keys with `settings-old.ini` backup (Dev/Pro unlock available at bottom of Settings with red warning dialog).
+- **Surgical 6-Tier VRAM Matrix (6 / 8 / 10 / 12 / 16 / 24+ GB):** adds live DXGI VRAM estimate display, caps `rt_ultra = off` and `raw_shadows ≤ sun` on `< 14 GiB` GPUs, clamps `upscaler_mode ≤ quality` at `≥ 3440×1440` on `≤ 12 GB`, and keeps telemetry default at `standard` (`LARP_PC_RENDER_TIMES=1`).
+
+### Performance Regressions, GPU Stability & Diagnostics (`start.rs`, `programs.rs`, `files_card.rs`, `space.rs`, `rr.rs`, `neural.rs`, `generate.rs`, `policy.rs`, `support.rs`)
+- **RTX 40/50 Guards (`MFGUnlocker` & `DLSS INT8`):** restricts `MFGUnlocker.dll` strictly to **RTX 40 (Ada)** (RTX 50 Blackwell uses native driver 4× MFG), and blocks `dlssg_sm86.dll` (`DLSS INT8`) on **RTX 40/50** (overrideable via `LARP_DLSS_INT8_FORCE=1`).
+- **Prewarm Touch VRAM Recovery (~240–330 MiB):** disables `touch_pipeline_states()` by default when `prepared == true` or GPU `≤ 14 GiB` (`LARP_PC_RENDER_PREWARM_TOUCH` overrides) and caps pre-touch at `1,500` PSOs.
+- **Texture/Tile Heap Sizing & Anti-Ping-Pong:** restores `32 MiB` normal texture heaps and `all / 16` / `full = 6` compaction on `≥ 10 GB` GPUs (`16 MiB` on 6–8 GB), scales buffer tile heaps (`4 MiB` ≥ 14 GiB / `2 MiB` ≥ 9.5 GiB / `1 MiB` 6–8 GB), and enforces a `120 s` cooldown + `≥ 1,200 MiB` free VRAM headroom before re-enabling Ray Reconstruction or Neural Rendering.
+- **Frame Warp Guard & FG Auto-Fallback:** disables `frame_warp` automatically whenever Frame Generation is ON (with Opt-Guard warning), and falls back `DLSS → XeSS → FSR` whenever `DLSS.offers()` fails (both Auto and explicit DLSS).
+- **Source-Tree Detection, Anonymizer & Crash Diagnostics:** requires `.larp-root` AND (`Cargo.toml` or `.git`) before flagging a source tree; scopes `<USER>` redaction strictly to user-profile path segments (never mangling `"PC renderer:"`); adds clear diagnostics for `Out of VRAM (0x887A0006)`, `Unknown file magic / BLAKE3 mismatch`, and `Shader Model 6.6 (0x887A0004)`; cleans leftover runtime brand strings (`host.rs`, `shader_replace.rs`, `theirs.rs`, `unlock.rs`, `process.rs`); downgrades harmless console-controller log from `ERROR` to `DEBUG`.
+
 ## v0.9.6 (2026-12-27) — Default Anti-Bottleneck Auto-Setup, 16-Language Optimization Guard & Complete Diagnostic Telemetry
 
 ### Default Anti-Bottleneck Optimization & First-Run Auto-Setup

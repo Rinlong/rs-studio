@@ -39,7 +39,7 @@ const fn nothing(key: &'static str, why: &'static str) -> Row {
 
 pub static ROWS: &[Row] = &[
     now("card_budget", "LARP_CARD_BUDGET_MB", &["", "4096", "6144", "8192", "10240", "12288"]),
-    now("rrb", "LARP_RRB", &["0", "1"]),
+    now("rrb", "LARP_RRB", &["1", "0"]),
     now("ram_trim", "LARP_RAM_TRIM", &["driver-cache", "soft", "whole", "off"]),
     now("pipeline_release", "LARP_PIPELINE_RELEASE", &["1", "0"]),
     now("audio_heap_lock", "LARP_AUDIO_HEAP_LOCK", &["0", "1"]),
@@ -178,8 +178,8 @@ pub(crate) fn begins(base: usize, bytes: usize) {
         } else if asked.is_some() {
             continue;
         }
-        // (Only this one does something without being asked.)
-        if row.key == "ram_trim" {
+        // Default Smart Texture Spill (`rrb = 1`) and `ram_trim` apply automatically when unset.
+        if matches!(row.key, "ram_trim" | "rrb") {
             set(row.key, values[0]);
         }
     }

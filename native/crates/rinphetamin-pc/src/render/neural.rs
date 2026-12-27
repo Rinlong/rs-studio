@@ -605,9 +605,10 @@ fn beside_unlocked() -> bool {
 const SLACK: u64 = 64 << 20;
 const STRAINED: u32 = 12;
 const FAR_OVER: u64 = 256 << 20;
-/// It comes back when so much more than it needs has been free for so many frames: fewer if the card is not short at all, more if it was far over,
-/// or if the model had just come back.
-const SPARE: u64 = 256 << 20;
+/// It comes back after a 120 s cooldown and when >= 1,200 MiB more than it needs has been free
+/// for so many frames: prevents 630–820 ms model-rebuild ping-pong every 15–30 s.
+const SPARE: u64 = 1_200 << 20;
+const COOLDOWN: Duration = Duration::from_secs(120);
 const ROOMY_FRAMES: u32 = 75;
 const FRAMES: u32 = 120;
 const SLOW_FRAMES: u32 = 300;
@@ -617,6 +618,7 @@ struct Pause {
     good: u32,
     roomy: u32,
     slow: bool,
+    since: Instant,
 }
 
 struct Room {
@@ -630,7 +632,7 @@ impl Room {
     const NEW: Room = Room { frame: 0, strained: 0, pause: None, back: None };
 
     /// Whether the model has to do without this frame. `there`: it is made. `memory`: what is used and how much may be; `need`: what it takes itself.
-    fn lacks(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool) -> bool {
+    fn lacks(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool, now: Instant) -> bool {
         self.frame += 1;
         let over = |by: u64| memory.is_some_and(|[used, room]| room != 0 && used > room + by);
         self.strained = if over(SLACK) { self.strained + 1 } else { 0 };
@@ -640,13 +642,14 @@ impl Room {
                 return false;
             }
             let again = self.back.is_some_and(|at| self.frame - at <= JUST);
-            self.pause = Some(Pause { good: 0, roomy: 0, slow: over(FAR_OVER) || again });
+            self.pause = Some(Pause { good: 0, roomy: 0, slow: over(FAR_OVER) || again, since: now });
             return true;
         };
+        let cooled = now.saturating_duration_since(pause.since) >= COOLDOWN;
         let good = !there && memory.is_some_and(|[used, room]| used + need + SPARE <= room);
-        pause.good = if good { pause.good + 1 } else { 0 };
-        pause.roomy = if good && roomy { pause.roomy + 1 } else { 0 };
-        if if pause.slow { pause.good >= SLOW_FRAMES } else { pause.roomy >= ROOMY_FRAMES || pause.good >= FRAMES } {
+        pause.good = if cooled && good { pause.good + 1 } else { 0 };
+        pause.roomy = if cooled && good && roomy { pause.roomy + 1 } else { 0 };
+        if cooled && if pause.slow { pause.good >= SLOW_FRAMES } else { pause.roomy >= ROOMY_FRAMES || pause.good >= FRAMES } {
             (self.pause, self.back) = (None, Some(self.frame));
             return false;
         }
@@ -886,7 +889,7 @@ pub(super) unsafe fn over(
     };
     if guarded() {
         let there = s.made.is_some();
-        if s.room.lacks(there, super::card::memory_used(), needs(&key), !super::card::short()) {
+        if s.room.lacks(there, super::card::memory_used(), needs(&key), !super::card::short(), Instant::now()) {
             // (Lists on their way keep what they use.)
             (s.made, s.last) = (None, None);
             s.say("paused: the card's memory is full; it goes on by itself when there is room", true);

@@ -73,19 +73,30 @@ static NO_ROOM: AtomicBool = AtomicBool::new(false);
 /// On a card with less than this what it needs does not fit beside generated pictures, nor while memory is short. (One of 10 GB has some 9.3 GiB for us.)
 const NEEDS_CARD: u64 = 19 << 29;
 /// So long after that was so last it stays away: it is not to come and go.
-const STAYS_AWAY_MS: u64 = 15_000;
+const STAYS_AWAY_MS: u64 = 120_000;
+/// Minimum free VRAM headroom required before turning Ray Reconstruction back on.
+const REENABLE_FREE: u64 = 1_200 << 20;
 
 /// Whether there is no room for it: `was` and `last` (when that was so last, in milliseconds) from the look before.
-fn no_room(room: u64, generates: bool, short: bool, was: bool, now: u64, last: u64) -> (bool, u64) {
-    if room != 0 && room < NEEDS_CARD && (generates || short) { (true, now) } else { (was && now.saturating_sub(last) < STAYS_AWAY_MS, last) }
+fn no_room(used: u64, room: u64, generates: bool, short: bool, was: bool, now: u64, last: u64) -> (bool, u64) {
+    if room != 0 && room < NEEDS_CARD && (generates || short) {
+        (true, now)
+    } else if was {
+        let cooled = now.saturating_sub(last) >= STAYS_AWAY_MS;
+        let has_headroom = room.saturating_sub(used) >= REENABLE_FREE;
+        (!(cooled && has_headroom), last)
+    } else {
+        (false, last)
+    }
 }
 
 /// A frame ended, and so much of the card's memory is ours to use. On a small card Super Resolution and the engine's own filters take its place while
 /// pictures are generated or memory is short. (`LARP_RR_FORCE=1`: never.) From Tequila's `rr.rs` (GPL-3.0-or-later).
-pub(super) fn has_room(room: u64, short: bool) {
+pub(super) fn has_room(memory: Option<[u64; 2]>, short: bool) {
     static FORCED: OnceLock<bool> = OnceLock::new();
     static BEGAN: OnceLock<Instant> = OnceLock::new();
     static LAST: AtomicU64 = AtomicU64::new(0);
+    let Some([used, room]) = memory else { return };
     if !ASKED.load(Relaxed) || !THERE.load(Relaxed) || room == 0 {
         return;
     }
@@ -98,7 +109,7 @@ pub(super) fn has_room(room: u64, short: bool) {
         return;
     }
     let generates = super::generate::wanted().is_ok_and(|n| n > 0);
-    let (is, last) = no_room(room, generates, short, was, now, LAST.load(Relaxed));
+    let (is, last) = no_room(used, room, generates, short, was, now, LAST.load(Relaxed));
     LAST.store(last, Relaxed);
     NO_ROOM.store(is, Relaxed);
     match (was, is) {
@@ -107,7 +118,11 @@ pub(super) fn has_room(room: u64, short: bool) {
             room >> 20,
             if generates { "pictures are generated" } else { "memory is short" }
         ),
-        (true, false) => tracing::info!("Ray Reconstruction: there has been room for it for {} s: it is back", STAYS_AWAY_MS / 1000),
+        (true, false) => tracing::info!(
+            "Ray Reconstruction: there has been room (>= {} MiB free) for at least {} s: it is back",
+            REENABLE_FREE >> 20,
+            STAYS_AWAY_MS / 1000
+        ),
         _ => {}
     }
 }

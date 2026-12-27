@@ -40,7 +40,7 @@ const _: () = assert!(VERSION == 0x0001_0008);
 type Query = unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> i32;
 type CreateHeap = unsafe extern "C" fn(*mut c_void, *const D3D12_HEAP_DESC, *const Params, *const GUID, *mut *mut c_void) -> i32;
 
-static ASKED: AtomicBool = AtomicBool::new(false);
+static ASKED: AtomicBool = AtomicBool::new(true);
 /// How heaps are made, once a card gets them this way.
 static MAKES: OnceLock<CreateHeap> = OnceLock::new();
 
@@ -143,7 +143,9 @@ fn seen(device: &ID3D12Device) -> Result<u64, String> {
         let (mut all, mut free) = (0, 0);
         match query(device.as_raw(), &mut all, &mut free) {
             0 => {
-                let _ = MAKES.set(makes);
+                if enough(all) {
+                    let _ = MAKES.set(makes);
+                }
                 Ok(all)
             }
             said => Err(format!("NvAPI_D3D12_QueryCpuVisibleVidmem: {said}")),

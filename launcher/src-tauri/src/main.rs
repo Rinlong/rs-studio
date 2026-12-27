@@ -171,6 +171,13 @@ fn hardware_info(state: State<'_, Launcher>) -> hardware::Hardware {
 }
 
 #[tauri::command]
+fn estimate_vram(config: Config, values: Values) -> i64 {
+    static HW: std::sync::OnceLock<hardware::Hardware> = std::sync::OnceLock::new();
+    let hw = HW.get_or_init(hardware::detect);
+    budget::estimate(hw, &config, &values)
+}
+
+#[tauri::command]
 fn check_path(key: String, path: PathBuf) -> Reply<()> {
     reply(validate_path(&key, &path))
 }
@@ -949,6 +956,7 @@ fn main() {
             bootstrap,
             load_game_artwork,
             hardware_info,
+            estimate_vram,
             check_path,
             save_config,
             load_settings,
