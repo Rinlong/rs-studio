@@ -6862,6 +6862,72 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   font-size: 12px;
 }
 
+/* Centered Optimization Downgrade / Bottleneck Warning Modal */
+.rs-opt-guard-backdrop {
+  z-index: 1210;
+}
+
+.rs-opt-guard-modal {
+  z-index: 1211;
+  width: min(540px, calc(100vw - 36px));
+  border-color: rgba(245, 158, 11, 0.38);
+  box-shadow:
+    0 32px 84px rgba(0, 0, 0, 0.84),
+    0 0 0 1px rgba(245, 158, 11, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rs-opt-guard-ring {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+.rs-opt-guard-kicker {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: #fde68a;
+}
+
+.rs-opt-guard-diff {
+  margin: 14px auto 0;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  font: 600 13px/1.35 var(--font-sans);
+  color: #f8fafc;
+}
+
+.rs-opt-guard-vals {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #fde68a;
+  font: 700 12px/1.2 var(--font-sans);
+}
+
+.rs-opt-guard-revert-btn {
+  height: 52px;
+  font-size: 15.5px;
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+  color: #0b1120;
+  box-shadow: 0 10px 28px rgba(248, 250, 252, 0.18);
+}
+
+.rs-opt-guard-revert-btn:hover:not(:disabled) {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
 /* ============================================================================
  * Hero 1-Click Optimize & Core Runtimes Button (Unified Frosted Pill)
  * ============================================================================ */

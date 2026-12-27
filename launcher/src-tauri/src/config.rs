@@ -149,6 +149,10 @@ pub struct LaunchOptions {
     pub perf_telemetry: String,
     /// Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled.
     pub keep_mod_job_hooks: bool,
+    /// Set once legacy/upgraded profiles were migrated to the v0.9.5 anti-bottleneck optimization defaults.
+    /// Missing in older files: checked once by [`review_optimizations`].
+    #[serde(default)]
+    pub optimizations_reviewed: bool,
 }
 
 fn deserialize_mip_bias<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -273,6 +277,7 @@ impl Default for LaunchOptions {
             async_bvh_builds: "on".into(),
             perf_telemetry: "standard".into(),
             keep_mod_job_hooks: true,
+            optimizations_reviewed: true,
         }
     }
 }
@@ -355,6 +360,9 @@ pub struct Config {
     pub language: String,
     #[serde(default, rename = "hardwareProfile")]
     pub hardware_profile: String,
+    /// Set once the launcher checked or auto-initialized `settings.ini` for the detected GPU/VRAM on first run.
+    #[serde(default, rename = "initialProfileApplied")]
+    pub initial_profile_applied: bool,
 }
 
 impl Default for Config {
@@ -366,6 +374,7 @@ impl Default for Config {
             discord: DiscordRpc::default(),
             language: default_language(),
             hardware_profile: String::new(),
+            initial_profile_applied: false,
         }
     }
 }
@@ -622,6 +631,15 @@ impl Config {
                             "launcher: DualSense speaker turned off by default: phone and UI sounds now \
                              stay on your main output or headphones instead of routing to the controller \
                              speaker; turn it back on in Controls"
+                        );
+                    }
+                    dirty = true;
+                }
+                if !config.launch.optimizations_reviewed {
+                    if review_optimizations(&mut config.launch, crate::settings::detected_gpu_supports_dlss_fg()) {
+                        eprintln!(
+                            "launcher: upgraded legacy profile once to v0.9.5 anti-bottleneck defaults \
+                             (Native PC, full shader prep, lighting split, async BVH, tiled RCAS, 16x aniso, mod job hooks)"
                         );
                     }
                     dirty = true;
@@ -1157,6 +1175,40 @@ fn review_ds_speaker(launch: &mut LaunchOptions) -> bool {
     let changed = launch.ds_speaker;
     launch.ds_speaker = false;
     changed
+}
+
+/// One-time upgrade for configs saved by older launcher versions (or imported from VODKA):
+/// turns on the verified R&S Studio v0.9.5 anti-bottleneck defaults once so players who skip
+/// banners still get Native PC, full shader preparation, tiled RCAS, lighting split, async BVH,
+/// 16x aniso, mod CPU job hooks, low-latency tearing, and GPU-safe MFG-Unlocker.
+/// Any later manual change the player confirms is preserved across reloads.
+fn review_optimizations(launch: &mut LaunchOptions, gpu_allows_dlss_fg: bool) -> bool {
+    launch.optimizations_reviewed = true;
+    let before = launch.clone();
+    if launch.engine != ENGINE_NATIVE {
+        launch.engine = ENGINE_NATIVE.into();
+    }
+    if launch.prepare_mode != "full" {
+        launch.prepare_mode = "full".into();
+    }
+    if launch.lighting_split != "on" {
+        launch.lighting_split = "on".into();
+    }
+    if launch.async_bvh_builds != "on" {
+        launch.async_bvh_builds = "on".into();
+    }
+    launch.rcas_tiled = true;
+    launch.sun_leaf_shadows = true;
+    launch.aniso_all = true;
+    launch.keep_mod_job_hooks = true;
+    launch.lazy_pipelines = false;
+    launch.allow_tearing = true;
+    launch.vsync = false;
+    if launch.cpu_profile == "custom" && launch.subrender_workers == 0 {
+        launch.cpu_profile = "auto".into();
+    }
+    launch.use_mfg_unlocker = gpu_allows_dlss_fg;
+    *launch != before
 }
 
 #[cfg(test)]
@@ -1732,5 +1784,43 @@ mod tests {
         assert_eq!(repaired.lighting_split, "on");
         assert_eq!(repaired.async_bvh_builds, "on");
         assert_eq!(repaired.perf_telemetry, "standard");
+    }
+
+    #[test]
+    fn legacy_profiles_upgrade_to_anti_bottleneck_defaults_once_then_keep_user_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            r#"{"launch":{"engine":"classic","prepareMode":"fast","lightingSplit":"off","asyncBvhBuilds":"off","rcasTiled":false,"anisoAll":false,"sunLeafShadows":false,"keepModJobHooks":false,"lazyPipelines":true,"vsync":true,"allowTearing":false,"cpuProfile":"custom","subrenderWorkers":0,"useMfgUnlocker":true}}"#,
+        )
+        .unwrap();
+        let mut legacy: Config = serde_json::from_str(&fs::read_to_string(dir.path().join("launcher-config.json")).unwrap()).unwrap();
+        assert!(!legacy.launch.optimizations_reviewed);
+        assert!(review_optimizations(&mut legacy.launch, false));
+        assert!(legacy.launch.optimizations_reviewed);
+        assert_eq!(legacy.launch.engine, ENGINE_NATIVE);
+        assert_eq!(legacy.launch.prepare_mode, "full");
+        assert_eq!(legacy.launch.lighting_split, "on");
+        assert_eq!(legacy.launch.async_bvh_builds, "on");
+        assert!(legacy.launch.rcas_tiled);
+        assert!(legacy.launch.aniso_all);
+        assert!(legacy.launch.sun_leaf_shadows);
+        assert!(legacy.launch.keep_mod_job_hooks);
+        assert!(!legacy.launch.lazy_pipelines);
+        assert!(legacy.launch.allow_tearing);
+        assert!(!legacy.launch.vsync);
+        assert_eq!(legacy.launch.cpu_profile, "auto");
+        assert!(!legacy.launch.use_mfg_unlocker);
+
+        // Once reviewed, deliberate downgrades survive save + reload untouched.
+        legacy.launch.engine = ENGINE_CLASSIC.into();
+        legacy.launch.lighting_split = "off".into();
+        legacy.launch.keep_mod_job_hooks = false;
+        legacy.save(dir.path()).unwrap();
+        let reloaded = Config::load(dir.path()).unwrap();
+        assert!(reloaded.launch.optimizations_reviewed);
+        assert_eq!(reloaded.launch.engine, ENGINE_CLASSIC);
+        assert_eq!(reloaded.launch.lighting_split, "off");
+        assert!(!reloaded.launch.keep_mod_job_hooks);
     }
 }

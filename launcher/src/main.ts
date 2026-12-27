@@ -234,6 +234,18 @@ let logReportSending = false
 let logReportResult: SendLogReportResult | null = null
 let logReportRating = ''
 let logReportNote = ''
+
+interface OptGuardWarning {
+  settingLabel: string
+  fromLabel: string
+  toLabel: string
+  reason: string
+  revert: () => void
+}
+let optGuardWarning: OptGuardWarning | null = null
+let optGuardSilent = false
+let settingsLoadedOnce = false
+let autoInitProfileRunning = false
 let oneClickBusy = false
 let oneClickStep = ''
 let oneClickPct: number | null = null
@@ -871,6 +883,7 @@ function flushSettingWrites(flashLabel?: string): Promise<boolean> {
 }
 
 function saveTitleSetting(key: string, nextValue: string, label?: string, debounceMs = 0): void {
+  const prevValue = settingValue(key)
   if (nextValue === 'default') delete values[key]
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
@@ -909,6 +922,11 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     }, debounceMs)
   } else {
     void flushSettingWrites(flashMsg)
+  }
+
+  if (!optGuardSilent && prevValue !== nextValue) {
+    const warning = evaluateTitleDowngrade(key, prevValue, nextValue, readable)
+    if (warning) openOptGuardModal(warning)
   }
 }
 
@@ -4900,6 +4918,7 @@ async function refreshReady(): Promise<void> {
     updateChrome()
   }
   void refreshMfgStatus()
+  void maybeAutoInitializeProfile()
 }
 
 /** Looks for MFGUnlocker.dll where a start does. The classic engine does not need it. */
@@ -4923,11 +4942,15 @@ async function refreshSettings(report = false): Promise<void> {
   if (request !== settingsRequest || dataDir !== config.paths.dataDir) return
   const changed = snapshot.status === 'fulfilled' && JSON.stringify(snapshot.value) !== JSON.stringify(values)
   const backupChanged = backup.status === 'fulfilled' && backup.value !== hasSettingsBackup
-  if (snapshot.status === 'fulfilled') values = snapshot.value
+  if (snapshot.status === 'fulfilled') {
+    values = snapshot.value
+    settingsLoadedOnce = true
+  }
   if (backup.status === 'fulfilled') hasSettingsBackup = backup.value
   if (changed || (backupChanged && tab === 'Settings' && settingsTab === 'graphics')) {
     refreshSettingsViewPreservingFocus()
   }
+  void maybeAutoInitializeProfile()
   if (report) {
     if (snapshot.status === 'rejected') setNotice(snapshot.reason, true)
     else if (backup.status === 'rejected') setNotice(backup.reason, true)
@@ -5202,9 +5225,12 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
  * ============================================================================ */
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
+  const prevValue = config.launch[key]
   const consoleChange = key === 'console' && typeof value === 'string' && value !== config.launch.console
   Object.assign(config.launch, { [key]: value })
-  if (key === 'console') dropNativeOnSeriesS()
+  if (key === 'console') {
+    withOptGuardSilent(() => dropNativeOnSeriesS())
+  }
   // Each console has its preset: graphics quality back to the game's own for that
   // console, Series S lighter, Series X with the finest textures (↺ restores).
   if (consoleChange) void replaceSettings('apply_console_preset', value as string)
@@ -5225,8 +5251,15 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   if (key === 'keepModJobHooks') {
     const dot = el('mod-job-hooks-dot')
     if (dot) dot.className = `dot ${config.launch.keepModJobHooks ? 'ok' : 'hollow'}`
+    const cb = document.querySelector<HTMLInputElement>('input[data-option="keepModJobHooks"]')
+    if (cb) cb.checked = config.launch.keepModJobHooks
   }
   if (key === 'engine') void refreshMfgStatus()
+
+  if (!optGuardSilent && prevValue !== value) {
+    const warning = evaluateLaunchDowngrade(key, prevValue, value, label)
+    if (warning) openOptGuardModal(warning)
+  }
 }
 
 function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: keyof LaunchOptions | 'aspectRatio'): void {
@@ -6615,6 +6648,20 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         drawLogReportModal()
       }
       break
+    case 'opt-guard-revert': {
+      const active = optGuardWarning
+      optGuardWarning = null
+      drawOptGuardModal()
+      if (active) {
+        withOptGuardSilent(() => active.revert())
+        setNotice('Reverted to optimal setting.')
+      }
+      break
+    }
+    case 'opt-guard-keep':
+      optGuardWarning = null
+      drawOptGuardModal()
+      break
     case 'oneclick-optimize-install':
       await runOneClickOptimizeAndInstall()
       break
@@ -6759,6 +6806,333 @@ const uploadIconSvg =
 
 const shieldCheckSvg =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
+
+const warnTriangleSvg =
+  '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+
+function withOptGuardSilent(fn: () => void): void {
+  const prev = optGuardSilent
+  optGuardSilent = true
+  try {
+    fn()
+  } finally {
+    optGuardSilent = prev
+  }
+}
+
+function gpuVramGb(): number {
+  return hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : 0
+}
+
+function formatLaunchDisplayVal(key: keyof LaunchOptions, value: unknown): string {
+  const field = launchFields.find(f => f.key === key)
+  if (field?.words) return value === field.words[1] ? 'On' : 'Off'
+  if (typeof value === 'boolean') return value ? 'On' : 'Off'
+  if (value == null || value === '') return 'Auto'
+  const choice = field?.choices?.find(([v]) => v === String(value))?.[1]
+  return choice ?? formatChoiceLabel(String(value))
+}
+
+function formatTitleDisplayVal(value: string): string {
+  return value === 'default' ? 'Auto' : formatChoiceLabel(value)
+}
+
+function evaluateLaunchDowngrade(
+  key: keyof LaunchOptions,
+  prevValue: unknown,
+  nextValue: unknown,
+  label: string,
+): OptGuardWarning | null {
+  const make = (reason: string, revertValue: string | boolean | number | null): OptGuardWarning => ({
+    settingLabel: label,
+    fromLabel: formatLaunchDisplayVal(key, prevValue),
+    toLabel: formatLaunchDisplayVal(key, nextValue),
+    reason,
+    revert: () => setLaunchOptionValue(key, revertValue),
+  })
+  const vram = gpuVramGb()
+
+  if (key === 'engine' && nextValue === 'classic' && prevValue !== 'classic') {
+    return make(
+      'Switching away from Native PC falls back to the Classic engine, which hits severe CPU render-thread bottlenecks (~25–35 real FPS), heavier mod stuttering, and loses native shader pre-hydration.',
+      'native',
+    )
+  }
+  if (key === 'keepModJobHooks' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off CPU Optimizations with Mods disables multi-threaded game job hooks whenever third-party mods are enabled, reducing FPS and increasing CPU bottlenecks. Only turn this off if a specific mod crashes.',
+      true,
+    )
+  }
+  if (key === 'lightingSplit' && nextValue === 'off' && prevValue !== 'off') {
+    return make(
+      'Turning off Lighting Split pushes heavy lighting work onto fewer CPU threads on Native PC, causing frame-time spikes and lower FPS in dense areas.',
+      'on',
+    )
+  }
+  if (key === 'asyncBvhBuilds' && nextValue === 'off' && prevValue !== 'off') {
+    return make(
+      'Turning off Async BVH Builds forces ray-tracing acceleration updates onto the main graphics queue instead of running asynchronously, hurting smoothness and GPU utilization.',
+      'on',
+    )
+  }
+  if (key === 'rcasTiled' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off Tile-Aware RCAS Sharpening increases GPU memory bandwidth usage while producing identical image sharpness.',
+      true,
+    )
+  }
+  if (key === 'anisoAll' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off 16× Anisotropic Filtering makes angled roads, terrain, and signs noticeably blurrier with virtually zero FPS benefit.',
+      true,
+    )
+  }
+  if (key === 'sunLeafShadows' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off Alpha-Tested Sun Leaf Shadows reduces foliage shadow sharpness when Raw Shadows are active.',
+      true,
+    )
+  }
+  if (key === 'rawShadows' && nextValue === 'off' && prevValue !== 'off' && isNvidiaGpu() && vram >= 11) {
+    return make(
+      'Turning off Raw Shadows disables sharp direct ray-traced sun shadow reconstruction on your RTX GPU.',
+      prevValue === 'both' ? 'both' : 'sun',
+    )
+  }
+  if (key === 'prepareMode' && nextValue === 'fast' && prevValue !== 'fast') {
+    return make(
+      'Setting Shader Preparation to Fast skips pre-compiling pipelines before launch, causing heavy stuttering and freezes when entering new areas.',
+      'full',
+    )
+  }
+  if (key === 'lazyPipelines' && nextValue === true && prevValue === false) {
+    return make(
+      'Enabling Lazy Pipeline Compilation compiles shaders on a single thread during gameplay, causing 2–8 second freezes while driving or turning the camera.',
+      false,
+    )
+  }
+  if (key === 'allowTearing' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off Allow Tearing adds input latency and disables smooth G-SYNC / FreeSync VRR pacing. Only turn this off if you see horizontal tearing on a non-VRR display.',
+      true,
+    )
+  }
+  if (key === 'vsync' && nextValue === true && prevValue === false) {
+    return make(
+      'Enabling VSync adds input latency and can sharply drop FPS to half your refresh rate whenever frame times dip.',
+      false,
+    )
+  }
+  if (
+    key === 'cpuProfile' &&
+    (nextValue === 'safe' || nextValue === 'custom') &&
+    prevValue !== 'safe' &&
+    prevValue !== 'custom'
+  ) {
+    return make(
+      'Changing CPU Profile away from Auto disables automatic P/E-core and X3D worker tuning for your CPU, which can worsen frame pacing and bottlenecks.',
+      'auto',
+    )
+  }
+  if (key === 'asyncCompute' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off Async Compute Queue prevents the GPU from overlapping compute passes with graphics work, reducing GPU efficiency.',
+      true,
+    )
+  }
+  if (key === 'weatherFix' && nextValue === false && prevValue === true) {
+    return make(
+      'Turning off Dynamic Weather Fix can cause stuck weather states and broken time-of-day progression in this build.',
+      true,
+    )
+  }
+  if (key === 'useMfgUnlocker') {
+    const dlssFg = isNvidiaGpu() && nvidiaSupportsDlssFg()
+    if (nextValue === false && prevValue === true && dlssFg) {
+      return make(
+        'Turning off MFG-Unlocker disables native Streamline DLSS Frame Generation (2×–4×) on your RTX 40/50 GPU.',
+        true,
+      )
+    }
+    if (nextValue === true && prevValue === false && hardware && !dlssFg) {
+      return make(
+        'Enabling MFG-Unlocker on RTX 20/30 or non-DLSS-FG GPUs lacks hardware Optical Flow, inflating latency, adding +1.3 GiB VRAM overhead, and halving FPS. Use XeSS 2× Frame Gen instead.',
+        false,
+      )
+    }
+  }
+  if (key === 'console' && nextValue === 'series-s' && prevValue === 'series-x' && vram >= 11) {
+    return make(
+      'Switching to Series S on a 12 GB+ VRAM GPU shrinks the texture pool from 6,236 MiB to 3,977 MiB, making vehicles and character faces look blurry without improving CPU bottlenecks.',
+      'series-x',
+    )
+  }
+  return null
+}
+
+function evaluateTitleDowngrade(
+  key: string,
+  prevValue: string,
+  nextValue: string,
+  label: string,
+): OptGuardWarning | null {
+  const make = (reason: string, revertValue: string): OptGuardWarning => ({
+    settingLabel: label,
+    fromLabel: formatTitleDisplayVal(prevValue),
+    toLabel: formatTitleDisplayVal(nextValue),
+    reason,
+    revert: () => {
+      saveTitleSetting(key, revertValue, label)
+      refreshSettingsViewPreservingFocus()
+    },
+  })
+  const vram = gpuVramGb()
+
+  if (key === 'neural_rendering' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram < 14) {
+    return make(
+      'Enabling DLSS 5 Neural Rendering on a 6–12 GB VRAM GPU uses ~2 GB extra VRAM, causing severe shared-RAM lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) crashes.',
+      'off',
+    )
+  }
+  if (key === 'upscaler' && nextValue === 'off' && prevValue !== 'off') {
+    return make(
+      'Turning off the Upscaler forces native rendering with full ray tracing, heavily bottlenecking your GPU and dropping FPS drastically.',
+      prevValue || 'default',
+    )
+  }
+  if (key === 'upscaler_mode' && nextValue === 'native' && prevValue !== 'native' && vram > 0 && vram < 14) {
+    return make(
+      'Using Native (DLAA) on GPUs under 16 GB VRAM dramatically increases GPU load and VRAM pressure, causing lower real FPS and stutters in dense districts.',
+      prevValue === 'native' ? 'quality' : prevValue,
+    )
+  }
+  if (key === 'reflex' && nextValue === 'off' && prevValue !== 'off' && isNvidiaGpu()) {
+    return make(
+      'Turning off NVIDIA Reflex increases render-queue input latency and makes camera and driving controls feel noticeably heavier.',
+      prevValue === 'boost' ? 'boost' : 'on',
+    )
+  }
+  if (key === 'frame_rate' && nextValue === '30' && prevValue !== '30') {
+    return make(
+      'Locking frame rate to 30 FPS caps smoothness and input responsiveness even when your hardware can run higher.',
+      prevValue === '30' ? '60' : prevValue,
+    )
+  }
+  if (key === 'global_illumination_quality' && nextValue === 'ultra' && prevValue !== 'ultra') {
+    return make(
+      'Ultra Global Illumination causes white outdoor fog artifacts and heavy GPU overhead in this build. High is strongly recommended.',
+      prevValue === 'ultra' ? 'high' : prevValue,
+    )
+  }
+  if (key === 'async_compute_enabled' && nextValue === 'on' && prevValue !== 'on') {
+    return make(
+      'Enabling in-game Async Compute caps subrender recording at 5 workers instead of 8, increasing CPU bottlenecks in crowded city districts.',
+      'off',
+    )
+  }
+  if (
+    key === 'frame_generator' &&
+    nextValue === 'dlss' &&
+    prevValue !== 'dlss' &&
+    hardware &&
+    (!isNvidiaGpu() || !nvidiaSupportsDlssFg())
+  ) {
+    return make(
+      'DLSS Frame Generation requires RTX 40/50 Optical Flow hardware. On your GPU, XeSS or FSR 2× Frame Generation runs far smoother without crashes or Present stalls.',
+      prevValue === 'dlss' ? (isNvidiaGpu() || isIntelGpu() ? 'xess' : 'fsr') : prevValue,
+    )
+  }
+  return null
+}
+
+function openOptGuardModal(warning: OptGuardWarning): void {
+  optGuardWarning = warning
+  drawOptGuardModal()
+}
+
+function drawOptGuardModal(): void {
+  const modal = el('opt-guard-modal')
+  const backdrop = el('opt-guard-backdrop')
+  if (!modal || !backdrop) return
+  const w = optGuardWarning
+  const show = Boolean(w)
+  modal.classList.toggle('is-open', show)
+  backdrop.classList.toggle('is-open', show)
+  modal.setAttribute('aria-hidden', String(!show))
+  if (!w) return
+
+  modal.innerHTML = `
+    <div class="rs-update-logo-ring rs-opt-guard-ring">
+      ${warnTriangleSvg}
+    </div>
+    <div class="rs-update-kicker rs-opt-guard-kicker">
+      <span class="dot warn"></span>
+      <span>Optimization Warning · Performance Impact</span>
+    </div>
+    <h2 class="rs-update-title" id="opt-guard-title">Disabling This Optimization May Cause Lag or Bottlenecks</h2>
+    <div class="rs-opt-guard-diff">
+      <strong>${esc(w.settingLabel)}</strong>
+      <span class="rs-opt-guard-vals">
+        <span>${esc(w.fromLabel)}</span><span data-no-i18n> → </span><span>${esc(w.toLabel)}</span>
+      </span>
+    </div>
+    <p class="rs-update-sub">${esc(w.reason)}</p>
+    <div class="rs-update-actions">
+      <button type="button" class="rs-update-primary-btn rs-opt-guard-revert-btn" data-action="opt-guard-revert">
+        ${icons.revert}<span>Revert to Optimal Setting</span>
+      </button>
+      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">Keep my custom setting anyway</button>
+    </div>`
+
+  translateDom(modal)
+}
+
+async function maybeAutoInitializeProfile(): Promise<void> {
+  if (
+    autoInitProfileRunning ||
+    !ready ||
+    !hardware ||
+    !settingsLoadedOnce ||
+    !config.paths.dataDir ||
+    config.initialProfileApplied ||
+    isBusyProcess() ||
+    profileBusy ||
+    oneClickBusy
+  ) {
+    return
+  }
+  autoInitProfileRunning = true
+  try {
+    // Only auto-populate settings.ini on fresh installs with no existing settings or saved profile.
+    if (config.hardwareProfile || Object.keys(values).length > 0) {
+      config.initialProfileApplied = true
+      await saveConfig().catch(() => undefined)
+      return
+    }
+    const profileId: HardwareProfileCard['id'] = recommendedProfileId() ?? 'ps5_pro'
+    const reply = await invoke<HardwareProfileReply>('apply_hardware_profile', { config, profileId })
+    values = reply.values
+    config = reply.config
+    config.initialProfileApplied = true
+    config.launch.engine = 'native'
+    hasSettingsBackup = true
+    activeProfileId = reply.config.hardwareProfile || profileId
+    await saveConfig().catch(() => undefined)
+    setNotice('Applied optimal Native PC & GPU settings automatically for your hardware.')
+    updateFactsBar()
+    if (tab === 'Play') {
+      updateQuickGraphics()
+      updateHardwareProfiles()
+    } else if (tab === 'Settings') {
+      drawSettingsTabContent()
+    }
+  } catch {
+    // Non-fatal: player can still pick a profile manually.
+  } finally {
+    autoInitProfileRunning = false
+  }
+}
 
 const LOG_EXPERIENCE_OPTIONS: readonly { id: string; label: string; tone: string }[] = [
   { id: 'smooth', label: 'Smooth', tone: 'good' },
@@ -6994,6 +7368,11 @@ function wireEvents(): void {
     if (target.id === 'log-report-backdrop' && !logReportSending) {
       logReportModalOpen = false
       drawLogReportModal()
+      return
+    }
+    if (target.id === 'opt-guard-backdrop') {
+      optGuardWarning = null
+      drawOptGuardModal()
       return
     }
 
@@ -7295,6 +7674,12 @@ function wireEvents(): void {
         }
         const token = domKeyToToken(event)
         if (token) commitCapturedKey(token)
+        return
+      }
+      if (event.key === 'Escape' && optGuardWarning) {
+        event.preventDefault()
+        optGuardWarning = null
+        drawOptGuardModal()
         return
       }
       if (event.key === 'Escape' && logReportModalOpen && !logReportSending) {
@@ -7838,7 +8223,10 @@ function mountShell(): void {
     <section class="rs-update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title" aria-hidden="true"></section>
 
     <div class="rs-update-backdrop rs-log-backdrop" id="log-report-backdrop"></div>
-    <section class="rs-update-modal rs-log-modal" id="log-report-modal" role="dialog" aria-modal="true" aria-labelledby="log-report-title" aria-hidden="true"></section>`
+    <section class="rs-update-modal rs-log-modal" id="log-report-modal" role="dialog" aria-modal="true" aria-labelledby="log-report-title" aria-hidden="true"></section>
+
+    <div class="rs-update-backdrop rs-opt-guard-backdrop" id="opt-guard-backdrop"></div>
+    <section class="rs-update-modal rs-opt-guard-modal" id="opt-guard-modal" role="dialog" aria-modal="true" aria-labelledby="opt-guard-title" aria-hidden="true"></section>`
 }
 
 let hardwareAsked = false
@@ -7864,6 +8252,7 @@ async function detectHardware(): Promise<void> {
   }
   const meta = el('topbar-meta')
   if (meta && tab === 'Play') meta.textContent = getTopbarSubtitle()
+  void maybeAutoInitializeProfile()
 }
 
 async function main(): Promise<void> {

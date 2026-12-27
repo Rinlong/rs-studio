@@ -143,6 +143,7 @@ export interface LaunchOptions {
   perfTelemetry: string
   /** Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled. */
   keepModJobHooks: boolean
+  optimizationsReviewed: boolean
 }
 
 export interface PlaySessionEnded {
@@ -196,6 +197,7 @@ export interface Config {
   discord?: DiscordRpcConfig
   language?: string
   hardwareProfile?: string
+  initialProfileApplied?: boolean
 }
 
 export interface Definition {

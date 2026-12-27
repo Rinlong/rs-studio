@@ -970,6 +970,7 @@ pub(crate) fn apply_hardware_profile_for(
     let saved = backup_and_write(data_dir, |text| rewrite(&without_native_quality(text), &full))?;
 
     config.hardware_profile = profile_id.into();
+    config.initial_profile_applied = true;
     config.launch.console = console.into();
     config.launch.mip_bias = None;
     config.launch.mip_bias_mode = "stable".into();
@@ -977,6 +978,15 @@ pub(crate) fn apply_hardware_profile_for(
     config.launch.use_mfg_unlocker = dlss_fg_ok;
     config.launch.rcas_tiled = true;
     config.launch.sun_leaf_shadows = true;
+    config.launch.keep_mod_job_hooks = true;
+    config.launch.lazy_pipelines = false;
+    config.launch.prepare_mode = "full".into();
+    if config.launch.lighting_split == "auto" {
+        config.launch.lighting_split = "on".into();
+    }
+    if config.launch.async_bvh_builds == "auto" {
+        config.launch.async_bvh_builds = "on".into();
+    }
     if config.launch.cpu_profile.trim().is_empty()
         || !crate::cpu_profile::is_known(&config.launch.cpu_profile)
     {
@@ -989,7 +999,7 @@ pub(crate) fn apply_hardware_profile_for(
             config.launch.stream_budget = Some(if is_6g { 2048 } else if is_8g { 3072 } else { 3600 });
             config.launch.raw_shadows = "off".into();
             config.launch.rt_ultra = "off".into();
-            config.launch.aniso_all = false;
+            config.launch.aniso_all = true;
         }
         "medium" => {
             config.launch.kept_mips_mb = Some(if is_6g {
@@ -1011,7 +1021,7 @@ pub(crate) fn apply_hardware_profile_for(
             };
             config.launch.raw_shadows = "off".into();
             config.launch.rt_ultra = "off".into();
-            config.launch.aniso_all = false;
+            config.launch.aniso_all = true;
         }
         "ps5_pro" => {
             if has_14g_vram {
@@ -1706,8 +1716,8 @@ mod tests {
         let gpu_12g = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 12 << 30, name: "NVIDIA GeForce RTX 4070 SUPER".into() });
         let gpu_16g = Some(GpuPresetProfile { vendor_id: VENDOR_NVIDIA, vram_bytes: 16 << 30, name: "NVIDIA GeForce RTX 4080".into() });
         for (profile, gpu, expected_raw, expected_rt, expected_aniso) in [
-            ("low", gpu_16g.clone(), "off", "off", false),
-            ("medium", gpu_16g.clone(), "off", "off", false),
+            ("low", gpu_16g.clone(), "off", "off", true),
+            ("medium", gpu_16g.clone(), "off", "off", true),
             ("ps5_pro", gpu_8g.clone(), "off", "off", true),
             ("ps5_pro", gpu_12g.clone(), "sun", "off", true),
             ("ultra", gpu_8g, "off", "off", true),
