@@ -1697,7 +1697,7 @@ async function runOneClickOptimizeAndInstall(): Promise<void> {
 function updateShaderDrawer(): void {
   const drawer = el('shader-drawer')
   if (!drawer) return
-  const show = !!process?.active && process.kind === 'shaders'
+  const show = !!process?.active && process.kind === 'shaders' && !nativeProgress
   drawer.hidden = !show
   if (!show || !process) return
 
@@ -1748,7 +1748,7 @@ function updateNativePrepDrawer(): void {
   const drawer = el('native-prep-drawer')
   if (!drawer) return
   const np = nativeProgress
-  const show = !!np && !!process?.active && process.kind === 'play'
+  const show = !!np && !!process?.active && (process.kind === 'play' || process.kind === 'shaders')
   drawer.hidden = !show
   if (!show || !np) return
 
@@ -1787,7 +1787,7 @@ function updateNativePrepDrawer(): void {
   }
   if (playAboutEl) {
     playAboutEl.textContent = np.playAbout || ''
-    playAboutEl.hidden = !np.canPlayNow || !np.playAbout
+    playAboutEl.hidden = !np.playAbout || np.begins
   }
   if (cancelBtn) {
     cancelBtn.hidden = np.begins

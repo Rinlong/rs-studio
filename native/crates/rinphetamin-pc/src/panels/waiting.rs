@@ -44,6 +44,8 @@ struct Now {
     begins: bool,
     /// The player wants to play now, and what the game cannot do without is still to be done.
     hastens: bool,
+    /// Whether "Play now" is enabled (off by default unless `LARP_ALLOW_PLAY_NOW=1`).
+    allow_skip: bool,
 }
 
 /// What the pointer can be over.
@@ -55,10 +57,17 @@ enum Spot {
     Close,
 }
 
+/// Whether `LARP_ALLOW_PLAY_NOW=1` explicitly allows skipping full pipeline compilation before play.
+/// Off by default so first-run shader compilation always completes thoroughly before entering gameplay.
+pub(crate) fn skip_allowed() -> bool {
+    std::env::var("LARP_ALLOW_PLAY_NOW")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static WISH: AtomicU8 = AtomicU8::new(Wish::Wait as u8);
 /// What stands there, and since when it says how long it takes.
-static NOW: Mutex<(Now, Option<Instant>)> = Mutex::new((Now { part: 0.0, left: None, begins: false, hastens: false }, None));
+static NOW: Mutex<(Now, Option<Instant>)> = Mutex::new((Now { part: 0.0, left: None, begins: false, hastens: false, allow_skip: false }, None));
 static OVER: AtomicU8 = AtomicU8::new(Spot::None as u8);
 static DOWN: AtomicU8 = AtomicU8::new(Spot::None as u8);
 /// It is to be painted anew, and has been told so.
@@ -83,7 +92,12 @@ fn now() -> MutexGuard<'static, (Now, Option<Instant>)> {
 
 /// Shows it. Whether it is there: without it all goes on the same, only nobody sees it.
 pub(crate) fn open() -> bool {
-    *now() = Default::default();
+    open_with_skip(skip_allowed())
+}
+
+pub(crate) fn open_with_skip(allow_skip: bool) -> bool {
+    let initial = Now { allow_skip, ..Now::default() };
+    *now() = (initial, None);
     WISH.store(Wish::Wait as u8, Release);
     if let Some(dir) = embed_dir() {
         let _ = std::fs::create_dir_all(&dir);
@@ -91,7 +105,7 @@ pub(crate) fn open() -> bool {
         EMBED.store(true, Release);
         *LAST_STATE_WRITE.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *LAST_ACTION_CHECK.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        write_embed(&dir, &Now::default(), true);
+        write_embed(&dir, &initial, true);
         return true;
     }
     EMBED.store(false, Release);
@@ -111,6 +125,46 @@ pub(crate) fn open() -> bool {
         }
     };
     std::thread::Builder::new().name("pc-waiting".into()).spawn(lives).is_ok() && there.recv() == Ok(true)
+}
+
+/// Reports live progress of synchronous pre-play hot-PSO hydration into the launcher's embedded drawer
+/// (only when launched with `TEQUILA_NATIVE_EMBED_DIR`; does not spawn a standalone popup).
+pub(crate) fn warming(done: usize, total: usize) {
+    let Some(dir) = embed_dir() else { return };
+    let force = done == 0 || done >= total;
+    if !force {
+        let mut last = LAST_STATE_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(100)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    } else {
+        *LAST_STATE_WRITE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+    EMBED.store(true, Release);
+    let percent = if total == 0 { 0 } else { ((done.min(total) as u64) * 100 / (total as u64)).min(100) };
+    let count_line = if total == 0 {
+        "Preparing GPU cache\u{2026}".to_owned()
+    } else {
+        format!("{done} of {total} pipelines  ({percent} %)")
+    };
+    let payload = format!(
+        "{{\"phase\":\"warming\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":{},\"percent\":{},\"indeterminate\":{},\"canPlayNow\":false,\"playLabel\":\"\",\"playAbout\":\"\",\"begins\":false,\"hastens\":false}}",
+        json_esc("Warming GPU shader cache"),
+        json_esc("Pre-loading hot pipelines into GPU memory so gameplay starts completely smooth without intro lag."),
+        json_esc("Pre-warming hot pipelines into GPU memory"),
+        json_esc(&count_line),
+        json_esc("Final warm-up before launch (a few seconds). The game opens automatically once ready."),
+        percent,
+        total == 0,
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join("state.tmp");
+    let dst = dir.join("state.json");
+    if std::fs::write(&tmp, &payload).is_ok() && std::fs::rename(&tmp, &dst).is_err() {
+        let _ = std::fs::write(&dst, &payload);
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// This part of it is done (all is one), and the rest takes so long.
@@ -265,7 +319,12 @@ fn write_embed(dir: &Path, is: &Now, force: bool) {
     } else {
         String::new()
     };
-    let can_play_now = !is.begins && !is.hastens;
+    let can_play_now = !is.begins && !is.hastens && is.allow_skip;
+    let play_about = if can_play_now {
+        "The game may stutter where it is new to you. The rest is prepared at the next start."
+    } else {
+        "Waiting for full pipeline compilation ensures smooth gameplay from the very first frame."
+    };
     let payload = format!(
         "{{\"phase\":\"waiting\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":{},\"percent\":{},\"indeterminate\":false,\"canPlayNow\":{},\"playLabel\":{},\"playAbout\":{},\"begins\":{},\"hastens\":{}}}",
         json_esc("Preparing graphics programs"),
@@ -276,7 +335,7 @@ fn write_embed(dir: &Path, is: &Now, force: bool) {
         percent,
         can_play_now,
         json_esc("Play now"),
-        json_esc("The game may stutter where it is new to you. The rest is prepared at the next start."),
+        json_esc(play_about),
         is.begins,
         is.hastens,
     );
@@ -341,6 +400,11 @@ fn page(now: &Now, over: Spot) -> Page {
     if now.hastens {
         let what = "The game starts as soon as the programs it cannot start without are ready. The rest is prepared at the next start.";
         page.words([MARGIN, BUTTON[0][1] - 0.1], [ROOM, BUTTON[1][1] + 0.3], what, How::of(TEXT).wrap());
+        return page;
+    }
+    if !now.allow_skip {
+        let wait = "Building all shaders and pipelines thoroughly once so gameplay starts smooth without intro lag.";
+        page.words([MARGIN, BUTTON[0][1] - 0.1], [ROOM, BUTTON[1][1] + 0.3], wait, How::of(QUIET).em(0.92).wrap());
         return page;
     }
     page.fill(BUTTON[0], BUTTON[1], if over == Spot::Button { ACCENT } else { EDGE });
@@ -456,7 +520,7 @@ fn over_is(window: HWND, spot: Spot) {
 
 fn no_button() -> bool {
     let n = now().0;
-    n.begins || n.hastens
+    n.begins || n.hastens || !n.allow_skip
 }
 
 fn wants(what: Wish) {
@@ -526,7 +590,10 @@ mod tests {
 
     #[test]
     fn it_says_how_far_it_is_and_how_long_it_takes() {
-        let is = Now { part: 0.439, left: Some(Duration::from_secs(341)), begins: false, hastens: false };
+        let locked_now = Now { part: 0.439, left: Some(Duration::from_secs(341)), begins: false, hastens: false, allow_skip: false };
+        let locked = page(&locked_now, Spot::None).text().join("|");
+        assert!(locked.contains("43 %") && !locked.contains("Play now") && locked.contains("thoroughly"), "{locked}");
+        let is = Now { allow_skip: true, ..locked_now };
         let text = page(&is, Spot::None).text().join("|");
         for part in ["43 %", "about 6 minutes left", "Play now"] {
             assert!(text.contains(part), "{part}: {text}");
@@ -547,10 +614,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tequila-wait-embed-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        write_embed(&dir, &Now { part: 0.42, left: Some(Duration::from_secs(120)), begins: false, hastens: false }, true);
+        write_embed(&dir, &Now { part: 0.42, left: Some(Duration::from_secs(120)), begins: false, hastens: false, allow_skip: false }, true);
+        let raw_locked = std::fs::read_to_string(dir.join("state.json")).unwrap();
+        assert!(raw_locked.contains("\"phase\":\"waiting\"") && raw_locked.contains("\"percent\":42") && raw_locked.contains("\"canPlayNow\":false"), "{raw_locked}");
+        write_embed(&dir, &Now { part: 0.42, left: Some(Duration::from_secs(120)), begins: false, hastens: false, allow_skip: true }, true);
         let raw = std::fs::read_to_string(dir.join("state.json")).unwrap();
         assert!(raw.contains("\"phase\":\"waiting\"") && raw.contains("\"percent\":42") && raw.contains("\"canPlayNow\":true"), "{raw}");
-        write_embed(&dir, &Now { part: 1.0, left: None, begins: true, hastens: false }, true);
+        write_embed(&dir, &Now { part: 1.0, left: None, begins: true, hastens: false, allow_skip: true }, true);
         let raw2 = std::fs::read_to_string(dir.join("state.json")).unwrap();
         assert!(raw2.contains("\"begins\":true") && raw2.contains("\"canPlayNow\":false"), "{raw2}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -567,7 +637,7 @@ mod tests {
     /// written into that file, to be looked at.)
     #[test]
     fn the_window_hears_what_is_pressed_and_goes_when_it_is_told_to() {
-        assert!(open());
+        assert!(open_with_skip(true));
         let window = WINDOW.load(Acquire) as HWND;
         assert!(!window.is_null() && wish() == Wish::Wait);
         at(0.43, Some(Duration::from_secs(341)));

@@ -320,7 +320,7 @@ fn another_process_compiles_what_is_missing() {
         let pack = Arc::new(Pack::open(&pack).unwrap());
         let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(open(&kept).unwrap())).unwrap();
         let pipelines = pipelines.finishing(finished(&gpu.device, Some(&kept)));
-        let ended = work(pipelines, &pack, &[list], Vec::new(), 4, ByGame::handed());
+        let ended = work(pipelines, &pack, &[list], Vec::new(), 4, ByGame::handed(), None);
         gone(if ended.is_ok() { 0 } else { 5 });
     }
     if !pack.is_file() || !engine.is_file() {

@@ -91,8 +91,10 @@ struct Ready {
 
 impl Ready {
     /// (2 did not know which pipelines fade in a first start: [`super::ahead::in_order`]. 3 may have been said while Windows kept nothing:
-    /// [`driver::without_its_own`].)
-    const TAG: &[u8; 8] = b"HPCDONE4";
+    /// [`driver::without_its_own`]. 4 could skip secondary RR / raw-shadow compute shaders when prepared from `apps/larp`.)
+    const TAG: &[u8; 8] = b"HPCDONE5";
+    /// Invariant tag for the full secondary compute shader set (`raw::forms()` + `raw_shadows::all()`), always compiled during full prep.
+    const ALL_SECONDS: &'static [u8] = b"all-seconds-v1";
 
     /// `head`: names the card and what belongs to it ([`compiled::card`]). `files`: a file that is another one has another length or time.
     fn new(folder: &Path, program: &Path, head: &[u8], files: &[PathBuf]) -> Ready {
@@ -208,7 +210,7 @@ impl Far {
     }
 }
 
-/// (Noughts at first.)
+/// (Noughts at first.) Must match `apps/larp/src/native/prepare.rs::Sheet` byte-for-byte.
 #[repr(C)]
 struct Sheet {
     /// [`Far`], in its order.
@@ -221,6 +223,12 @@ struct Sheet {
     len: AtomicU32,
     text: [AtomicU8; 16 << 10],
 }
+
+const _: () = assert!(std::mem::offset_of!(Sheet, far) == 0);
+const _: () = assert!(std::mem::offset_of!(Sheet, stop) == 28);
+const _: () = assert!(std::mem::offset_of!(Sheet, whole) == 32);
+const _: () = assert!(std::mem::offset_of!(Sheet, len) == 36);
+const _: () = assert!(std::mem::offset_of!(Sheet, text) == 40);
 
 impl Sheet {
     fn is(&self, far: Far) {
@@ -330,7 +338,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) -> Came {
     let Ok(head) = compiled::card(device) else { return Came::Unknown };
     let Ok(program) = std::env::current_exe() else { return Came::Unknown };
     let seconds = seconds();
-    let ready = Ready::new(&folder, &program, &[&head[..], OFTEN, seconds.as_bytes(), theirs::named().as_bytes()].concat(), &depends(places));
+    let ready = Ready::new(&folder, &program, &[&head[..], OFTEN, Ready::ALL_SECONDS, theirs::named().as_bytes()].concat(), &depends(places));
     if ready.is() {
         return Came::Whole;
     }
@@ -677,22 +685,49 @@ impl ByGame {
     }
 }
 
+/// All optional secondary compute shader forms present in `pack` (DLSS Ray Reconstruction + Raw Sun & Lamp Shadows),
+/// merged with any extra forms requested via `LARP_PC_RENDER_SECONDS`, compiled unconditionally during pre-play preparation.
+fn all_seconds_for(pack: &Pack, extra: &str) -> Vec<Wanted> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (hash, form) in raw::forms().into_iter().chain(raw_shadows::all()) {
+        if pack.second(hash, Stage::Compute, form).is_some() && seen.insert((hash, form)) {
+            out.push((Pipeline::compute(hash, form), false));
+        }
+    }
+    for (pipe, quad) in named_in(extra) {
+        if let Some(hash) = pipe.compute
+            && seen.insert((hash, pipe.form))
+        {
+            out.push((pipe, quad));
+        }
+    }
+    out
+}
+
 /// Compiles everything that is missing. This is all such a process does; behind [`super::card`].
 pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String> {
     let card::Card { device, graphics, .. } = card::get().ok_or("PC renderer: there is no device")?;
-    let (compiled, _, mut drawn) = kept(device, graphics, folder(places).as_deref());
+    let cache_dir = folder(places);
+    let (compiled, _, mut drawn) = kept(device, graphics, cache_dir.as_deref());
     let compiled = compiled.ok_or("PC renderer: pipelines cannot be kept")?;
-    let finished = finished(device, folder(places).as_deref());
+    let finished = finished(device, cache_dir.as_deref());
     let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("LARP_PC_RENDER_SWAP").map(Into::into));
     pack.read_ahead();
     let pack = Arc::new(pack);
+    let ready = cache_dir.as_deref().and_then(|dir| {
+        let head = compiled::card(device).ok()?;
+        let program = std::env::current_exe().ok()?;
+        Some(Ready::new(dir, &program, &[&head[..], OFTEN, Ready::ALL_SECONDS, theirs::named().as_bytes()].concat(), &depends(places)))
+    });
     let pipelines = Pipelines::with(device, pack.clone(), 0, Some(compiled))?.finishing(finished);
     if let Some(over) = trial::asked(&pipelines, &drawn, &known(places), threads) {
         return over;
     }
-    // (As if they were drawn with already: the first world the player sees wants them.)
-    drawn.extend(named_in(&std::env::var(SECONDS).unwrap_or_default()));
-    work(pipelines, &pack, &known(places), drawn, threads, ByGame::handed())
+    // Always pre-compile ALL Ray Reconstruction & Raw Shadow compute forms present in the pack
+    // (plus any extra forms passed via LARP_PC_RENDER_SECONDS) so gameplay never compiles them live.
+    drawn.extend(all_seconds_for(&pack, &std::env::var(SECONDS).unwrap_or_default()));
+    work(pipelines, &pack, &known(places), drawn, threads, ByGame::handed(), ready.as_ref())
 }
 
 /// What Windows has finished of what is kept in `folder`, for this program.
@@ -708,12 +743,26 @@ fn finished(device: &ID3D12Device, folder: Option<&Path>) -> Option<Finished> {
     opened.inspect_err(|why| tracing::warn!(why, "PC renderer: what is finished cannot be written down")).ok()
 }
 
-fn work(pipelines: Pipelines, pack: &Pack, lists: &[PathBuf], drawn: Vec<Wanted>, threads: usize, game: Option<ByGame>) -> Result<(), String> {
+fn work(
+    pipelines: Pipelines,
+    pack: &Pack,
+    lists: &[PathBuf],
+    drawn: Vec<Wanted>,
+    threads: usize,
+    game: Option<ByGame>,
+    ready: Option<&Ready>,
+) -> Result<(), String> {
     let (said, whole) = all(&pipelines, pack, lists, drawn, threads, When::Before, &|far| game.as_ref().is_none_or(|g| g.goes_on(far)))?;
     // (While they are open.)
     let files = driver::files();
     // Behind this all of it is on disk.
     drop(pipelines);
+    if whole
+        && let Some(ready) = ready
+        && let Err(why) = ready.say(Place::among(&files).as_ref())
+    {
+        tracing::warn!(%why, "PC renderer: could not write ready stamp");
+    }
     if let Some(game) = &game {
         game.sheet.write(&files);
         game.sheet.whole.store(whole.into(), Release);

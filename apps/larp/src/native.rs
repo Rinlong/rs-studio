@@ -92,27 +92,43 @@ static MAKING: Look = Look {
     title: "Preparing the game",
     about: "Made once from your own game files. It all stays on this PC.",
     play: "Start classic",
-    play_about: "Start classic keeps what is made and starts the classic version this time.",
+    play_about: "Please wait for 100% completion so the game runs smoothly from frame one. Progress is saved if canceled.",
+    allow_skip: false,
+    done_line: "The game is starting\u{2026}",
 };
 /// The same where no list of pipelines is there yet.
 static MAKING_FIRST: Look = Look {
     title: "Preparing the game",
-    about: "Made once from your own game files. This first session may stutter; later ones less.",
+    about: "Made once from your own game files. It all stays on this PC.",
     play: "Start classic",
-    play_about: "Start classic keeps what is made and starts the classic version this time.",
+    play_about: "Please wait for 100% completion so the game runs smoothly from frame one. Progress is saved if canceled.",
+    allow_skip: false,
+    done_line: "The game is starting\u{2026}",
 };
-/// The same where a file of an earlier Tequila is there, which will do.
+/// The same where a file of an earlier build is there, which will do.
 static UPDATING: Look = Look {
     title: "Preparing the game",
     about: "The game's shaders here were made by another R&S Studio build. This one makes its own.",
     play: "Play now",
-    play_about: "Play now keeps what is made and uses the old shaders; the next start goes on.",
+    play_about: "Updating shaders once so gameplay stays smooth without opening stutter. Progress is saved if canceled.",
+    allow_skip: false,
+    done_line: "The game is starting\u{2026}",
 };
 static PREPARING: Look = Look {
     title: "Preparing the game",
-    about: "Built once, so the game does not stop to make them while you play.",
+    about: "Compiling every shader and D3D12 pipeline once so gameplay starts smooth without intro lag.",
     play: "Play now",
-    play_about: "Play now keeps what is built; the rest is built after you close the game.",
+    play_about: "Please wait for 100% completion before playing. Progress is saved automatically if canceled.",
+    allow_skip: false,
+    done_line: "Warming GPU shader cache\u{2026}",
+};
+static PREPARING_ONLY: Look = Look {
+    title: "Preparing shaders & pipelines",
+    about: "Verifying and compiling every shader and D3D12 pipeline for your GPU so gameplay starts smooth from frame one.",
+    play: "",
+    play_about: "Wait for 100% completion. Progress is saved automatically if canceled.",
+    allow_skip: false,
+    done_line: "Shader & pipeline preparation complete",
 };
 
 /// Starts the game's Windows program and stays until the game is over, or says why the classic version starts.
@@ -380,6 +396,88 @@ impl Native<'_> {
         println!("title exited with {code}");
         Ok(Start::Over(code))
     }
+
+    /// Runs full Native PC shader pack + D3D12 pipeline preparation without launching the game.
+    /// Invoked by `rinphetamin.exe native-prepare-all <game_exe>` (e.g. Launcher "Prepare Shaders" button).
+    fn prepare_only(&self) -> Result<i32> {
+        let (game, folder, config) = (self.run.game, self.folder, self.config);
+        let program = folder.join(PROGRAM);
+        if runs(&program) {
+            bail!("the game is running already; close it before preparing shaders");
+        }
+        let build = blake3::hash(&std::fs::read(game).with_context(|| format!("reading {}", game.display()))?).to_hex();
+        if build.as_str() != BUILD {
+            bail!("this is another version of the game than the native program is for (its BLAKE3 is {build})");
+        }
+        let card = card::ask(self.cvv)?;
+        println!("native         {card}");
+        let made_for = format!("{build} {}", card::kind(&card));
+        let by = made_by(card::kind(&card));
+        let source = making::Source { build: &made_for, by: &by };
+        let logs = self.logs.log.parent().context("the log's folder")?;
+        std::fs::create_dir_all(logs).with_context(|| format!("making {}", logs.display()))?;
+        let log = Some(self.logs.log.with_file_name(format!("{}-pipelines.log", self.logs.log.file_stem().unwrap_or_default().to_string_lossy())));
+        let job = prepare::Job { program: program.clone(), threads: self.threads, log, card, cache: config.cache_dir.clone() };
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
+        std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
+        room_for(folder, PROGRAMS, "its programs")?;
+        let written = parts::write(folder, parts::PARTS)?;
+        if !written.is_empty() {
+            println!("native         wrote {} to {}", written.join(", "), folder.display());
+        }
+        parts::runtime(folder, self.beside)?;
+        let put = parts::cpp_runtime(folder, self.title, &system)?;
+        if !put.is_empty() {
+            println!("native         Windows lacks {}: the game's own go beside its program", put.join(", "));
+        }
+        make_list(folder, game, &list::lists_in(&config.cache_dir.join("pipelines")));
+        let steps = match make(game, folder, &source, &job)? {
+            Next::On(made) => made,
+            Next::Skip | Next::Quit => {
+                window::clear_embed();
+                return Ok(0);
+            }
+        };
+        self.make_program(&program)?;
+        if let Some(why) = job.no_room() {
+            bail!("{why}");
+        }
+        let mut other = job.command("native-prepare")?;
+        self.around(&mut other);
+        match window::show(other, &PREPARING_ONLY, (steps, 0)) {
+            Outcome::Finished(Ok(ended)) if ended.success() => {
+                println!("native         full shader and pipeline preparation finished");
+                Ok(0)
+            }
+            Outcome::Finished(ended) => bail!("not every pipeline was compiled: {}", failed(ended)),
+            Outcome::PlayNow | Outcome::Quit => {
+                window::clear_embed();
+                Ok(0)
+            }
+        }
+    }
+}
+
+fn run_prepare_only(game: &Path) -> Result<i32> {
+    let beside = std::env::current_exe()?.parent().context("the folder of rinphetamin.exe")?.to_owned();
+    let folder = beside.join("native");
+    prepare::stop_later(&folder);
+    let config = larp_core::Config::load()?;
+    let title = game.parent().context("the game's folder")?;
+    let settings = crate::translate::settings_path(&config, &[title.to_owned()]);
+    let menu = settings.with_file_name("menu_style.ini");
+    if parts::PARTS.is_empty() && !folder.is_dir() {
+        bail!("this rinphetamin.exe does not carry native files, and there is no {}", folder.display());
+    }
+    println!("engine         native (prepare-all)");
+    let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));
+    let threads = threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref());
+    let cvv = is_on(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
+    let own = std::env::var_os("LARP_LOG_FILE").map(PathBuf::from).filter(|log| log.is_absolute());
+    let logs = Logs { log: log_beside(own.as_deref().unwrap_or(&settings.with_file_name("logs").join("rinphetamin.log"))), said_here: own.is_none() };
+    let run = Run { game, series_s: false, stream_budget: None, card_budget: None, arguments: &[] };
+    let native = Native { run: &run, title, beside: &beside, folder: &folder, logs: &logs, config: &config, threads, cvv };
+    native.prepare_only()
 }
 
 /// The logs of the last session's further starts (`x-again2.log`) go with the first one's, which this session writes anew.
@@ -547,6 +645,7 @@ pub(crate) fn helper() -> Option<i32> {
             making::all(game, folder, &source, &making::STEPS).map(|()| 0)
         }
         ("native-prepare", job) => prepare::Job::read(job).and_then(|job| job.before_play()),
+        ("native-prepare-all", [game]) => run_prepare_only(game),
         ("native-later", job) => prepare::Job::read(job).and_then(|job| job.behind_the_game()),
         _ => return None,
     };

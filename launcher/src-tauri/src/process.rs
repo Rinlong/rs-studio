@@ -1317,6 +1317,14 @@ impl Runner {
                         .then_some((key, value))
                 })
                 .collect();
+        } else if kind == Kind::Shaders && native::chosen(&config) {
+            let inherited = std::env::var_os("LARP_LOG_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
+            first.envs(native::environment(&config, &logs, inherited));
+            let dir = logs.join("native-embed");
+            let _ = fs::create_dir_all(&dir);
+            clear_embed_files(&dir);
+            first.env(NATIVE_EMBED_ENV, &dir);
+            embed_dir = Some(dir);
         }
         let log = OpenOptions::new()
             .create(true)
@@ -1448,10 +1456,17 @@ impl Runner {
             }
             Kind::Shaders => {
                 warn_foreign_shaders(config, root, output);
-                first
-                    .arg("prepare-shaders")
-                    .arg(&config.paths.game_dir)
-                    .args(prepare_args(&config.launch.prepare_mode));
+                if native::chosen(config) {
+                    ensure_nvprofile(&config.paths.larp_exe, root, output);
+                    first
+                        .arg("native-prepare-all")
+                        .arg(config.paths.game_dir.join(GAME_EXE));
+                } else {
+                    first
+                        .arg("prepare-shaders")
+                        .arg(&config.paths.game_dir)
+                        .args(prepare_args(&config.launch.prepare_mode));
+                }
             }
             Kind::Profile => {
                 first.arg("nvprofile");

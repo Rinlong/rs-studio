@@ -233,7 +233,7 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             mip_bias_mode: "stable".into(),
-            prepare_mode: "fast".into(),
+            prepare_mode: "full".into(),
             cpu_profile: "auto".into(),
             subrender_workers: 0, // Auto. Keep explicit 5..=8 choices in existing profiles.
             workers_reviewed: true,
@@ -1202,7 +1202,7 @@ mod tests {
     #[test]
     fn bias_and_preparation_round_trip_old_and_new_profiles() {
         let mut cfg = Config::default();
-        assert_eq!(cfg.launch.prepare_mode, "fast");
+        assert_eq!(cfg.launch.prepare_mode, "full");
         assert_eq!(cfg.launch.mip_bias_value(), "stable");
         for (input, expected) in [
             ("null", "stable"),

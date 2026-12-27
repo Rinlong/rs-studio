@@ -54,7 +54,7 @@ fn name(card: &str, folder: &Path) -> String {
         let time = is.as_ref().and_then(|m| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
         format!("{} {time}", is.map_or(0, |m| m.len()))
     };
-    let of = [card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll")].join("\n");
+    let of = ["v2", card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll")].join("\n");
     blake3::hash(of.as_bytes()).to_hex().to_string()
 }
 
@@ -257,7 +257,8 @@ pub(super) fn stop_later(folder: &Path) {
 
 // ---- What the two processes tell each other ----------------------------------------------------------------------------------------------
 
-/// How far it is: how many pipelines were looked at, how many are missing and made, and the same two by what they cost.
+/// How far it is: how many pipelines were looked at, how many are missing and made, the same two by what they cost,
+/// and the compute-first work/count (`early`, `first`) — matching `native/crates/rinphetamin-pc/src/render/prepare.rs`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Far {
     looked: u32,
@@ -265,6 +266,8 @@ struct Far {
     made: u32,
     work: u32,
     done: u32,
+    early: u32,
+    first: u32,
 }
 
 impl Far {
@@ -274,16 +277,22 @@ impl Far {
     }
 }
 
-/// The page as `native/`'s `render/prepare.rs` has it: both have to be the same.
+/// The page as `native/`'s `render/prepare.rs` has it: both MUST share the exact same layout.
 #[repr(C)]
 struct Sheet {
-    far: [AtomicU32; 5],
+    far: [AtomicU32; 7],
     stop: AtomicU32,
     whole: AtomicU32,
     /// The names of the driver's files, which the game's program asks for itself.
     len: AtomicU32,
     text: [AtomicU8; 16 << 10],
 }
+
+const _: () = assert!(std::mem::offset_of!(Sheet, far) == 0);
+const _: () = assert!(std::mem::offset_of!(Sheet, stop) == 28);
+const _: () = assert!(std::mem::offset_of!(Sheet, whole) == 32);
+const _: () = assert!(std::mem::offset_of!(Sheet, len) == 36);
+const _: () = assert!(std::mem::offset_of!(Sheet, text) == 40);
 
 /// Where the program looks for the page's handle and that of the process that started it.
 const SHARED: &str = "TEQUILA_SHARED";
@@ -325,9 +334,41 @@ impl Shared {
     }
 
     fn far(&self) -> Far {
-        let [looked, missing, made, work, done] = std::array::from_fn(|i| self.sheet().far[i].load(Ordering::Acquire));
-        Far { looked, missing, made, work, done }
+        let [looked, missing, made, work, done, early, first] = std::array::from_fn(|i| self.sheet().far[i].load(Ordering::Acquire));
+        Far { looked, missing, made, work, done, early, first }
     }
+
+    fn names(&self) -> Vec<String> {
+        let sheet = self.sheet();
+        let len = (sheet.len.load(Ordering::Acquire) as usize).min(sheet.text.len());
+        let bytes: Vec<u8> = sheet.text[..len].iter().map(|b| b.load(Ordering::Relaxed)).collect();
+        String::from_utf8_lossy(&bytes).lines().map(str::to_owned).collect()
+    }
+}
+
+/// Strictly matches NVIDIA's per-program `.nvph` DXCache files (`driver.rs::of_program`), never touching `D3DSCache`.
+fn nvidia_nvph(name: &str) -> Option<&str> {
+    let hex = name.strip_prefix(r"NVIDIA\DXCache\")?.strip_suffix(".nvph")?;
+    ((1..=16).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(name)
+}
+
+/// Removes temporary NVIDIA `.nvph` DXCache files written during full offline pipeline compilation
+/// so the first gameplay launch does not stall ~2 s / waste ~3.6 GB RAM re-reading them.
+fn forget_driver_cache(names: &[String]) -> u64 {
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return 0 };
+    forget_driver_cache_in(&local, names)
+}
+
+fn forget_driver_cache_in(local: &Path, names: &[String]) -> u64 {
+    let paths: std::collections::BTreeSet<PathBuf> = names.iter().filter_map(|n| nvidia_nvph(n)).map(|n| local.join(n)).collect();
+    let mut freed = 0;
+    for path in paths {
+        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+        if std::fs::remove_file(&path).is_ok() {
+            freed += bytes;
+        }
+    }
+    freed
 }
 
 impl Drop for Shared {
@@ -367,6 +408,11 @@ fn with_sheet(mut other: Command, look: &dyn Fn(Far) -> bool) -> Result<bool> {
         std::thread::sleep(LOOK);
     };
     look(shared.far());
+    let names = shared.names();
+    let freed = forget_driver_cache(&names);
+    if freed > 0 {
+        println!("native         removed {} MiB of temporary NVIDIA driver cache (.nvph)", freed >> 20);
+    }
     if hung {
         bail!("nothing was heard of the program that makes the pipelines for {} s", SILENT.as_secs());
     }
@@ -433,7 +479,7 @@ mod tests {
         // SAFETY: the handle this process inherited, and a view of all of it.
         let sheet = unsafe { &*MapViewOfFile(handle as HANDLE, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, size_of::<Sheet>()).Value.cast::<Sheet>() };
         for made in 0..=4 {
-            [100, 4, made, 40, made * 10].iter().zip(&sheet.far).for_each(|(n, to)| to.store(*n, Ordering::Release));
+            [100, 4, made, 40, made * 10, 20, 4u32.saturating_sub(made)].iter().zip(&sheet.far).for_each(|(n, to)| to.store(*n, Ordering::Release));
             std::thread::sleep(Duration::from_millis(500));
             if sheet.stop.load(Ordering::Acquire) != 0 {
                 return;
@@ -441,6 +487,27 @@ mod tests {
         }
         assert_ne!(how, "fails");
         sheet.whole.store(1, Ordering::Release);
+    }
+
+    #[test]
+    fn driver_cache_cleanup_removes_only_nvidia_nvph() {
+        let at = Scratch::new("nvph");
+        let keep_d3d = at.0.join(r"D3DSCache\deadbeef\shader.dxcache");
+        let rm_nv = at.0.join(r"NVIDIA\DXCache\0002a91ab3aa6b95.nvph");
+        let keep_txt = at.0.join(r"NVIDIA\DXCache\settings.txt");
+        for p in [&keep_d3d, &rm_nv, &keep_txt] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, [1u8; 64]).unwrap();
+        }
+        let names = [
+            r"D3DSCache\deadbeef\shader.dxcache",
+            r"NVIDIA\DXCache\0002a91ab3aa6b95.nvph",
+            r"NVIDIA\DXCache\settings.txt",
+            r"NVIDIA\DXCache\..\bad.nvph",
+        ]
+        .map(str::to_owned);
+        assert_eq!(forget_driver_cache_in(&at.0, &names), 64);
+        assert!(!rm_nv.exists() && keep_d3d.exists() && keep_txt.exists());
     }
 
     #[test]
@@ -471,7 +538,7 @@ mod tests {
         };
         let heard = RefCell::new(Vec::new());
         assert!(with_sheet(other("all"), &|far| (heard.borrow_mut().push(far), true).1).unwrap());
-        assert_eq!(heard.borrow().last(), Some(&Far { looked: 100, missing: 4, made: 4, work: 40, done: 40 }));
+        assert_eq!(heard.borrow().last(), Some(&Far { looked: 100, missing: 4, made: 4, work: 40, done: 40, early: 20, first: 0 }));
         assert!(heard.borrow().iter().any(|far| far.made == 2));
         assert!(!with_sheet(other("all"), &|far| far.made < 1).unwrap());
         assert!(with_sheet(other("fails"), &|_| true).is_err());

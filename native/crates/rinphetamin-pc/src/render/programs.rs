@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_COMMAND_LIST_TYPE_DIRECT, ID3D12CommandAllocator, ID3D12Device, ID3D12GraphicsCommandList,
+};
+
 use super::ahead::{Drawn, Wanted, may_fade};
 use super::created;
 use super::desc::Pipeline;
@@ -34,6 +38,25 @@ pub(crate) struct Program {
     pub(crate) role: Option<super::recorder::estimate::Role>,
 }
 
+/// Result of synchronous pre-play hot-PSO hydration and optional first-bind touch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PrewarmStats {
+    pub total: usize,
+    pub hydrated: usize,
+    pub touched: usize,
+    pub failed: usize,
+    pub timed_out: bool,
+    pub elapsed_ms: u64,
+    pub touch_ms: u64,
+}
+
+struct HurryGuard<'a>(&'a Pipelines);
+
+impl Drop for HurryGuard<'_> {
+    fn drop(&mut self) {
+        self.0.hurry(false);
+    }
+}
 /// The words the engine described an object with.
 pub(crate) type Describe = Box<dyn Fn(usize) -> Option<Arc<[u8]>> + Send + Sync>;
 
@@ -145,6 +168,84 @@ impl Programs {
         let room = (self.pipelines.most() * 3 / 4).saturating_sub(there);
         before.iter().take(room).for_each(|(of, quad)| drop(self.pipelines.prepare(of, *quad)));
         there + before.len().min(room)
+    }
+
+    /// Synchronously hydrates the hot pipelines (`before` + `often`, capped to 75% of `most`) plus all
+    /// secondary compute pipelines (`seconds`) at full worker concurrency (`hurry(true)`) BEFORE gameplay
+    /// opens, and optionally touches each hydrated `ID3D12PipelineState` once on a throwaway unexecuted
+    /// DIRECT command list so the GPU driver completes lazy first-bind finalization before frame 1.
+    pub(crate) fn prewarm_before_play(
+        &self,
+        device: &ID3D12Device,
+        hot: &[Wanted],
+        disk_only: bool,
+        touch: bool,
+        timeout: Duration,
+        mut on_progress: impl FnMut(usize, usize),
+    ) -> PrewarmStats {
+        let began = Instant::now();
+        let room = self.pipelines.most() * 3 / 4;
+        let mut targets: Vec<Arc<Made>> = Vec::with_capacity(self.seconds.len() + hot.len().min(room));
+        for (_, made) in self.seconds.values() {
+            targets.push(made.clone());
+        }
+        let mut added = 0usize;
+        for (of, quad) in hot {
+            if added >= room {
+                break;
+            }
+            if disk_only && !self.pipelines.missing(of, *quad).is_ok_and(|m| m == Missing::Nothing) {
+                continue;
+            }
+            targets.push(self.pipelines.prepare(of, *quad));
+            added += 1;
+        }
+        let total = targets.len();
+        if total == 0 {
+            return PrewarmStats::default();
+        }
+        on_progress(0, total);
+        let (mut hydrated, mut failed, mut timed_out) = (0usize, 0usize, false);
+        let mut last_report = Instant::now();
+        {
+            self.pipelines.hurry(true);
+            let _guard = HurryGuard(&self.pipelines);
+            for (idx, made) in targets.iter().enumerate() {
+                let Some(remaining) = timeout.checked_sub(began.elapsed()) else {
+                    timed_out = true;
+                    break;
+                };
+                if made.wait(remaining).is_some() {
+                    hydrated += 1;
+                } else if made.failed().is_some() {
+                    failed += 1;
+                } else if began.elapsed() >= timeout {
+                    timed_out = true;
+                    break;
+                }
+                if idx + 1 == total || last_report.elapsed() >= Duration::from_millis(120) {
+                    last_report = Instant::now();
+                    on_progress(idx + 1, total);
+                }
+            }
+        }
+        let mut touched = 0usize;
+        let touch_began = Instant::now();
+        if touch && hydrated > 0 {
+            if let Some(count) = touch_pipeline_states(device, &targets) {
+                touched = count;
+            }
+        }
+        let touch_ms = if touch && hydrated > 0 { touch_began.elapsed().as_millis() as u64 } else { 0 };
+        PrewarmStats {
+            total,
+            hydrated,
+            touched,
+            failed,
+            timed_out,
+            elapsed_ms: began.elapsed().as_millis() as u64,
+            touch_ms,
+        }
     }
 
     /// The engine has just created what no list knows ([`super::met`]): made now, not when a draw stands still for it.
@@ -325,5 +426,65 @@ impl Programs {
             s.raised,
             super::meshtrim::line(),
         )
+    }
+}
+
+/// Records `SetPipelineState` once per hydrated `Made` on a throwaway unexecuted DIRECT command list.
+/// Never submits to any queue; lets NVIDIA/AMD drivers perform lazy first-bind finalization cleanly
+/// on one thread before gameplay frame 1 begins.
+fn touch_pipeline_states(device: &ID3D12Device, targets: &[Arc<Made>]) -> Option<usize> {
+    // SAFETY: standard D3D12 creation on a valid device; the list is closed and dropped without submission.
+    unsafe {
+        let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).ok()?;
+        let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).ok()?;
+        let mut touched = 0usize;
+        for made in targets {
+            if made.set(&list) {
+                touched += 1;
+            }
+        }
+        let _ = list.Close();
+        Some(touched)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::bindings::tests::{COMPUTE, Data};
+    use crate::render::compiled::{self, Compiled};
+    use crate::render::compiled::tests::folder as test_folder;
+    use crate::render::pack::tests::pack as pack_of;
+    use crate::render::pipelines::tests::compiled as compile_hlsl;
+    use crate::render::testgpu::Gpu;
+
+    #[test]
+    fn prewarm_hydrates_and_touches_cached_pipelines_cleanly() {
+        let Some(gpu) = Gpu::get() else { return };
+        let source = |n: u32| format!("[numthreads({n}, 1, 1)] void main() {{}}");
+        let Some(codes) = (1..=8).map(|n| compile_hlsl("cs_6_0", &source(n))).collect::<Option<Vec<_>>>() else { return };
+        let programs_data: Vec<_> = codes.into_iter().zip(1u64..).map(|(code, hash)| (hash, 3, 0, Data::of(COMPUTE).written(), code)).collect();
+        let pack = Arc::new(pack_of("prewarm", &programs_data));
+        let folder = test_folder("prewarm");
+        let kept = Compiled::open(&folder, compiled::card(&gpu.device).unwrap()).unwrap();
+        let prep = Pipelines::with(&gpu.device, pack.clone(), 0, Some(kept)).unwrap();
+        for hash in 1..=8 {
+            prep.keep(&Pipeline::compute(hash, 0), false).unwrap();
+        }
+        drop(prep);
+
+        let kept = Compiled::open(&folder, compiled::card(&gpu.device).unwrap()).unwrap();
+        let pipelines = Pipelines::with(&gpu.device, pack, 4, Some(kept)).unwrap();
+        let programs = Programs::new(pipelines, Box::new(|_| None), Duration::from_secs(10));
+        let hot: Vec<Wanted> = (1..=8).map(|h| (Pipeline::compute(h, 0), false)).collect();
+        let mut progress_calls = 0usize;
+        let stats = programs.prewarm_before_play(&gpu.device, &hot, true, true, Duration::from_secs(30), |_, _| {
+            progress_calls += 1;
+        });
+        assert_eq!((stats.total, stats.hydrated, stats.touched, stats.failed, stats.timed_out), (8, 8, 8, 0, false));
+        assert!(progress_calls >= 2);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+        drop(programs);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

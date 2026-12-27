@@ -28,6 +28,20 @@ pub(super) struct Look {
     /// The button that stops the work and goes on without it, and the line that explains it.
     pub(super) play: &'static str,
     pub(super) play_about: &'static str,
+    /// Whether the player may skip incomplete preparation ("Play now"). Off by default for thorough first-run prep;
+    /// can be overridden via `LARP_ALLOW_PLAY_NOW=1`.
+    pub(super) allow_skip: bool,
+    /// Step line shown at 100% when the final step completes.
+    pub(super) done_line: &'static str,
+}
+
+impl Look {
+    pub(super) fn can_skip(&self) -> bool {
+        (self.allow_skip
+            || std::env::var("LARP_ALLOW_PLAY_NOW")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")))
+            && !self.play.is_empty()
+    }
 }
 
 /// How the work ended.
@@ -245,7 +259,7 @@ fn lines(p: &Progress, now: Instant) -> (String, String, String) {
     }
     let still = p.changed.map(|c| now.duration_since(c)).filter(|quiet| *quiet >= STILL_AFTER);
     let doing = match (p.pipelines, still) {
-        (None, _) if p.among.1 > 0 && p.step + p.among.1 == p.steps => "Next: building pipelines. You can leave those for later and play.".into(),
+        (None, _) if p.among.1 > 0 && p.step + p.among.1 == p.steps => "Next: building the full pipeline cache so gameplay starts smooth.".into(),
         (None, _) => String::new(),
         (_, None) => "Making pipelines. A slow one can take seconds.".into(),
         (_, Some(quiet)) => format!("Still working: no new count for {} s. Large pipelines take a while.", quiet.as_secs()),
@@ -524,19 +538,31 @@ mod gdi {
         }
     }
 
-    /// The places of the two buttons (96 dpi; left, top, right, bottom): on without, and quit.
-    fn buttons(look: &Look) -> [[i32; 4]; 2] {
+    /// The places of the two buttons (96 dpi; left, top, right, bottom): optional skip ("Play now"), and quit.
+    fn buttons(look: &Look) -> (Option<[i32; 4]>, [i32; 4]) {
         let right = SIZE.0 - MARGIN;
-        let play = [right - label_width(look.play) - 2 * PAD, ROW[0], right, ROW[1]];
-        let quit = [play[0] - GAP - label_width("Quit") - 2 * PAD, ROW[0], play[0] - GAP, ROW[1]];
-        [play, quit]
+        if look.can_skip() {
+            let play = [right - label_width(look.play) - 2 * PAD, ROW[0], right, ROW[1]];
+            let quit = [play[0] - GAP - label_width("Quit") - 2 * PAD, ROW[0], play[0] - GAP, ROW[1]];
+            (Some(play), quit)
+        } else {
+            let quit = [right - label_width("Quit") - 2 * PAD, ROW[0], right, ROW[1]];
+            (None, quit)
+        }
     }
 
     /// The button at a point of the client area (pixels): 1 on without, 2 quit, 0 none.
     fn button_at(x: i32, y: i32) -> u8 {
         let Some(look) = *lock(&super::LOOK) else { return 0 };
         let inside = |r: RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-        buttons(look).into_iter().position(|at| inside(rect(at))).map_or(0, |i| i as u8 + 1)
+        let (play, quit) = buttons(look);
+        if play.is_some_and(|at| inside(rect(at))) {
+            1
+        } else if inside(rect(quit)) {
+            2
+        } else {
+            0
+        }
     }
 
     /// # Safety
@@ -620,11 +646,13 @@ mod gdi {
             text(dc, &doing, [MARGIN, 128, right, 148], (13, false), theme.warn, DT_LEFT);
             text(dc, look.about, [MARGIN, 160, right, 180], (13, false), theme.fg_muted, DT_LEFT);
             text(dc, look.play_about, [MARGIN, 180, right, 200], (13, false), theme.fg_muted, DT_LEFT);
-            let [play, quit] = buttons(look);
+            let (play, quit) = buttons(look);
             let corner = scaled(8);
-            let ground = if hover == 1 { mix(theme.accent, theme.fg, 0.25) } else { theme.accent };
-            rounded(dc, &rect(play), corner, || fill(dc, &rect(play), ground));
-            text(dc, look.play, play, (BIG, true), theme.on_accent(), DT_CENTER);
+            if let Some(play) = play {
+                let ground = if hover == 1 { mix(theme.accent, theme.fg, 0.25) } else { theme.accent };
+                rounded(dc, &rect(play), corner, || fill(dc, &rect(play), ground));
+                text(dc, look.play, play, (BIG, true), theme.on_accent(), DT_CENTER);
+            }
             rounded(dc, &rect(quit), corner, || fill(dc, &rect(quit), if hover == 2 { theme.border } else { theme.surface_hover }));
             text(dc, "Quit", quit, (BIG, true), theme.fg, DT_CENTER);
         }
@@ -781,7 +809,7 @@ mod embed {
         let (step_line, count_line, doing_line) = lines(p, now);
         let indeterminate = !p.finished && (p.step == 0 || p.total == 0);
         let percent = if indeterminate { 0 } else { p.percent().min(100) };
-        let can_play_now = !p.finished;
+        let can_play_now = !p.finished && look.can_skip();
         let payload = format!(
             "{{\"phase\":\"prepare\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":{},\"percent\":{},\"indeterminate\":{},\"canPlayNow\":{},\"playLabel\":{},\"playAbout\":{},\"begins\":false,\"hastens\":false}}",
             json_esc(look.title),
@@ -803,7 +831,7 @@ mod embed {
             "{{\"phase\":\"prepare\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":\"\", \"percent\":100,\"indeterminate\":false,\"canPlayNow\":false,\"playLabel\":{},\"playAbout\":{},\"begins\":true,\"hastens\":false}}",
             json_esc(look.title),
             json_esc(look.about),
-            json_esc("The game is starting\u{2026}"),
+            json_esc(look.done_line),
             json_esc("100 %"),
             json_esc(look.play),
             json_esc(look.play_about),
@@ -827,7 +855,7 @@ mod embed {
             if let Ok(action) = std::fs::read_to_string(dir.join("action.txt")) {
                 let _ = std::fs::remove_file(dir.join("action.txt"));
                 match action.trim() {
-                    "play" => {
+                    "play" if look.can_skip() => {
                         CHOICE.store(1, Ordering::Relaxed);
                         break;
                     }

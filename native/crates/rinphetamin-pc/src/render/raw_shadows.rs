@@ -157,8 +157,7 @@ impl Group {
     }
 }
 
-/// All there are.
-#[cfg(test)]
+/// All there are (both sun and lamp raw shadow compute forms).
 pub(super) fn all() -> Vec<(u64, u8)> {
     Group::ALL.into_iter().flat_map(Group::hashes).map(|hash| (hash, RAW_SHADOWS)).collect()
 }

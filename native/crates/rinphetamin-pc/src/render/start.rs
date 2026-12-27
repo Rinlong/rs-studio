@@ -50,8 +50,15 @@ fn pipeline_threads() -> usize {
 const LOAD_THREADS: usize = 2;
 /// How long a draw waits for its pipeline before it is left out. (Some take the driver five seconds on a processor of their own, and longer beside others.)
 const WAIT: Duration = Duration::from_secs(60);
+/// Maximum time spent synchronously hydrating hot pipelines from disk before opening the game window.
+const PREWARM_TIMEOUT: Duration = Duration::from_secs(60);
 /// A turn of the pipelines ([`Pipelines::turn`]).
 const TURN: Duration = Duration::from_secs(1);
+
+fn env_on_default_true(name: &str) -> bool {
+    !std::env::var(name)
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+}
 
 /// Where this renderer finds its things.
 #[derive(Clone)]
@@ -171,6 +178,51 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         return Err("PC renderer: it is there already".into());
     }
     let descriptions = Arc::new(known(places).into_iter().map(created::List::new).collect::<Vec<_>>());
+    let prewarm = env_on_default_true("LARP_PC_RENDER_PREWARM");
+    let prewarm_touch = env_on_default_true("LARP_PC_RENDER_PREWARM_TOUCH");
+    if prewarm {
+        let warm_began = Instant::now();
+        if !prepared {
+            let compute = r.programs.at_once(&prepare::alone(&pack));
+            tracing::info!(prepared, compute, ms = ms(warm_began.elapsed()), "prewarm: compute check and wait");
+        }
+        match driver::wake(&device) {
+            Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
+            Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
+        }
+        let lookup = Instant::now();
+        let all = descriptions.iter().filter_map(|list| list.get().ok()).flatten();
+        let others = often(OFTEN, all, &before);
+        let lookup_ms = ms(lookup.elapsed());
+        let mut hot = Vec::with_capacity(before.len() + others.len());
+        hot.extend(before.iter().cloned());
+        hot.extend(others.iter().cloned());
+        let stats = r.programs.prewarm_before_play(
+            &device,
+            &hot,
+            true,
+            prewarm_touch,
+            PREWARM_TIMEOUT,
+            |done, total| crate::panels::waiting::warming(done, total),
+        );
+        tracing::info!(
+            prepared,
+            before = before.len(),
+            often = others.len(),
+            lookup_ms,
+            total = stats.total,
+            hydrated = stats.hydrated,
+            touched = stats.touched,
+            failed = stats.failed,
+            timed_out = stats.timed_out,
+            elapsed_ms = stats.elapsed_ms,
+            touch_ms = stats.touch_ms,
+            "PC renderer: synchronous pre-play hot-PSO hydration finished before game launch"
+        );
+        if stats.total > 0 {
+            crate::panels::waiting::begins();
+        }
+    }
     if let Some(folder) = folder {
         let (known, r) = (descriptions.clone(), r.clone());
         thread("pc-met".into(), Box::new(move || met.work(&folder, known, &|of| r.programs.soon(of))))?;
@@ -243,24 +295,26 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     {
         let (r, own, places) = (r.clone(), prepare::own_list(places), places.clone());
         let ahead = move || {
-            let began = Instant::now();
-            let compute = if prepared { 0 } else { r.programs.at_once(&prepare::alone(&pack)) };
-            tracing::info!(prepared, compute, ms = ms(began.elapsed()), "pc-ahead: compute check and wait");
-            if compute > 0 {
-                tracing::info!("PC renderer: {compute} compute programs were not compiled before play: they are now, after {:.1} s", began.elapsed().as_secs_f64());
+            if !prewarm {
+                let began = Instant::now();
+                let compute = if prepared { 0 } else { r.programs.at_once(&prepare::alone(&pack)) };
+                tracing::info!(prepared, compute, ms = ms(began.elapsed()), "pc-ahead: compute check and wait");
+                if compute > 0 {
+                    tracing::info!("PC renderer: {compute} compute programs were not compiled before play: they are now, after {:.1} s", began.elapsed().as_secs_f64());
+                }
+                let there = r.programs.ahead(&before, 0);
+                match driver::wake(&device) {
+                    Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
+                    Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
+                }
+                // What is often drawn with and this PC has not yet: from disk now, not in the middle of a drive.
+                let lookup = Instant::now();
+                let all = descriptions.iter().filter_map(|list| list.get().ok()).flatten();
+                let others = often(OFTEN, all, &before);
+                tracing::info!(ms = lookup.elapsed().as_millis() as u64, "pc-ahead: looked up frequent pipelines");
+                let now = r.programs.ahead(&others, there);
+                tracing::info!("PC renderer: {there} pipelines of earlier runs are made ahead, and {} of {} that are often drawn with", now - there, others.len());
             }
-            let there = r.programs.ahead(&before, 0);
-            match driver::wake(&device) {
-                Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
-                Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
-            }
-            // What is often drawn with and this PC has not yet: from disk now, not in the middle of a drive.
-            let lookup = Instant::now();
-            let all = descriptions.iter().filter_map(|list| list.get().ok()).flatten();
-            let others = often(OFTEN, all, &before);
-            tracing::info!(ms = lookup.elapsed().as_millis() as u64, "pc-ahead: looked up frequent pipelines");
-            let now = r.programs.ahead(&others, there);
-            tracing::info!("PC renderer: {there} pipelines of earlier runs are made ahead, and {} of {} that are often drawn with", now - there, others.len());
             let new = descriptions.iter().find(|l| l.path == own).and_then(|l| l.get().ok()).map_or(0, |all| r.programs.keep(all));
             if new > 0 {
                 tracing::info!("PC renderer: {new} pipelines the last runs met are compiled and kept");
