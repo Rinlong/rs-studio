@@ -365,9 +365,9 @@ pub(super) const STARTS: &[Start] = &[
     // ReBAR: card memory the CPU writes straight into (`GPU_UPLOAD` heaps or
     // NVAPI CPU-visible memory). On by default (owner 2026-12-16).
     Start { key: "rebar", store: Store::Menu, values: ON_OFF, first: Some("LARP_GPU_UPLOAD") },
-    // Reverse ReBAR: past a line under the budget, memory goes to the PC's (`crate::panels::f1::base::gpu::rrb`). On by
-    // default to prevent VRAM overflow crashes on smaller cards while keeping render targets & RT BVH in VRAM.
-    Start { key: "rrb", store: Store::Menu, values: ON_OFF, first: Some("LARP_RRB") },
+    // Reverse ReBAR: past a line under the budget, memory goes to the PC's (`crate::panels::f1::base::gpu::rrb`).
+    // Defaults off on 12 GB+ GPUs and auto-enables on <= 10 GB GPUs when `LARP_RRB` is unset.
+    Start { key: "rrb", store: Store::Menu, values: OFF_ON, first: Some("LARP_RRB") },
     Start {
         key: "skip_intro",
         store: Store::Menu,

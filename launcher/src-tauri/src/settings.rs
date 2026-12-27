@@ -1133,7 +1133,7 @@ pub(crate) fn apply_hardware_profile_for(
     match (tier, profile_id) {
         (VramTier::Gb6, _) => {
             config.launch.stream_budget = Some(1792);
-            config.launch.card_budget = Some(4096);
+            config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(64);
             config.launch.texture_policy = Some("vram".into());
             config.launch.raw_shadows = "off".into();
@@ -1141,7 +1141,7 @@ pub(crate) fn apply_hardware_profile_for(
         }
         (VramTier::Gb8, p) => {
             config.launch.stream_budget = Some(if p == "low" { 3072 } else { 3328 });
-            config.launch.card_budget = Some(6656);
+            config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(192);
             config.launch.texture_policy = Some("vram".into());
             config.launch.raw_shadows = "off".into();
@@ -1149,7 +1149,7 @@ pub(crate) fn apply_hardware_profile_for(
         }
         (VramTier::Gb10, p) => {
             config.launch.stream_budget = Some(if p == "low" { 3600 } else { 4096 });
-            config.launch.card_budget = Some(8704);
+            config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(256);
             config.launch.texture_policy = Some("vram".into());
             config.launch.raw_shadows = "off".into();
@@ -1161,7 +1161,7 @@ pub(crate) fn apply_hardware_profile_for(
                 "medium" => 4096,
                 _ => 4608,
             });
-            config.launch.card_budget = Some(10240);
+            config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(if p == "ultra" { 512 } else { 256 });
             config.launch.texture_policy = Some("vram".into());
             config.launch.raw_shadows = match p {
@@ -2107,7 +2107,7 @@ mod tests {
         assert_eq!(vals["vehicle_max_texture_quality"], "high");
         assert_eq!(vals["texture_streaming_quality"], "medium");
         assert_eq!(cfg.launch.stream_budget, Some(4608));
-        assert_eq!(cfg.launch.card_budget, Some(10240));
+        assert_eq!(cfg.launch.card_budget, None);
         assert_eq!(cfg.launch.kept_mips_mb, Some(256));
         assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"));
 
@@ -2116,13 +2116,13 @@ mod tests {
         assert_eq!(ultra12["bvh_quality"], "high");
         assert_eq!(ultra12["vehicle_hd_count"], "2");
         assert_eq!(cfg.launch.stream_budget, Some(4608));
-        assert_eq!(cfg.launch.card_budget, Some(10240));
+        assert_eq!(cfg.launch.card_budget, None);
         assert_eq!(cfg.launch.kept_mips_mb, Some(512));
 
-        // 8 GB card on PS5 Pro gets tighter 3328 MiB streaming / 6656 MiB card / 192 MiB kept-mips.
+        // 8 GB card on PS5 Pro gets tighter 3328 MiB streaming / live DXGI card budget / 192 MiB kept-mips.
         apply_hardware_profile_for(temp.path(), &mut cfg, "ps5_pro", rtx3070).unwrap();
         assert_eq!(cfg.launch.stream_budget, Some(3328));
-        assert_eq!(cfg.launch.card_budget, Some(6656));
+        assert_eq!(cfg.launch.card_budget, None);
         assert_eq!(cfg.launch.kept_mips_mb, Some(192));
 
         // 16 GB card keeps ultra textures/BVH, 4 HD cars on PS5 Pro, 1024/1536 MiB kept-mips.
@@ -2156,7 +2156,7 @@ mod tests {
             assert_eq!(console, "series-s", "6GB {profile}");
             assert_eq!(cfg.launch.console, "series-s", "6GB {profile}");
             assert_eq!(cfg.launch.stream_budget, Some(1792), "6GB {profile}");
-            assert_eq!(cfg.launch.card_budget, Some(4096), "6GB {profile}");
+            assert_eq!(cfg.launch.card_budget, None, "6GB {profile}");
             assert_eq!(cfg.launch.kept_mips_mb, Some(64), "6GB {profile}");
             assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"), "6GB {profile}");
             assert!(!cfg.launch.use_mfg_unlocker, "RTX 3060 Laptop must not enable MFGUnlocker");
@@ -2185,7 +2185,7 @@ mod tests {
             let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx4060_8g.clone()).unwrap();
             assert_eq!(console, "series-s", "8GB {profile}");
             assert_eq!(cfg.launch.stream_budget, Some(expected_stream), "8GB {profile}");
-            assert_eq!(cfg.launch.card_budget, Some(6656), "8GB {profile}");
+            assert_eq!(cfg.launch.card_budget, None, "8GB {profile}");
             assert_eq!(cfg.launch.kept_mips_mb, Some(expected_kept), "8GB {profile}");
             assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"), "8GB {profile}");
             assert_eq!(vals["texture_streaming_quality"], "low", "8GB {profile}");
@@ -2205,7 +2205,7 @@ mod tests {
             let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx3080_10g.clone()).unwrap();
             assert_eq!(console, "series-x", "10GB {profile}");
             assert_eq!(cfg.launch.stream_budget, Some(4096), "10GB {profile}");
-            assert_eq!(cfg.launch.card_budget, Some(8704), "10GB {profile}");
+            assert_eq!(cfg.launch.card_budget, None, "10GB {profile}");
             assert_eq!(cfg.launch.kept_mips_mb, Some(256), "10GB {profile}");
             assert_eq!(vals["ray_reconstruction"], "off", "10GB {profile}");
         }

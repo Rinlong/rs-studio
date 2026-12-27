@@ -687,7 +687,7 @@ fn resolve_effective_launch(
     match settings::VramTier::from_bytes(vram_bytes) {
         settings::VramTier::Gb6 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(1792, |v| v.min(1792)));
-            eff.card_budget = Some(launch.card_budget.map_or(4096, |v| v.min(4096)));
+            eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(64, |v| v.min(64)));
             eff.texture_policy = Some("vram".into());
             eff.rrb = Some("1");
@@ -703,7 +703,7 @@ fn resolve_effective_launch(
         }
         settings::VramTier::Gb8 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(3328, |v| v.min(3328)));
-            eff.card_budget = Some(launch.card_budget.map_or(6656, |v| v.min(6656)));
+            eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(192, |v| v.min(192)));
             eff.texture_policy = Some("vram".into());
             eff.rrb = Some("1");
@@ -712,7 +712,7 @@ fn resolve_effective_launch(
         }
         settings::VramTier::Gb10 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(4096, |v| v.min(4096)));
-            eff.card_budget = Some(launch.card_budget.map_or(8704, |v| v.min(8704)));
+            eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(256, |v| v.min(256)));
             eff.texture_policy = Some("vram".into());
             eff.rrb = Some("1");
@@ -721,16 +721,20 @@ fn resolve_effective_launch(
         }
         settings::VramTier::Gb12 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(4608, |v| v.min(4608)));
-            eff.card_budget = Some(launch.card_budget.map_or(10240, |v| v.min(10240)));
+            eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(512, |v| v.min(512)));
             eff.texture_policy = Some("vram".into());
-            eff.rrb = Some("1");
+            eff.rrb = Some("0");
             eff.rt_ultra = "off".into();
             if eff.raw_shadows == "both" {
                 eff.raw_shadows = "sun".into();
             }
         }
-        settings::VramTier::Gb16 | settings::VramTier::Gb24Plus | settings::VramTier::Unknown => {}
+        settings::VramTier::Gb16 | settings::VramTier::Gb24Plus => {
+            eff.card_budget = None;
+            eff.rrb = Some("0");
+        }
+        settings::VramTier::Unknown => {}
     }
     eff
 }
@@ -2948,7 +2952,7 @@ mod tests {
         let mut launch = Config::default().launch;
         launch.engine = config::ENGINE_CLASSIC.into();
         launch.stream_budget = Some(4096);
-        launch.card_budget = None;
+        launch.card_budget = Some(10240);
         launch.kept_mips_mb = Some(256);
         launch.texture_policy = Some("full".into());
         launch.raw_shadows = "sun".into();
@@ -2965,7 +2969,7 @@ mod tests {
         let guarded = resolve_effective_launch(&launch, 6 << 30, true, false, false);
         assert_eq!(guarded.engine, config::ENGINE_NATIVE);
         assert_eq!(guarded.stream_budget, Some(1792));
-        assert_eq!(guarded.card_budget, Some(4096));
+        assert_eq!(guarded.card_budget, None);
         assert_eq!(guarded.kept_mips_mb, Some(64));
         assert_eq!(guarded.texture_policy.as_deref(), Some("vram"));
         assert_eq!(guarded.rrb, Some("1"));
@@ -2984,6 +2988,7 @@ mod tests {
         let unlocked = resolve_effective_launch(&launch, 6 << 30, false, false, false);
         assert_eq!(unlocked.engine, config::ENGINE_CLASSIC);
         assert_eq!(unlocked.stream_budget, Some(4096));
+        assert_eq!(unlocked.card_budget, Some(10240));
         assert_eq!(unlocked.dlss_preset, "M");
         assert_eq!(unlocked.raw_shadows, "sun");
         assert_eq!(unlocked.rt_ultra, "max");
@@ -3000,17 +3005,18 @@ mod tests {
         let ada_forced = resolve_effective_launch(&launch, 12 << 30, false, true, true);
         assert_eq!(ada_forced.dlss_int8, "auto-performance");
 
-        // 8 GB / 10 GB / 12 GB tiers get progressive VRAM ceilings when core_lock is ON, rt_ultra off, raw_shadows <= sun.
+        // 8 GB / 10 GB / 12 GB tiers use live DXGI budget (card_budget = None) when core_lock is ON,
+        // enable Smart Texture Spill only on <= 10 GB, keep rt_ultra off, and cap raw_shadows <= sun on 12 GB.
         let g8 = resolve_effective_launch(&launch, 8 << 30, true, false, false);
-        assert_eq!((g8.stream_budget, g8.card_budget, g8.kept_mips_mb, g8.rrb), (Some(3328), Some(6656), Some(192), Some("1")));
+        assert_eq!((g8.stream_budget, g8.card_budget, g8.kept_mips_mb, g8.rrb), (Some(3328), None, Some(192), Some("1")));
         assert_eq!((g8.raw_shadows.as_str(), g8.rt_ultra.as_str()), ("off", "off"));
         let g10 = resolve_effective_launch(&launch, 10 << 30, true, false, false);
-        assert_eq!((g10.stream_budget, g10.card_budget, g10.kept_mips_mb, g10.rrb), (Some(4096), Some(8704), Some(256), Some("1")));
+        assert_eq!((g10.stream_budget, g10.card_budget, g10.kept_mips_mb, g10.rrb), (Some(4096), None, Some(256), Some("1")));
         assert_eq!((g10.raw_shadows.as_str(), g10.rt_ultra.as_str()), ("off", "off"));
         let mut launch_12 = launch.clone();
         launch_12.raw_shadows = "both".into();
         let g12 = resolve_effective_launch(&launch_12, 12 << 30, true, true, false);
-        assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4096), Some(10240), Some(256), Some("1")));
+        assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4096), None, Some(256), Some("0")));
         assert_eq!((g12.raw_shadows.as_str(), g12.rt_ultra.as_str(), g12.dlss_int8.as_str()), ("sun", "off", "off"));
 
         // 24 GB GPU with core_lock ON still enforces Native PC & anti-bottleneck flags
@@ -3018,11 +3024,12 @@ mod tests {
         let roomy = resolve_effective_launch(&launch, 24 << 30, true, true, false);
         assert_eq!(roomy.engine, config::ENGINE_NATIVE);
         assert_eq!(roomy.stream_budget, Some(4096));
+        assert_eq!(roomy.card_budget, None);
         assert_eq!(roomy.dlss_preset, "M");
         assert_eq!(roomy.raw_shadows, "sun");
         assert_eq!(roomy.rt_ultra, "max");
         assert_eq!(roomy.dlss_int8, "off");
-        assert_eq!(roomy.rrb, None);
+        assert_eq!(roomy.rrb, Some("0"));
         assert!(!roomy.lazy_pipelines);
         assert_eq!(roomy.lighting_split, "on");
         assert_eq!(roomy.async_bvh_builds, "on");

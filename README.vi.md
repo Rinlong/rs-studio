@@ -2,12 +2,12 @@
 
 **[Read in English (README.md)](README.md)** · **[Discord Cộng đồng](https://discord.gg/nmjyD93DR)** · **[Ủng hộ PayPal](https://paypal.me/rinnin)** · **[Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
-![Phiên bản](https://img.shields.io/badge/phiên%20bản-v0.9.7-00aaff?style=flat-square)
+![Phiên bản](https://img.shields.io/badge/phiên%20bản-v0.9.8-00aaff?style=flat-square)
 ![Giấy phép](https://img.shields.io/badge/giấy%20phép-GPL--3.0--or--later-blue?style=flat-square)
 ![Nền tảng](https://img.shields.io/badge/nền%20tảng-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Ngôn ngữ](https://img.shields.io/badge/ngôn%20ngữ-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.7** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro** hỗ trợ chế độ **Đơn giản | Chuyên sâu**, tự bật **Kết xuất Native PC** (chạy tốt trên cả Windows 10 bật ReBAR qua NVAPI CVV và máy không ReBAR), **Khóa cứng tối ưu lõi (`core_lock`)**, tinh chỉnh **6 bậc VRAM (6 / 8 / 10 / 12 / 16 / 24+ GB)**, đồng bộ trực tiếp hai chiều với menu **F10** trong game và tích hợp sẵn đầy đủ lõi nạp mod (VISE + ViceHook + Luau) cho GPU **NVIDIA RTX**.
+**R&S Studio by rinphetamin v0.9.8** là trình chạy tương thích D3D12 trên Windows đi kèm launcher phong cách **PS5 Pro** hỗ trợ chế độ **Đơn giản | Chuyên sâu**, tự bật **Kết xuất Native PC** (chạy tốt trên cả Windows 10 bật ReBAR qua NVAPI CVV và máy không ReBAR), **Khóa cứng tối ưu lõi (`core_lock`)**, quản lý **ngân sách VRAM DXGI thật** (không trừ kép, không xả texture sớm sang RAM trên 12 GB+), tinh chỉnh **6 bậc VRAM (6 / 8 / 10 / 12 / 16 / 24+ GB)**, đồng bộ trực tiếp hai chiều với menu **F10** trong game và tích hợp sẵn đầy đủ lõi nạp mod (VISE + ViceHook + Luau) cho GPU **NVIDIA RTX**.
 
 > **Hỗ trợ GPU: chỉ NVIDIA RTX.** Card AMD Radeon và Intel Arc **không được hỗ trợ**.
 
@@ -45,14 +45,16 @@ Chỉ cần tải **1 trong 2 bản dưới đây** — không phải tải lắ
 
 | Phiên bản | Trang tải (Release) | File tải về | Dành cho ai |
 |---|---|---|---|
-| **Bản Việt hóa Trọn gói (Khuyên dùng cho VN)** | **[`v0.9.7-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.7-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Tải 1 file duy nhất.** Đã tích hợp sẵn toàn bộ launcher, lõi chạy, đầy đủ lõi mod VISE 1.0.0 + ViceHook 0.33.0 + Luau và gói **RSStudio-VietHoa v2.1** (chuẩn hóa nhân xưng Jason, Lucia & cảnh sát). Giải nén → mở launcher → bấm **Cài Việt hóa 1-Click** là chơi luôn. |
-| **Bản Tiêu chuẩn (Quốc tế)** | **[`v0.9.7`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.7)** | **`rs-studio-win64.zip`** | Bản core gọn nhẹ không kèm gói Việt hóa, phù hợp người chơi quốc tế hoặc chơi nguyên bản tiếng Anh. |
+| **Bản Việt hóa Trọn gói (Khuyên dùng cho VN)** | **[`v0.9.8-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.8-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Tải 1 file duy nhất.** Đã tích hợp sẵn toàn bộ launcher, lõi chạy, đầy đủ lõi mod VISE 1.0.0 + ViceHook 0.33.0 + Luau và gói **RSStudio-VietHoa v2.1** (chuẩn hóa nhân xưng Jason, Lucia & cảnh sát). Giải nén → mở launcher → bấm **Cài Việt hóa 1-Click** là chơi luôn. |
+| **Bản Tiêu chuẩn (Quốc tế)** | **[`v0.9.8`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.8)** | **`rs-studio-win64.zip`** | Bản core gọn nhẹ không kèm gói Việt hóa, phù hợp người chơi quốc tế hoặc chơi nguyên bản tiếng Anh. |
 
 Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn trước khi giải nén.
 
 ---
 
-## Điểm nổi bật ở v0.9.7
+## Điểm nổi bật ở v0.9.8
+
+- **Sửa lỗi trừ kép VRAM & triệt tiêu tụt FPS do xả texture sang RAM (đặc trị 6 / 8 / 10 / 12+ GB):** bỏ toàn bộ mức trần tĩnh `card_budget` (`4096`/`6656`/`8704`/`10240`) trên cả 6 bậc (tự dọn giá trị cũ khi `core_lock == true`) để dùng trọn ngân sách DXGI thật của Windows, tắt mặc định `LARP_RRB` (`0`) trên card **12 GB+** trong khi vẫn tự bật chống tràn `LARP_RRB=1` trên **≤ 10 GB**, chỉnh lại ngưỡng đệm xả sát thực tế (`max(room/8, 640 MiB)` / `512 MiB` / `384 MiB`) và hạ `COMFORT` từ `512 → 192 MiB` để kéo texture về lại VRAM tức thì. *(Đã xác minh thực tế trên RTX 3080 Ti `3440×1440`: `0 MiB` tràn RAM, G-Buffer giảm từ `18.23–56.70 ms` về `3.93–5.13 ms`.)*
 
 - **Chế độ giao diện `Đơn giản | Chuyên sâu` & 1-Click Chơi Game tự động cài đủ lõi:** chế độ Đơn giản rút gọn cực thoáng (Cấu hình & VRAM, Preset, Tỉ lệ màn hình, Chất lượng đồ họa, Độ mượt FPS Frame Gen, Mod & Việt hóa + chỉ hiện tab Mod & Nhật ký); bấm **Chơi** sẽ tự kiểm tra/cài thư viện lõi, áp tối ưu Native PC theo GPU và hoàn thiện 100% shader trước khi vào game.
 - **Khóa cứng tối ưu lõi (`core_lock`) & Tinh chỉnh 6 bậc VRAM (6 / 8 / 10 / 12 / 16 / 24+ GB):** tự vá `settings.ini` cũ/lỗi (có backup `settings-old.ini`), khóa `rt_ultra = off` và trần `raw_shadows ≤ sun` trên card `< 14 GiB`, giới hạn `upscaler_mode ≤ quality` ở `≥ 3440×1440` trên `≤ 12 GB`, tự tắt `frame_warp` khi bật Frame Generation.
@@ -101,7 +103,7 @@ Mỗi Release đều kèm file `SHA256SUMS` để kiểm tra tính toàn vẹn t
 
 ## Hướng dẫn cài đặt nhanh (chỉ 1 file ZIP)
 
-1. **Tải và giải nén** [`rs-studio-win64-viethoa.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.7-viethoa) (hoặc bản quốc tế [`rs-studio-win64.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.7)) ra một thư mục ngắn có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
+1. **Tải và giải nén** [`rs-studio-win64-viethoa.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.8-viethoa) (hoặc bản quốc tế [`rs-studio-win64.zip`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.8)) ra một thư mục ngắn có quyền ghi (ví dụ `C:\Games\RS-Studio`). **Không** giải nén vào thư mục game gốc hoặc `Program Files`.
 2. **Mở launcher** bằng `Start-RS-Studio.cmd` hoặc `rinphetamin-launcher.exe`.
 3. **Chọn thư mục game của bạn** trong tab **Chơi / Tối ưu PC**, sau đó bấm nút **Tối ưu & Cài đủ lõi** ngay trên trang chính để tải đủ toàn bộ runtime chính hãng và tự áp cấu hình tối ưu cho card RTX của bạn.
 4. **Cài Việt hóa 1-Click** *(với bản Việt hóa trọn gói)*: mở tab **Quản lý Mod** → bấm **Cài Việt hóa 1-Click** → đặt ngôn ngữ launcher sang **Tiếng Việt** để đồng bộ luôn menu **F10** trong game.
@@ -137,6 +139,6 @@ R&S Studio chạy mặc định ở chế độ chương trình Windows gốc (N
 ## Giấy phép & Cộng đồng
 
 - **Giấy phép:** **GNU GPL-3.0-or-later** ([LICENSE](LICENSE)) · Ghi công mã nguồn mở: [ATTRIBUTION.md](ATTRIBUTION.md)
-- **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.9.7-source.zip` tại Release [`v0.9.7`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.7)
+- **Mã nguồn đầy đủ:** đính kèm `rs-studio-v0.9.8-source.zip` tại Release [`v0.9.8`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.8)
 - **Discord cộng đồng:** https://discord.gg/nmjyD93DR
 - **Ủng hộ duy trì dự án:** [PayPal (`paypal.me/rinnin`)](https://paypal.me/rinnin) · [Ví MoMo](https://me.momo.vn/znTAIdu1TNIvCBI9Tz) · Chuyển khoản **VietQR (VietinBank)** ngay trong nút **Ủng hộ** trên launcher

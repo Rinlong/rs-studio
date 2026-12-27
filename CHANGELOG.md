@@ -1,5 +1,11 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.8 (2026-12-28) — Live DXGI VRAM Budget Fix & PCIe Texture-Spill Elimination
+
+- **Live DXGI VRAM Budget (No Dual Subtraction):** removed static `card_budget` caps (`4096` / `6656` / `8704` / `10240`) across all 6 VRAM tiers in `settings.rs` and `process.rs` (and auto-cleared legacy static caps inside `config.rs::repair_values()` when `core_lock == true`) so the renderer always tracks the live Windows DXGI budget.
+- **No Premature 12 GB+ System-RAM Texture Spill:** disabled Smart Texture Spill (`LARP_RRB=0`) by default on **12 GB+ GPUs** while keeping auto-enabled `LARP_RRB=1` on **≤ 10 GB GPUs** (`rows.rs`, `extra.rs`, `card.rs`, `process.rs`). Verified on RTX 3080 Ti (`3440×1440`): `0 MiB` of heaps beside the card and G-Buffer pass dropped from `18.23–56.70 ms` back to `3.93–5.13 ms` (frame times recovered from `80–163 ms` / 6–12 FPS to `48.47 ms` median / 20.6 real FPS, 42–46 FPS FG).
+- **Right-Sized Spill Cushions & Fast Recovery:** re-tuned `limit.rs::spill_at()` against real DXGI budget (`max(room / 8, 640 MiB)` for `≤ 6.5 GiB`, `512 MiB` for `≤ 9.5 GiB`, `384 MiB` for `> 9.5 GiB`) and lowered `files_card.rs::COMFORT` from `512 MiB` to `192 MiB` so transiently spilled textures promptly return to VRAM instead of staying trapped in System RAM.
+
 ## v0.9.7 (2026-12-28) — Easy/Advanced Mode, Core Optimization Lock, 6-Tier VRAM Tuning, Win10 ReBAR CVV & Native PC Stability Fixes
 
 ### Easy / Advanced Launcher UI & 1-Click Play Auto-Setup (`main.ts`, `rinphetamin-ui.css`, `types.ts`)

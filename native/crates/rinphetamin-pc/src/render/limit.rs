@@ -11,13 +11,16 @@ use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORY
 
 /// Bytes the player lets the game have (0: what Windows gives).
 static MOST: AtomicU64 = AtomicU64::new(0);
-static BESIDE: AtomicBool = AtomicBool::new(true);
-/// So much stays free under the limit at the least.
-const FREE: u64 = 512 << 20;
-/// Small cards (<= 9 GiB budget, e.g. 6 GB laptop GPUs at ~4.8 GiB DXGI budget) keep a wider cushion
-/// so render targets and RT BVH stay pinned in VRAM while file textures soft-spill to RAM.
-const SMALL_CARD_ROOM: u64 = 9 << 30;
-const SMALL_FREE: u64 = 768 << 20;
+static BESIDE: AtomicBool = AtomicBool::new(false);
+/// Cushions under the real DXGI budget before file textures soft-spill to RAM (when `LARP_RRB=1`):
+/// - 6 GB cards (budget <= 6.5 GiB, e.g. RTX 3060 Laptop ~4.8 GiB): max(room / 8, 640 MiB)
+/// - 8–10 GB cards (6.5 GiB < budget <= 9.5 GiB): 512 MiB
+/// - 12 GB+ cards (budget > 9.5 GiB, only if explicitly opted into LARP_RRB=1): 384 MiB
+const SMALL_CARD_ROOM: u64 = 6_656 << 20;
+const MID_CARD_ROOM: u64 = 9_728 << 20;
+const SMALL_FREE: u64 = 640 << 20;
+const MID_FREE: u64 = 512 << 20;
+const LARGE_FREE: u64 = 384 << 20;
 /// So much of the PC's memory, and of what Windows can promise of it, is left to others.
 const OTHERS: u64 = 2 << 30;
 
@@ -56,8 +59,10 @@ pub(super) fn left([used, room]: [u64; 2]) -> i64 {
 fn spill_at(room: u64) -> u64 {
     let cushion = if room <= SMALL_CARD_ROOM {
         (room / 8).max(SMALL_FREE)
+    } else if room <= MID_CARD_ROOM {
+        MID_FREE
     } else {
-        (room / 10).max(FREE)
+        LARGE_FREE
     };
     room.saturating_sub(cushion)
 }
@@ -103,18 +108,19 @@ mod tests {
         const MIB: u64 = 1 << 20;
         assert_eq!(target(12 * GB, 12 * GB, false), None);
         assert_eq!(target(12 * GB, 10 * GB, false), Some(10 * GB));
-        assert_eq!(target(12 * GB, 10 * GB, true), Some(9 * GB));
+        assert_eq!(target(12 * GB, 10 * GB, true), Some(10 * GB - LARGE_FREE));
+        assert_eq!(target(8 * GB, 7168 * MIB, true), Some(6656 * MIB));
         assert_eq!(target(4 * GB, 4 * GB, true), Some(4 * GB - SMALL_FREE));
-        assert_eq!(target(4895 * MIB, 4895 * MIB, true), Some(4127 * MIB));
+        assert_eq!(target(4895 * MIB, 4895 * MIB, true), Some(4255 * MIB));
     }
 
     #[test]
     fn a_tenth_stays_free_and_half_a_gigabyte_at_the_least() {
         const GIB: u64 = 1 << 30;
         const MIB: u64 = 1 << 20;
-        assert_eq!(left([4 * GIB, 10 * GIB]), 5 * GIB as i64);
+        assert_eq!(left([4 * GIB, 10 * GIB]), (10 * GIB - LARGE_FREE - 4 * GIB) as i64);
         assert_eq!(left([4 * GIB, 4 * GIB]), -(SMALL_FREE as i64));
-        assert_eq!(left([4127 * MIB, 4895 * MIB]), 0);
+        assert_eq!(left([4255 * MIB, 4895 * MIB]), 0);
         assert_eq!(left([GIB, 0]), -(GIB as i64));
     }
 }

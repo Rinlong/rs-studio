@@ -756,6 +756,11 @@ impl Config {
         for budget in [&mut launch.stream_budget, &mut launch.card_budget, &mut launch.kept_mips_mb] {
             *budget = budget.filter(|&amount| budget_mb_supported(amount));
         }
+        if launch.core_lock
+            && matches!(launch.card_budget, Some(4096 | 6656 | 8704 | 10240))
+        {
+            launch.card_budget = None;
+        }
         launch.dstorage_cache_gb = launch.dstorage_cache_gb.filter(|&amount| dstorage_supported(amount));
         if !theme_preset_supported(&self.theme.preset) {
             self.theme.preset = Theme::default().preset;
@@ -1706,6 +1711,29 @@ mod tests {
             Config::load(dir.path()).unwrap().theme.colors["accent"],
             "#333333"
         );
+    }
+
+    #[test]
+    fn repair_values_clears_legacy_static_card_budgets_only_when_core_lock_is_on() {
+        for legacy in [4096, 6656, 8704, 10240] {
+            let mut locked = Config::default();
+            locked.launch.core_lock = true;
+            locked.launch.card_budget = Some(legacy);
+            assert!(locked.repair_values());
+            assert_eq!(locked.launch.card_budget, None, "legacy {legacy} should clear");
+        }
+
+        let mut unlocked = Config::default();
+        unlocked.launch.core_lock = false;
+        unlocked.launch.card_budget = Some(10240);
+        unlocked.repair_values();
+        assert_eq!(unlocked.launch.card_budget, Some(10240));
+
+        let mut custom = Config::default();
+        custom.launch.core_lock = true;
+        custom.launch.card_budget = Some(6144);
+        custom.repair_values();
+        assert_eq!(custom.launch.card_budget, Some(6144));
     }
 
     #[test]

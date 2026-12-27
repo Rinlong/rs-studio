@@ -400,6 +400,11 @@ pub(super) fn make() -> Result<(), String> {
         let version: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
         tracing::info!("PC renderer: the card: {name}, {} MiB, driver {}; {can:x?}", said.DedicatedVideoMemory >> 20, version.join("."));
         let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, _samplers: samplers });
+        // Auto-enable Smart Texture Spill only on <= 10 GB cards (< 11 GiB physical VRAM) when LARP_RRB is unset.
+        let dedicated = said.DedicatedVideoMemory as u64;
+        if std::env::var_os("LARP_RRB").is_none() && dedicated > 0 && dedicated < (11u64 << 30) {
+            crate::rows::set("rrb", "1");
+        }
         return Ok(());
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })

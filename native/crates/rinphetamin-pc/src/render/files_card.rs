@@ -53,7 +53,7 @@ const REST: Duration = Duration::from_secs(20);
 /// The card is short of memory when Windows lets us have less than so much more.
 const SHORT: u64 = 768 << 20;
 /// Textures beside the card come back when there is room for them and so much more.
-const COMFORT: i64 = 512 << 20;
+const COMFORT: i64 = 192 << 20;
 /// Rows are laid out in buffers of so many bytes, of which there are so many while the card is busy with some.
 const CHUNK: u64 = 16 << 20;
 const CHUNKS: usize = 16;
@@ -1536,6 +1536,16 @@ mod tests {
         assert_eq!(heap_sizes_for_vram(12 << 30), [SMALL_HEAP, 32 << 20]);
         assert_eq!(heap_sizes_for_vram(16 << 30), [SMALL_HEAP, 32 << 20]);
         assert_eq!(heap_sizes_for_vram(24 << 30), [SMALL_HEAP, 32 << 20]);
+    }
+
+    #[test]
+    fn turns_spills_and_pulls_back_with_192_mib_comfort() {
+        const MIB: i64 = 1 << 20;
+        const HEAP: u64 = 32 << 20;
+        assert_eq!(turns(true, -1, HEAP), Some(false));
+        assert_eq!(turns(true, 100 * MIB, HEAP), None);
+        assert_eq!(turns(true, (192 + 32) * MIB, HEAP), Some(true));
+        assert_eq!(turns(false, -1, HEAP), None);
     }
 
     #[test]
