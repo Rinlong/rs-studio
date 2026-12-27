@@ -483,11 +483,10 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'perfTelemetry',
     label: 'Performance Telemetry',
-    description: 'Records per-frame times (frame-times.log), GPU pass timings, and hitch root causes into support-bundle.txt for diagnosing performance.',
+    description: 'Always enabled to record per-frame times (frame-times.log), GPU pass timings, and crash diagnostics so you can send anonymized logs to the developer.',
     control: 'select',
     choices: [
-      ['off', 'Off'],
-      ['standard', 'Standard'],
+      ['standard', 'Standard (Always On)'],
       ['detailed', 'Detailed'],
     ],
   },

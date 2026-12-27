@@ -555,12 +555,37 @@ fn mod_job_hooks_disabled_by_env() -> bool {
     env::var_os("LARP_MODS_DISABLE_JOB_HOOKS").is_some()
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaySessionEnded {
+    pub failed: bool,
+    pub cancelled: bool,
+    pub message: String,
+    pub duration_secs: u64,
+}
+
+/// Rotates `launcher.log` to `launcher-prev.log` when it grows beyond 10 MiB
+/// so multi-day play sessions never accumulate tens or hundreds of megabytes.
+fn rotate_launcher_log(logs_dir: &Path) {
+    const MAX_LOG_BYTES: u64 = 10 << 20;
+    let current = logs_dir.join("launcher.log");
+    let prev = logs_dir.join("launcher-prev.log");
+    if fs::metadata(&current).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+        let _ = fs::remove_file(&prev);
+        let _ = fs::rename(&current, &prev);
+    }
+}
+
 /// Rotates `frame-times.log` to `frame-times-prev.log` and configures runtime telemetry
-/// variables for Play launches when `mode` is `"standard"` or `"detailed"`.
+/// variables for Play launches. Logging is mandatory by default (`standard` or `detailed`)
+/// unless `LARP_DISABLE_TELEMETRY=1` is explicitly set in the host environment.
 fn apply_telemetry_env(child: &mut Command, mode: &str, logs_dir: &Path) {
-    if !matches!(mode, "standard" | "detailed") {
+    if std::env::var("LARP_DISABLE_TELEMETRY")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+    {
         return;
     }
+    let effective = if mode == "detailed" { "detailed" } else { "standard" };
     let _ = fs::create_dir_all(logs_dir);
     let frame_times = logs_dir.join("frame-times.log");
     let prev = logs_dir.join("frame-times-prev.log");
@@ -571,18 +596,17 @@ fn apply_telemetry_env(child: &mut Command, mode: &str, logs_dir: &Path) {
     }
     child.env("LARP_FRAME_TIMES", &frame_times);
     child.env("LARP_CARD_TIMES", "1");
-    match mode {
-        "standard" => {
-            child.env("LARP_PC_RENDER_TIMES", "1");
-            child.env("LARP_PC_RENDER_TIMES_NAMED", "48");
-            child.env("LARP_HITCH_MS", "35");
-        }
+    match effective {
         "detailed" => {
             child.env("LARP_PC_RENDER_TIMES", "2");
             child.env("LARP_PC_RENDER_TIMES_NAMED", "64");
             child.env("LARP_HITCH_MS", "25");
         }
-        _ => {}
+        _ => {
+            child.env("LARP_PC_RENDER_TIMES", "1");
+            child.env("LARP_PC_RENDER_TIMES_NAMED", "48");
+            child.env("LARP_HITCH_MS", "35");
+        }
     }
 }
 
@@ -1326,6 +1350,9 @@ impl Runner {
             first.env(NATIVE_EMBED_ENV, &dir);
             embed_dir = Some(dir);
         }
+        if kind == Kind::Play {
+            rotate_launcher_log(&logs);
+        }
         let log = OpenOptions::new()
             .create(true)
             .append(true)
@@ -1364,6 +1391,7 @@ impl Runner {
         });
         let runner = self.clone();
         output.message(format!("Starting {}", kind.label()));
+        let session_started = Instant::now();
         thread::spawn(move || {
             output.note(format!(
                 "{} • {}",
@@ -1425,14 +1453,28 @@ impl Runner {
                     }
                 }
             };
+            let was_cancelled = active.cancelled;
+            let was_failed = output.status.failed;
             output.note(&message);
-            output.message(message);
+            output.message(message.clone());
             output
                 .app
                 .state::<crate::Launcher>()
                 .discord
                 .set_process_state(None, None);
             *active = Active::default();
+            drop(active);
+            if kind == Kind::Play {
+                let _ = output.app.emit(
+                    "play-session-ended",
+                    PlaySessionEnded {
+                        failed: was_failed,
+                        cancelled: was_cancelled,
+                        message,
+                        duration_secs: session_started.elapsed().as_secs(),
+                    },
+                );
+            }
         });
         Ok(())
     }
@@ -2715,13 +2757,17 @@ mod tests {
         let ft = logs.join("frame-times.log");
         let prev = logs.join("frame-times-prev.log");
         fs::write(&ft, "old").unwrap();
+        // Mandatory logging upgrades legacy "off" to standard telemetry automatically.
         apply_telemetry_env(&mut child, "off", &logs);
-        assert!(ft.is_file());
-        assert!(!prev.exists());
-
-        apply_telemetry_env(&mut child, "standard", &logs);
         assert!(!ft.exists());
         assert_eq!(fs::read_to_string(&prev).unwrap(), "old");
+        assert_eq!(get_env(&child, "LARP_CARD_TIMES").as_deref(), Some("1"));
+        assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES").as_deref(), Some("1"));
+
+        fs::write(&ft, "old2").unwrap();
+        apply_telemetry_env(&mut child, "standard", &logs);
+        assert!(!ft.exists());
+        assert_eq!(fs::read_to_string(&prev).unwrap(), "old2");
         assert_eq!(get_env(&child, "LARP_CARD_TIMES").as_deref(), Some("1"));
         assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES").as_deref(), Some("1"));
         assert_eq!(get_env(&child, "LARP_PC_RENDER_TIMES_NAMED").as_deref(), Some("48"));

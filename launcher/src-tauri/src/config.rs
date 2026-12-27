@@ -271,7 +271,7 @@ impl Default for LaunchOptions {
             rcas_tiled: true,
             lighting_split: "on".into(),
             async_bvh_builds: "on".into(),
-            perf_telemetry: "off".into(),
+            perf_telemetry: "standard".into(),
             keep_mod_job_hooks: true,
         }
     }
@@ -827,7 +827,7 @@ fn tri_mode_supported(value: &str) -> bool {
 }
 
 fn perf_telemetry_supported(value: &str) -> bool {
-    matches!(value, "off" | "standard" | "detailed")
+    matches!(value, "standard" | "detailed")
 }
 
 fn console_supported(value: &str) -> bool {
@@ -1679,7 +1679,7 @@ mod tests {
         assert!(defaults.rcas_tiled);
         assert_eq!(defaults.lighting_split, "on");
         assert_eq!(defaults.async_bvh_builds, "on");
-        assert_eq!(defaults.perf_telemetry, "off");
+        assert_eq!(defaults.perf_telemetry, "standard");
         assert!(defaults.keep_mod_job_hooks);
 
         let mut cfg = Config::initial(dir.path());
@@ -1731,6 +1731,6 @@ mod tests {
         assert_eq!(repaired.rt_ultra, "off");
         assert_eq!(repaired.lighting_split, "on");
         assert_eq!(repaired.async_bvh_builds, "on");
-        assert_eq!(repaired.perf_telemetry, "off");
+        assert_eq!(repaired.perf_telemetry, "standard");
     }
 }

@@ -82,12 +82,14 @@ import type {
   Package,
   PathCheckState,
   Paths,
+  PlaySessionEnded,
   PresetId,
   ProcessKind,
   ProcessStatus,
   PromptStyle,
   RuntimeProgress,
   SaveSource,
+  SendLogReportResult,
   SetupCheck,
   SettingsTab,
   ShaderStats,
@@ -226,6 +228,11 @@ let updateProgress: UpdateProgress | undefined
 let updateDismissed = false
 let updateModalOpen = false
 let updateModalShownFor: string | null = null
+let logReportModalOpen = false
+let logReportSession: PlaySessionEnded | null = null
+let logReportSending = false
+let logReportResult: SendLogReportResult | null = null
+let logReportNote = ''
 let oneClickBusy = false
 let oneClickStep = ''
 let oneClickPct: number | null = null
@@ -4253,6 +4260,7 @@ function renderConsole(): string {
             <span>Auto-scroll</span>
           </button>
           <button type="button" class="btn sm" id="copy-logs-btn" data-action="copy-logs">${icons.copy}<span>Copy</span></button>
+          <button type="button" class="btn sm primary" data-action="open-log-report"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Send Logs to Dev</span></button>
           <button type="button" class="btn sm" data-action="clear-logs">Clear</button>
           <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
           <button type="button" class="btn sm" data-action="support-bundle" title="Anonymized report to paste when asking for help: versions, hardware, settings, LARP_* values, and the last game session (key lines, every warning and error with its count, last 300 log lines)">${icons.copy}<span>Copy Support Bundle</span><span class="exp-badge">Experimental</span></button>
@@ -6589,6 +6597,23 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       updateModalOpen = false
       drawUpdateUi()
       break
+    case 'open-log-report':
+      openLogReportModal({
+        failed: Boolean(process?.failed),
+        cancelled: false,
+        message: process?.message || 'Manual diagnostic log submission',
+        durationSecs: 0,
+      })
+      break
+    case 'submit-dev-logs':
+      await submitDevLogs()
+      break
+    case 'dismiss-log-report':
+      if (!logReportSending) {
+        logReportModalOpen = false
+        drawLogReportModal()
+      }
+      break
     case 'oneclick-optimize-install':
       await runOneClickOptimizeAndInstall()
       break
@@ -6728,6 +6753,132 @@ function drawUpdateUi(): void {
   }
 }
 
+const uploadIconSvg =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>'
+
+function openLogReportModal(session: PlaySessionEnded): void {
+  logReportSession = session
+  logReportSending = false
+  logReportResult = null
+  logReportNote = ''
+  logReportModalOpen = true
+  drawLogReportModal()
+}
+
+function drawLogReportModal(): void {
+  const modal = el('log-report-modal')
+  const backdrop = el('log-report-backdrop')
+  if (!modal || !backdrop) return
+  const show = logReportModalOpen && Boolean(logReportSession)
+  modal.classList.toggle('is-open', show)
+  backdrop.classList.toggle('is-open', show)
+  modal.setAttribute('aria-hidden', String(!show))
+  if (!show || !logReportSession) return
+
+  const crashed = logReportSession.failed
+  modal.classList.toggle('is-crash', crashed)
+  const errSummary = crashed && logReportSession.message ? logReportSession.message : ''
+  const result = logReportResult
+
+  let bodyHtml = ''
+  if (result?.sent) {
+    bodyHtml = `
+      <div class="rs-log-status ok">
+        <span class="dot ok"></span>
+        <span>Logs sent successfully (${esc(result.summaryLine)}). Thank you for helping improve R&amp;S Studio!</span>
+      </div>
+      <div class="rs-update-actions">
+        <button type="button" class="rs-update-primary-btn" data-action="dismiss-log-report">
+          ${icons.check}<span>Done</span>
+        </button>
+      </div>`
+  } else {
+    const errBox = result?.error
+      ? `<div class="rs-log-status bad"><span class="dot bad"></span><span>${esc(result.error)}</span></div>`
+      : ''
+    const crashDetail = errSummary
+      ? `<div class="rs-log-crash-box" data-no-i18n>${esc(errSummary.slice(0, 320))}</div>`
+      : ''
+    bodyHtml = `
+      ${crashDetail}
+      ${errBox}
+      <div class="rs-log-note-wrap">
+        <input
+          type="text"
+          id="log-report-note"
+          class="rs-log-note-input"
+          maxlength="240"
+          placeholder="Optional note (e.g. crashed when opening shop / stutter at intro…)"
+          value="${esc(logReportNote)}"
+          ${logReportSending ? 'disabled' : ''}
+        />
+      </div>
+      <div class="rs-update-actions">
+        <button type="button" class="rs-update-primary-btn${crashed ? ' is-crash' : ''}" data-action="submit-dev-logs"${logReportSending ? ' disabled' : ''}>
+          ${logReportSending ? '<span class="rs-spinner"></span><span>Compressing &amp; Sending Logs…</span>' : `${uploadIconSvg}<span>${result?.error ? 'Retry Sending Logs' : 'Send Logs to Developer'}</span>`}
+        </button>
+        <div class="rs-log-sub-actions">
+          <button type="button" class="rs-update-later-btn" data-action="open-logs"${logReportSending ? ' disabled' : ''}>Open Logs Folder</button>
+          <span class="rs-log-sep">·</span>
+          <button type="button" class="rs-update-later-btn" data-action="dismiss-log-report"${logReportSending ? ' disabled' : ''}>Later</button>
+        </div>
+      </div>`
+  }
+
+  modal.innerHTML = `
+    <div class="rs-update-logo-ring${crashed ? ' is-crash' : ''}">
+      <img src="${rsMarkUrl}" alt="R&amp;S Studio" draggable="false" />
+    </div>
+    <div class="rs-update-kicker${crashed ? ' is-crash' : ''}">
+      <span class="dot ${crashed ? 'bad' : 'live'}"></span>
+      <span>${crashed ? 'Crash / Unexpected Exit Detected' : 'Session Finished · Help Improve Performance'}</span>
+    </div>
+    <h2 class="rs-update-title" id="log-report-title">${crashed ? 'Game Crashed — Send Logs to Developer' : 'Send Session Logs to Developer'}</h2>
+    <p class="rs-update-sub">${
+      crashed
+        ? 'Send a compact, anonymized log archive (.zip) to the R&amp;S Studio developer so we can inspect the crash and ship a fix. Windows usernames and personal paths are automatically hidden (<USER>).'
+        : 'Send a compact, anonymized performance log (.zip) with FPS, VRAM, shader and frame-time telemetry to the developer so we can keep optimizing R&amp;S Studio. Personal paths are hidden (<USER>).'
+    }</p>
+    ${bodyHtml}`
+
+  const noteInput = el<HTMLInputElement>('log-report-note')
+  noteInput?.addEventListener('input', () => {
+    logReportNote = noteInput.value
+  })
+}
+
+async function submitDevLogs(): Promise<void> {
+  if (logReportSending || !logReportSession) return
+  const noteInput = el<HTMLInputElement>('log-report-note')
+  if (noteInput) logReportNote = noteInput.value
+  logReportSending = true
+  logReportResult = null
+  drawLogReportModal()
+  try {
+    const res = await invoke<SendLogReportResult>('send_dev_logs', {
+      failed: logReportSession.failed,
+      exitMessage: logReportSession.message || '',
+      userNote: logReportNote.trim(),
+    })
+    logReportResult = res
+    if (res.sent) {
+      setNotice(`Logs sent to developer (${res.summaryLine}). Thank you!`, false)
+    }
+  } catch (error) {
+    logReportResult = {
+      sent: false,
+      archivePath: '',
+      sizeBytes: 0,
+      summaryLine: '',
+      statusCode: null,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    logReportSending = false
+    drawLogReportModal()
+  }
+}
+
 async function checkForUpdates(manual: boolean): Promise<void> {
   if (updateChecking || updateInstalling) return
   if (manual && updateInfo?.updateAvailable) {
@@ -6808,6 +6959,11 @@ function wireEvents(): void {
     if (target.id === 'update-modal-backdrop' && !updateInstalling) {
       updateModalOpen = false
       drawUpdateUi()
+      return
+    }
+    if (target.id === 'log-report-backdrop' && !logReportSending) {
+      logReportModalOpen = false
+      drawLogReportModal()
       return
     }
 
@@ -7095,6 +7251,12 @@ function wireEvents(): void {
         }
         const token = domKeyToToken(event)
         if (token) commitCapturedKey(token)
+        return
+      }
+      if (event.key === 'Escape' && logReportModalOpen && !logReportSending) {
+        event.preventDefault()
+        logReportModalOpen = false
+        drawLogReportModal()
         return
       }
       if (event.key === 'Escape' && updateModalOpen && !updateInstalling) {
@@ -7629,7 +7791,10 @@ function mountShell(): void {
     </section>
 
     <div class="rs-update-backdrop" id="update-modal-backdrop"></div>
-    <section class="rs-update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title" aria-hidden="true"></section>`
+    <section class="rs-update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title" aria-hidden="true"></section>
+
+    <div class="rs-update-backdrop rs-log-backdrop" id="log-report-backdrop"></div>
+    <section class="rs-update-modal rs-log-modal" id="log-report-modal" role="dialog" aria-modal="true" aria-labelledby="log-report-title" aria-hidden="true"></section>`
 }
 
 let hardwareAsked = false
@@ -7782,6 +7947,13 @@ async function main(): Promise<void> {
     listen<UpdateProgress>('update-progress', ({ payload }) => {
       updateProgress = payload
       drawUpdateUi()
+    }),
+    listen<PlaySessionEnded>('play-session-ended', ({ payload }) => {
+      // Always prompt on crash/failure, and after every normal play session
+      // (skip only an immediate manual cancel before the game even launched).
+      if (payload.failed || !payload.cancelled || payload.durationSecs >= 8) {
+        openLogReportModal(payload)
+      }
     }),
     listen<DiscordRpcStatus>('discord-rpc-status', ({ payload }) => {
       discordStatus = payload

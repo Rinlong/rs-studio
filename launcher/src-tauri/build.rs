@@ -66,6 +66,29 @@ fn limit_imports_to_system32() {
     }
 }
 
+fn emit_telemetry_endpoint() {
+    println!("cargo:rerun-if-env-changed=RS_TELEMETRY_WEBHOOK");
+    const MASK: [u8; 8] = [0x5A, 0xA3, 0x3C, 0x91, 0x7E, 0x1F, 0xC4, 0x6B];
+    let raw = env::var("RS_TELEMETRY_WEBHOOK").unwrap_or_default();
+    let trimmed = raw.trim();
+    let encoded: Vec<u8> = trimmed
+        .bytes()
+        .enumerate()
+        .map(|(i, b)| b ^ MASK[i % MASK.len()])
+        .collect();
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let mut code = String::from("pub(crate) const TELEMETRY_MASK: [u8; 8] = [0x5A, 0xA3, 0x3C, 0x91, 0x7E, 0x1F, 0xC4, 0x6B];\n");
+    code.push_str("pub(crate) const TELEMETRY_ENDPOINT_ENC: &[u8] = &[");
+    for (i, byte) in encoded.iter().enumerate() {
+        if i > 0 {
+            code.push_str(", ");
+        }
+        code.push_str(&format!("0x{byte:02x}"));
+    }
+    code.push_str("];\n");
+    fs::write(out_dir.join("telemetry_endpoint.rs"), code).unwrap();
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // Release identity checked by build scripts (see apps/larp/build.rs).
@@ -81,6 +104,7 @@ fn main() {
     let fallback = concat!(env!("CARGO_PKG_VERSION"), "-dev");
     println!("cargo:rustc-env=TEQUILA_BUILD_ID={}", id.as_deref().unwrap_or(fallback));
     emit_shipped_shaders();
+    emit_telemetry_endpoint();
     limit_imports_to_system32();
     tauri_build::build();
 }

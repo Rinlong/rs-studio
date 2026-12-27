@@ -33,6 +33,7 @@ mod settings;
 mod shaders;
 mod share;
 mod support;
+mod telemetry;
 mod updater;
 mod viethoa;
 
@@ -793,6 +794,34 @@ fn support_bundle(state: State<'_, Launcher>) -> Reply<SupportBundle> {
     })())
 }
 
+#[tauri::command]
+async fn send_dev_logs(
+    state: State<'_, Launcher>,
+    failed: bool,
+    exit_message: String,
+    user_note: String,
+) -> Reply<telemetry::SendReportResult> {
+    let base = state.base.clone();
+    let env = state.runner.last_launch_env();
+    let result = async_runtime::spawn_blocking(move || {
+        let config = Config::load(&base).unwrap_or_else(|_| Config::initial(&base));
+        let hardware = hardware::detect();
+        telemetry::send_report(
+            &base,
+            &config,
+            &hardware,
+            &env,
+            env!("TEQUILA_BUILD_ID"),
+            failed,
+            &exit_message,
+            &user_note,
+        )
+    })
+    .await
+    .map_err(|e| format!("Log upload worker failed: {e}"))?;
+    reply(result)
+}
+
 /// The build's identity (`build.rs`), kept in the executable as
 /// `TEQUILA-BUILD-ID:<id>;`.
 #[used]
@@ -944,6 +973,7 @@ fn main() {
             install_update,
             open_logs,
             support_bundle,
+            send_dev_logs,
             open_link,
             discord_rpc_status,
             open_discord_regions,

@@ -6641,6 +6641,119 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   color: #f1f5f9;
 }
 
+/* Centered Post-Session / Crash Developer Log Report Modal */
+.rs-log-backdrop {
+  z-index: 1204;
+}
+
+.rs-log-modal {
+  z-index: 1205;
+  width: min(520px, calc(100vw - 36px));
+}
+
+.rs-log-modal.is-crash {
+  border-color: rgba(239, 68, 68, 0.36);
+  box-shadow:
+    0 32px 84px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(239, 68, 68, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rs-update-logo-ring.is-crash {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.36);
+}
+
+.rs-update-kicker.is-crash {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.32);
+  color: #fecaca;
+}
+
+.rs-log-crash-box {
+  margin-top: 14px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.09);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: #fca5a5;
+  font: 500 12.5px/1.45 var(--font-mono, ui-monospace, monospace);
+  text-align: left;
+  word-break: break-word;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.rs-log-note-wrap {
+  margin-top: 16px;
+}
+
+.rs-log-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #f1f5f9;
+  font: 500 13.5px/1.2 var(--font-sans);
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.rs-log-note-input::placeholder {
+  color: rgba(148, 163, 184, 0.68);
+}
+
+.rs-log-note-input:focus {
+  border-color: rgba(59, 130, 246, 0.65);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.rs-update-primary-btn.is-crash {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.rs-update-primary-btn.is-crash:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+.rs-log-status {
+  margin-top: 16px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font: 600 13.5px/1.4 var(--font-sans);
+}
+
+.rs-log-status.ok {
+  background: rgba(34, 197, 94, 0.13);
+  border: 1px solid rgba(34, 197, 94, 0.34);
+  color: #86efac;
+}
+
+.rs-log-status.bad {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  color: #fca5a5;
+}
+
+.rs-log-sub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rs-log-sep {
+  color: rgba(148, 163, 184, 0.4);
+  font-size: 12px;
+}
+
 /* ============================================================================
  * Hero 1-Click Optimize & Core Runtimes Button (Unified Frosted Pill)
  * ============================================================================ */

@@ -139,10 +139,26 @@ export interface LaunchOptions {
   lightingSplit: string
   /** Async BVH builds mode: `auto`, `on`, or `off`. */
   asyncBvhBuilds: string
-  /** Performance & GPU timing telemetry: `off`, `standard`, or `detailed`. */
+  /** Performance & GPU timing telemetry: `standard` (mandatory default) or `detailed`. */
   perfTelemetry: string
   /** Keep CPU job-system optimizations (`LARP_MODS_KEEP_JOB_HOOKS=1`) even when third-party mods are enabled. */
   keepModJobHooks: boolean
+}
+
+export interface PlaySessionEnded {
+  failed: boolean
+  cancelled: boolean
+  message: string
+  durationSecs: number
+}
+
+export interface SendLogReportResult {
+  sent: boolean
+  archivePath: string
+  sizeBytes: number
+  summaryLine: string
+  statusCode: number | null
+  error: string | null
 }
 
 export interface Theme {
