@@ -262,6 +262,7 @@ fn build_diagnostic_zip(
     build_id: &str,
     failed: bool,
     exit_message: &str,
+    experience: &str,
     user_note: &str,
 ) -> Result<(Vec<u8>, PathBuf, EmbedMeta)> {
     let anonymizer = Anonymizer::from_env();
@@ -395,6 +396,21 @@ fn build_diagnostic_zip(
             "inline": false
         }),
     ];
+    let exp_label = match experience.trim() {
+        "smooth" => Some("🟢 Rất mượt (Smooth)".to_owned()),
+        "okay" => Some("🔵 Ổn định (Playable)".to_owned()),
+        "stutter" => Some("🟠 Hơi giật / Lag (Lag / Stutter)".to_owned()),
+        "crash" => Some("🔴 Lỗi / Văng game (Bug / Crash)".to_owned()),
+        other if !other.is_empty() => Some(clip_embed(&anonymizer.clean(other), 120)),
+        _ => None,
+    };
+    if let Some(exp) = exp_label {
+        fields.push(serde_json::json!({
+            "name": "Trải nghiệm người chơi",
+            "value": exp,
+            "inline": false
+        }));
+    }
     if !clean_note.trim().is_empty() {
         fields.push(serde_json::json!({
             "name": "Ghi chú người chơi",
@@ -467,6 +483,7 @@ pub fn send_report(
     build_id: &str,
     failed: bool,
     exit_message: &str,
+    experience: &str,
     user_note: &str,
 ) -> Result<SendReportResult> {
     let (zip_bytes, archive_path, meta) = build_diagnostic_zip(
@@ -477,6 +494,7 @@ pub fn send_report(
         build_id,
         failed,
         exit_message,
+        experience,
         user_note,
     )?;
     let size_bytes = zip_bytes.len() as u64;
@@ -526,9 +544,9 @@ pub fn send_report(
                 })
             } else {
                 let err_msg = match status {
-                    429 => "Máy chủ đang bận (rate limit). Hãy thử lại sau vài giây.".into(),
-                    413 => "Tệp log vượt giới hạn kích thước. Hãy gửi tệp .zip đã lưu thủ công.".into(),
-                    _ => format!("Không thể gửi tự động (HTTP {status}). Tệp .zip đã được lưu sẵn trong thư mục logs."),
+                    429 => "Server is busy (rate limit). Please try again in a few seconds.".into(),
+                    413 => "Log archive exceeded size limit. Please share the saved .zip file manually.".into(),
+                    _ => format!("Could not send automatically (HTTP {status}). The .zip archive was saved in your logs folder."),
                 };
                 Ok(SendReportResult {
                     sent: false,
@@ -546,7 +564,7 @@ pub fn send_report(
             size_bytes,
             summary_line: meta.summary_line,
             status_code: None,
-            error: Some("Không có kết nối mạng hoặc hết thời gian chờ. Tệp .zip đã được lưu trong thư mục logs.".into()),
+            error: Some("No internet connection or upload timed out. The .zip archive was saved in your logs folder.".into()),
         }),
     }
 }
@@ -603,6 +621,7 @@ mod tests {
             env!("TEQUILA_BUILD_ID"),
             false,
             "Play finished (live v0.9.5 telemetry verification test)",
+            "smooth",
             "Kiểm thử tự động tính năng gửi Logs 1-Click trước khi publish v0.9.5",
         )
         .unwrap();

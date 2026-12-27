@@ -799,10 +799,12 @@ async fn send_dev_logs(
     state: State<'_, Launcher>,
     failed: bool,
     exit_message: String,
+    experience: Option<String>,
     user_note: String,
 ) -> Reply<telemetry::SendReportResult> {
     let base = state.base.clone();
     let env = state.runner.last_launch_env();
+    let exp = experience.unwrap_or_default();
     let result = async_runtime::spawn_blocking(move || {
         let config = Config::load(&base).unwrap_or_else(|_| Config::initial(&base));
         let hardware = hardware::detect();
@@ -814,6 +816,7 @@ async fn send_dev_logs(
             env!("TEQUILA_BUILD_ID"),
             failed,
             &exit_message,
+            &exp,
             &user_note,
         )
     })

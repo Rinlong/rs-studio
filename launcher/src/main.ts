@@ -9,7 +9,7 @@ import ps5ProStageUrl from './assets/ps5pro-stage.jpg'
 import vietQrRinUrl from './assets/vietqr-rin.jpg'
 import { version as packageVersion } from '../package.json'
 import { initLiquidGlass } from './liquid-glass'
-import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, watchDom } from './i18n'
+import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, translateDom, watchDom } from './i18n'
 import { playSignatureSplash } from './splash'
 import {
   advancedEngineFields,
@@ -232,6 +232,7 @@ let logReportModalOpen = false
 let logReportSession: PlaySessionEnded | null = null
 let logReportSending = false
 let logReportResult: SendLogReportResult | null = null
+let logReportRating = ''
 let logReportNote = ''
 let oneClickBusy = false
 let oneClickStep = ''
@@ -6756,10 +6757,21 @@ function drawUpdateUi(): void {
 const uploadIconSvg =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>'
 
+const shieldCheckSvg =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
+
+const LOG_EXPERIENCE_OPTIONS: readonly { id: string; label: string; tone: string }[] = [
+  { id: 'smooth', label: 'Smooth', tone: 'good' },
+  { id: 'okay', label: 'Playable', tone: 'info' },
+  { id: 'stutter', label: 'Lag / Stutter', tone: 'warn' },
+  { id: 'crash', label: 'Bug / Crash', tone: 'bad' },
+]
+
 function openLogReportModal(session: PlaySessionEnded): void {
   logReportSession = session
   logReportSending = false
   logReportResult = null
+  logReportRating = session.failed ? 'crash' : ''
   logReportNote = ''
   logReportModalOpen = true
   drawLogReportModal()
@@ -6785,7 +6797,7 @@ function drawLogReportModal(): void {
     bodyHtml = `
       <div class="rs-log-status ok">
         <span class="dot ok"></span>
-        <span>Logs sent successfully (${esc(result.summaryLine)}). Thank you for helping improve R&amp;S Studio!</span>
+        <span>Logs sent successfully (${esc(result.summaryLine)}). Thank you for helping upgrade R&amp;S Studio!</span>
       </div>
       <div class="rs-update-actions">
         <button type="button" class="rs-update-primary-btn" data-action="dismiss-log-report">
@@ -6799,16 +6811,27 @@ function drawLogReportModal(): void {
     const crashDetail = errSummary
       ? `<div class="rs-log-crash-box" data-no-i18n>${esc(errSummary.slice(0, 320))}</div>`
       : ''
+    const expButtons = LOG_EXPERIENCE_OPTIONS.map(opt => {
+      const selected = logReportRating === opt.id
+      return `<button type="button" class="rs-log-exp-btn tone-${opt.tone}${selected ? ' is-selected' : ''}" data-log-rating="${opt.id}" aria-pressed="${selected}"${logReportSending ? ' disabled' : ''}>
+        <span class="rs-log-exp-dot" aria-hidden="true"></span>
+        <span>${opt.label}</span>
+      </button>`
+    }).join('')
     bodyHtml = `
       ${crashDetail}
       ${errBox}
+      <div class="rs-log-exp-box">
+        <div class="rs-log-exp-label">${crashed ? 'How was your gameplay before the crash?' : 'How was your gameplay experience in this session?'}</div>
+        <div class="rs-log-exp-row">${expButtons}</div>
+      </div>
       <div class="rs-log-note-wrap">
         <input
           type="text"
           id="log-report-note"
           class="rs-log-note-input"
           maxlength="240"
-          placeholder="Optional note (e.g. crashed when opening shop / stutter at intro…)"
+          placeholder="Share your experience or note (e.g. smooth, lag in city…)"
           value="${esc(logReportNote)}"
           ${logReportSending ? 'disabled' : ''}
         />
@@ -6831,15 +6854,21 @@ function drawLogReportModal(): void {
     </div>
     <div class="rs-update-kicker${crashed ? ' is-crash' : ''}">
       <span class="dot ${crashed ? 'bad' : 'live'}"></span>
-      <span>${crashed ? 'Crash / Unexpected Exit Detected' : 'Session Finished · Help Improve Performance'}</span>
+      <span>${crashed ? 'Crash / Unexpected Exit Detected' : 'Session Finished · Help Improve Your Game'}</span>
     </div>
     <h2 class="rs-update-title" id="log-report-title">${crashed ? 'Game Crashed — Send Logs to Developer' : 'Send Session Logs to Developer'}</h2>
     <p class="rs-update-sub">${
       crashed
-        ? 'Send a compact, anonymized log archive (.zip) to the R&amp;S Studio developer so we can inspect the crash and ship a fix. Windows usernames and personal paths are automatically hidden (<USER>).'
-        : 'Send a compact, anonymized performance log (.zip) with FPS, VRAM, shader and frame-time telemetry to the developer so we can keep optimizing R&amp;S Studio. Personal paths are hidden (<USER>).'
+        ? 'Sorry for the interruption — how was your session before the crash? Sending this crash log helps the developer pinpoint the exact bug and upgrade your future gameplay experience. Zero personal information is ever exposed — your Windows username, personal file paths, and account data are automatically removed before sending.'
+        : 'How was your experience in the session you just played? Sending this performance log helps the developer optimize and upgrade your future gameplay experience — higher FPS, smoother pacing, and fewer stutters. Zero personal information is ever exposed — your Windows username, personal file paths, and account data are automatically removed before sending.'
     }</p>
+    <div class="rs-log-privacy-pill">
+      ${shieldCheckSvg}
+      <span>100% Private · Zero personal information is ever exposed</span>
+    </div>
     ${bodyHtml}`
+
+  translateDom(modal)
 
   const noteInput = el<HTMLInputElement>('log-report-note')
   noteInput?.addEventListener('input', () => {
@@ -6858,6 +6887,7 @@ async function submitDevLogs(): Promise<void> {
     const res = await invoke<SendLogReportResult>('send_dev_logs', {
       failed: logReportSession.failed,
       exitMessage: logReportSession.message || '',
+      experience: logReportRating,
       userNote: logReportNote.trim(),
     })
     logReportResult = res
@@ -6978,7 +7008,21 @@ function wireEvents(): void {
     if (moreMenuOpen && button.closest('#ps5-more-menu')) setMoreMenuOpen(false)
 
     try {
-      if (button.dataset.uiScale) {
+      if (button.dataset.logRating) {
+        if (!logReportSending) {
+          const picked = button.dataset.logRating
+          logReportRating = logReportRating === picked ? '' : picked
+          const modal = el('log-report-modal')
+          if (modal) {
+            for (const b of modal.querySelectorAll<HTMLButtonElement>('[data-log-rating]')) {
+              const sel = b.dataset.logRating === logReportRating
+              b.classList.toggle('is-selected', sel)
+              b.setAttribute('aria-pressed', String(sel))
+            }
+          }
+        }
+        return
+      } else if (button.dataset.uiScale) {
         writeUiScale(button.dataset.uiScale)
         for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
           b.setAttribute('aria-pressed', String(b.dataset.uiScale === button.dataset.uiScale))

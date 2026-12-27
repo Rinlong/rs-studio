@@ -6648,7 +6648,9 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 
 .rs-log-modal {
   z-index: 1205;
-  width: min(520px, calc(100vw - 36px));
+  width: min(564px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
 }
 
 .rs-log-modal.is-crash {
@@ -6657,6 +6659,112 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
     0 32px 84px rgba(0, 0, 0, 0.82),
     0 0 0 1px rgba(239, 68, 68, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rs-log-privacy-pill {
+  margin: 12px auto 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: rgba(34, 197, 94, 0.11);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #86efac;
+  font: 600 12px/1.25 var(--font-sans);
+}
+
+.rs-log-privacy-pill svg {
+  flex: none;
+  color: #4ade80;
+}
+
+.rs-log-exp-box {
+  margin-top: 15px;
+  text-align: left;
+}
+
+.rs-log-exp-label {
+  margin-bottom: 8px;
+  color: rgba(226, 232, 240, 0.86);
+  font: 600 12.5px/1.3 var(--font-sans);
+  text-align: center;
+}
+
+.rs-log-exp-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rs-log-exp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(226, 232, 240, 0.88);
+  font: 600 12px/1.15 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.rs-log-exp-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.rs-log-exp-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rs-log-exp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.rs-log-exp-btn.tone-good .rs-log-exp-dot { background: #22c55e; }
+.rs-log-exp-btn.tone-info .rs-log-exp-dot { background: #38bdf8; }
+.rs-log-exp-btn.tone-warn .rs-log-exp-dot { background: #f59e0b; }
+.rs-log-exp-btn.tone-bad .rs-log-exp-dot { background: #ef4444; }
+
+.rs-log-exp-btn.tone-good.is-selected {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.58);
+  color: #bbf7d0;
+}
+
+.rs-log-exp-btn.tone-info.is-selected {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #bae6fd;
+}
+
+.rs-log-exp-btn.tone-warn.is-selected {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.58);
+  color: #fde68a;
+}
+
+.rs-log-exp-btn.tone-bad.is-selected {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.58);
+  color: #fecaca;
+}
+
+@media (max-width: 520px) {
+  .rs-log-exp-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .rs-update-logo-ring.is-crash {
@@ -6685,7 +6793,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
 }
 
 .rs-log-note-wrap {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .rs-log-note-input {
