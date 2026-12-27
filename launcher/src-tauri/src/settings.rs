@@ -364,6 +364,86 @@ fn ps5_pro_values() -> Values {
 /// unlocks past 6.09 GiB only at >= 14 GiB), so PS5 Pro lowers texture
 /// streaming from `high` to `medium` below 14 GiB (e.g. 12 GB GPUs).
 const HIGH_STREAMING_MIN_VRAM_BYTES: u64 = 14 << 30;
+/// Dedicated VRAM ceiling for 6 GB-class GPUs (~5.8–6.0 GiB DXGI; matches Native PC `small_card` `< 7 GiB`).
+const SMALL_6G_VRAM_MAX_BYTES: u64 = 7 << 30;
+/// Dedicated VRAM ceiling for 8 GB-class GPUs (~7.7–8.0 GiB DXGI, cleanly below 10 GB RTX 3080 ~9.8 GiB).
+const MID_8G_VRAM_MAX_BYTES: u64 = 9_500 << 20;
+
+/// Tightens in-game VRAM-heavy graphics knobs for 6 GB (`< 7 GiB`) and 8 GB (`7–9.3 GiB`) GPUs
+/// across every hardware preset so dense downtown scenes never spill into shared system RAM.
+fn clamp_graphics_for_low_vram(values: &mut Values, profile_id: &str, vram_bytes: u64) {
+    if vram_bytes == 0 {
+        return;
+    }
+    if vram_bytes < SMALL_6G_VRAM_MAX_BYTES {
+        values.insert("texture_streaming_quality".into(), "low".into());
+        values.insert("texture_quality".into(), "medium".into());
+        values.insert("ped_max_texture_quality".into(), "medium".into());
+        values.insert("ped_prop_max_texture_quality".into(), "low".into());
+        values.insert("vehicle_max_texture_quality".into(), "medium".into());
+        values.insert("weapon_max_texture_quality".into(), "medium".into());
+        values.insert("vehicle_hd_count".into(), "0".into());
+        values.insert("bvh_quality".into(), "low".into());
+        values.insert("rt_directional_shadows".into(), "low".into());
+        values.insert("rt_local_shadows".into(), "low".into());
+        values.insert("rt_lod_light_shadows".into(), "off".into());
+        values.insert("rt_dynamic_shadows".into(), "off".into());
+        values.insert("hair_gpu_memory_budget".into(), "low".into());
+        values.insert("reflection_quality".into(), "low".into());
+        values.insert("mirror_quality".into(), "low".into());
+        values.insert("volumetrics_quality".into(), "low".into());
+        values.insert("volumetrics_lighting_quality".into(), "low".into());
+        values.insert("water_reflection_res_x".into(), "256".into());
+        values.insert("water_reflection_res_y".into(), "128".into());
+        values.insert("shadow_long_shadows".into(), "off".into());
+        values.insert("shadow_particle_shadows".into(), "off".into());
+        values.insert("map_msaa".into(), "off".into());
+        values.insert("ray_reconstruction".into(), "off".into());
+        values.insert("beer_rr".into(), "off".into());
+        values.insert("upscaler_mode".into(), "performance".into());
+        if profile_id == "low" {
+            values.insert("draw_scale".into(), "70%".into());
+            values.insert("crowd_density".into(), "50%".into());
+            values.insert("traffic_density".into(), "50%".into());
+        } else {
+            values.insert("draw_scale".into(), "80%".into());
+            values.insert("crowd_density".into(), "65%".into());
+            values.insert("traffic_density".into(), "65%".into());
+        }
+        return;
+    }
+    if vram_bytes < MID_8G_VRAM_MAX_BYTES {
+        match profile_id {
+            "medium" => {
+                values.insert("texture_streaming_quality".into(), "low".into());
+                values.insert("ped_max_texture_quality".into(), "high".into());
+                values.insert("vehicle_max_texture_quality".into(), "high".into());
+                values.insert("vehicle_hd_count".into(), "1".into());
+                values.insert("hair_gpu_memory_budget".into(), "low".into());
+                values.insert("rt_dynamic_shadows".into(), "off".into());
+                values.insert("shadow_particle_shadows".into(), "off".into());
+                values.insert("map_msaa".into(), "off".into());
+            }
+            "ps5_pro" | "ultra" => {
+                values.insert("texture_streaming_quality".into(), "low".into());
+                values.insert("bvh_quality".into(), "medium".into());
+                values.insert("ped_max_texture_quality".into(), "high".into());
+                values.insert("ped_prop_max_texture_quality".into(), "high".into());
+                values.insert("vehicle_max_texture_quality".into(), "high".into());
+                values.insert("vehicle_hd_count".into(), "1".into());
+                values.insert("hair_gpu_memory_budget".into(), "low".into());
+                values.insert("reflection_quality".into(), "medium".into());
+                values.insert("mirror_quality".into(), "medium".into());
+                values.insert("rt_dynamic_shadows".into(), "off".into());
+                values.insert("map_msaa".into(), "off".into());
+                values.insert("ray_reconstruction".into(), "off".into());
+                values.insert("beer_rr".into(), "off".into());
+                values.insert("upscaler_mode".into(), "balanced".into());
+            }
+            _ => {}
+        }
+    }
+}
 
 /// Adapts the PS5 Pro preset to the detected GPU vendor and VRAM so non-NVIDIA
 /// GPUs get native upscalers (`fsr` / `xess`), `ray_reconstruction = on` is
@@ -380,6 +460,7 @@ fn ps5_pro_values_for(gpu: Option<GpuPresetProfile>) -> Values {
         values.insert("ped_prop_max_texture_quality".into(), "high".into());
         values.insert("vehicle_max_texture_quality".into(), "high".into());
     }
+    clamp_graphics_for_low_vram(&mut values, "ps5_pro", vram_bytes);
     match gpu.as_ref() {
         Some(g) if g.vendor_id == VENDOR_NVIDIA => {
             if !nvidia_supports_dlss_fg(&g.name) {
@@ -780,20 +861,22 @@ pub const ULTRA_PROFILE_PRESET: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile>) -> Result<(Values, &'static str)> {
+    let vram_bytes = gpu.as_ref().map(|g| g.vram_bytes).unwrap_or(0);
+    let low_vram_console = vram_bytes > 0 && vram_bytes < MID_8G_VRAM_MAX_BYTES;
     if id == "ps5_pro" {
         let mut v = ps5_pro_values_for(gpu);
         v.insert("upscaler_sharpening".into(), "0.2".into());
         v.insert("upscaler_sharpener".into(), "rcas".into());
-        return Ok((v, "series-x"));
+        return Ok((v, if low_vram_console { "series-s" } else { "series-x" }));
     }
-    let (table, console) = match id {
+    let (table, default_console) = match id {
         "low" => (LOW_PROFILE_PRESET, "series-s"),
         "medium" => (MEDIUM_PROFILE_PRESET, "series-x"),
         "ultra" => (ULTRA_PROFILE_PRESET, "series-x"),
         _ => anyhow::bail!("Unknown hardware profile: {id}"),
     };
+    let console = if low_vram_console { "series-s" } else { default_console };
     let mut values: Values = table.iter().map(|&(k, v)| (k.into(), v.into())).collect();
-    let vram_bytes = gpu.as_ref().map(|g| g.vram_bytes).unwrap_or(0);
     match gpu.as_ref() {
         Some(g) if g.vendor_id == VENDOR_NVIDIA => {
             values.insert("upscaler".into(), "dlss".into());
@@ -839,6 +922,7 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
         values.insert("vehicle_max_texture_quality".into(), "high".into());
         values.insert("vehicle_hd_count".into(), "2".into());
     }
+    clamp_graphics_for_low_vram(&mut values, id, vram_bytes);
     Ok((values, console))
 }
 
@@ -849,6 +933,9 @@ pub(crate) fn apply_hardware_profile_for(
     gpu: Option<GpuPresetProfile>,
 ) -> Result<(Values, &'static str)> {
     let vram_bytes = gpu.as_ref().map_or(0, |g| g.vram_bytes);
+    let is_6g = vram_bytes > 0 && vram_bytes < SMALL_6G_VRAM_MAX_BYTES;
+    let is_8g = vram_bytes >= SMALL_6G_VRAM_MAX_BYTES && vram_bytes < MID_8G_VRAM_MAX_BYTES;
+    let is_10g = vram_bytes >= MID_8G_VRAM_MAX_BYTES && vram_bytes < RR_PRESET_MIN_VRAM_BYTES;
     let has_11g_vram = vram_bytes >= RR_PRESET_MIN_VRAM_BYTES;
     let has_14g_vram = vram_bytes >= HIGH_STREAMING_MIN_VRAM_BYTES;
     let dlss_fg_ok = gpu
@@ -897,17 +984,31 @@ pub(crate) fn apply_hardware_profile_for(
     }
     match profile_id {
         "low" => {
-            config.launch.kept_mips_mb = Some(256);
+            config.launch.kept_mips_mb = Some(if is_6g { 128 } else if is_8g { 192 } else { 256 });
             config.launch.texture_policy = Some("vram".into());
-            config.launch.stream_budget = Some(3600);
+            config.launch.stream_budget = Some(if is_6g { 2048 } else if is_8g { 3072 } else { 3600 });
             config.launch.raw_shadows = "off".into();
             config.launch.rt_ultra = "off".into();
             config.launch.aniso_all = false;
         }
         "medium" => {
-            config.launch.kept_mips_mb = Some(512);
+            config.launch.kept_mips_mb = Some(if is_6g {
+                128
+            } else if is_8g || is_10g {
+                256
+            } else {
+                512
+            });
             config.launch.texture_policy = Some("vram".into());
-            config.launch.stream_budget = None;
+            config.launch.stream_budget = if is_6g {
+                Some(2048)
+            } else if is_8g {
+                Some(3400)
+            } else if is_10g {
+                Some(4096)
+            } else {
+                None
+            };
             config.launch.raw_shadows = "off".into();
             config.launch.rt_ultra = "off".into();
             config.launch.aniso_all = false;
@@ -918,9 +1019,17 @@ pub(crate) fn apply_hardware_profile_for(
                 config.launch.texture_policy = None;
                 config.launch.stream_budget = None;
             } else {
-                config.launch.kept_mips_mb = Some(256);
+                config.launch.kept_mips_mb = Some(if is_6g { 128 } else { 256 });
                 config.launch.texture_policy = Some("vram".into());
-                config.launch.stream_budget = Some(if has_11g_vram { 4608 } else { 3600 });
+                config.launch.stream_budget = Some(if has_11g_vram {
+                    4608
+                } else if is_10g {
+                    4096
+                } else if is_6g {
+                    2048
+                } else {
+                    3600
+                });
             }
             config.launch.aniso_all = true;
             config.launch.raw_shadows = if is_nvidia_12g { "sun" } else { "off" }.into();
@@ -932,9 +1041,23 @@ pub(crate) fn apply_hardware_profile_for(
                 config.launch.texture_policy = Some("full".into());
                 config.launch.stream_budget = None;
             } else {
-                config.launch.kept_mips_mb = Some(if has_11g_vram { 512 } else { 256 });
+                config.launch.kept_mips_mb = Some(if has_11g_vram {
+                    512
+                } else if is_6g {
+                    128
+                } else {
+                    256
+                });
                 config.launch.texture_policy = Some("vram".into());
-                config.launch.stream_budget = Some(if has_11g_vram { 4608 } else { 3600 });
+                config.launch.stream_budget = Some(if has_11g_vram {
+                    4608
+                } else if is_10g {
+                    4096
+                } else if is_6g {
+                    2048
+                } else {
+                    3600
+                });
             }
             config.launch.aniso_all = true;
             config.launch.raw_shadows = if is_nvidia_12g { "both" } else { "off" }.into();
@@ -1692,5 +1815,71 @@ mod tests {
         assert_eq!(ultra16["vehicle_hd_count"], "6");
         assert_eq!(cfg.launch.stream_budget, None);
         assert_eq!(cfg.launch.kept_mips_mb, Some(2048));
+    }
+
+    #[test]
+    fn low_vram_6gb_and_8gb_guards_prevent_overflow_across_all_profiles() {
+        let rtx3060m_6g = Some(make_gpu(VENDOR_NVIDIA, 6 << 30, "NVIDIA GeForce RTX 3060 Laptop GPU"));
+        let rtx4060_8g = Some(make_gpu(VENDOR_NVIDIA, 8 << 30, "NVIDIA GeForce RTX 4060"));
+        let rtx3080_10g = Some(make_gpu(VENDOR_NVIDIA, 10 << 30, "NVIDIA GeForce RTX 3080"));
+        let temp = tempfile::tempdir().unwrap();
+
+        // 6 GB GPU: always series-s, 2048 MiB stream cap, 128 MiB kept-mips, medium textures,
+        // 0 HD vehicles, performance upscaler, and every key valid across all 4 profiles.
+        for profile in ["low", "medium", "ps5_pro", "ultra"] {
+            let mut cfg = crate::config::Config::default();
+            let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx3060m_6g.clone()).unwrap();
+            assert_eq!(console, "series-s", "6GB {profile}");
+            assert_eq!(cfg.launch.console, "series-s", "6GB {profile}");
+            assert_eq!(cfg.launch.stream_budget, Some(2048), "6GB {profile}");
+            assert_eq!(cfg.launch.kept_mips_mb, Some(128), "6GB {profile}");
+            assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"), "6GB {profile}");
+            assert!(!cfg.launch.use_mfg_unlocker, "RTX 3060 Laptop must not enable MFGUnlocker");
+            assert_eq!(vals["texture_streaming_quality"], "low", "6GB {profile}");
+            assert_eq!(vals["texture_quality"], "medium", "6GB {profile}");
+            assert_eq!(vals["vehicle_hd_count"], "0", "6GB {profile}");
+            assert_eq!(vals["upscaler_mode"], "performance", "6GB {profile}");
+            assert_eq!(vals["ray_reconstruction"], "off", "6GB {profile}");
+            assert_eq!(vals["water_reflection_res_x"], "256", "6GB {profile}");
+            assert_eq!(vals["water_reflection_res_y"], "128", "6GB {profile}");
+            assert!(
+                vals.iter().all(|(k, v)| valid_choice(k, v)),
+                "6GB {profile} wrote an invalid choice: {vals:?}"
+            );
+        }
+
+        // 8 GB GPU: series-s across profiles, tight 3072/3400/3600 MiB stream caps,
+        // no ultra ped/vehicle textures, 1 HD vehicle, RR off.
+        for (profile, expected_stream, expected_kept) in [
+            ("low", 3072u64, 192u64),
+            ("medium", 3400, 256),
+            ("ps5_pro", 3600, 256),
+            ("ultra", 3600, 256),
+        ] {
+            let mut cfg = crate::config::Config::default();
+            let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx4060_8g.clone()).unwrap();
+            assert_eq!(console, "series-s", "8GB {profile}");
+            assert_eq!(cfg.launch.stream_budget, Some(expected_stream), "8GB {profile}");
+            assert_eq!(cfg.launch.kept_mips_mb, Some(expected_kept), "8GB {profile}");
+            assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"), "8GB {profile}");
+            assert_eq!(vals["texture_streaming_quality"], "low", "8GB {profile}");
+            assert_eq!(vals["ped_max_texture_quality"], "high", "8GB {profile}");
+            assert_eq!(vals["vehicle_max_texture_quality"], "high", "8GB {profile}");
+            assert_eq!(vals["vehicle_hd_count"], "1", "8GB {profile}");
+            assert_eq!(vals["ray_reconstruction"], "off", "8GB {profile}");
+            assert!(
+                vals.iter().all(|(k, v)| valid_choice(k, v)),
+                "8GB {profile} wrote an invalid choice: {vals:?}"
+            );
+        }
+
+        // 10 GB GPU on Medium/PS5 Pro keeps series-x with bounded 4096 MiB stream & 256 MiB kept-mips.
+        for profile in ["medium", "ps5_pro"] {
+            let mut cfg = crate::config::Config::default();
+            let (_, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx3080_10g.clone()).unwrap();
+            assert_eq!(console, "series-x", "10GB {profile}");
+            assert_eq!(cfg.launch.stream_budget, Some(4096), "10GB {profile}");
+            assert_eq!(cfg.launch.kept_mips_mb, Some(256), "10GB {profile}");
+        }
     }
 }

@@ -587,10 +587,50 @@ fn update_shader_name(name: &str) -> bool {
         )
 }
 
-/// Relative path allowed to be extracted from a TEQUILA release archive.
+fn allowed_mod_core_entry(trimmed: &str) -> bool {
+    matches!(
+        trimmed,
+        "vise_core.dll"
+            | "xinput1_4.dll"
+            | "vise.ini"
+            | "vise-bundle.json"
+            | "profiles/1.0.2.1.json"
+            | "profiles/natives.1.0.2.1.json"
+            | "plugins/vise-luau.asi"
+            | "plugins/vise-textures.asi"
+            | "plugins/vise-vfs.asi"
+            | "mods/ViceHook.dll"
+            | "mods/ViceHook.ini"
+            | "native/vise_core.dll"
+            | "native/xinput1_4.dll"
+            | "native/vise.ini"
+            | "native/vise-bundle.json"
+            | "native/profiles/1.0.2.1.json"
+            | "native/profiles/natives.1.0.2.1.json"
+            | "native/plugins/vise-luau.asi"
+            | "native/plugins/vise-textures.asi"
+            | "native/plugins/vise-vfs.asi"
+    )
+}
+
+/// User-editable configs and optional toggleable DLLs that updates only seed when absent
+/// (never overwriting user edits or re-enabling a disabled `ViceHook.dll`).
+fn should_preserve_existing_mod_core_file(install_dir: &Path, rel: &Path) -> bool {
+    let norm = rel.to_string_lossy().replace('\\', "/");
+    match norm.as_str() {
+        "vise.ini" | "native/vise.ini" | "mods/ViceHook.ini" => install_dir.join(rel).is_file(),
+        "mods/ViceHook.dll" => {
+            install_dir.join("mods/ViceHook.dll").is_file()
+                || install_dir.join("mods/disabled/ViceHook.dll").is_file()
+        }
+        _ => false,
+    }
+}
+
+/// Relative path allowed to be extracted from an R&S Studio release archive.
 /// Never touches `data/`, `cache/`, runtime DLL folders, `launcher-config.json`, or game files. Of
 /// `native/`, only the release's own files: what a start made there from the game (`render.pack` and
-/// its like) stays, and `tequila.exe` makes it again where a new version asks for that.
+/// its like) stays, and `rinphetamin.exe` makes it again where a new version asks for that.
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
@@ -604,6 +644,9 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             Component::Normal(part) => clean.push(part),
             _ => return None,
         }
+    }
+    if allowed_mod_core_entry(trimmed) {
+        return Some(clean);
     }
     let mut iter = clean.components();
     let first = iter.next()?.as_os_str().to_str()?;
@@ -876,6 +919,9 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             }
             continue;
         };
+        if should_preserve_existing_mod_core_file(install_dir, &rel) {
+            continue;
+        }
         ensure!(
             member.size() <= MAX_RELEASE_MEMBER,
             "Archive member {} exceeds size limit",
@@ -1042,6 +1088,93 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
         .with_context(|| format!("Relaunching {}", relaunch_target.display()))?;
     app.exit(0);
     Ok(info)
+}
+
+/// Extract ONLY missing VISE / ViceHook mod-core files (and missing `scripts/lib/` helpers)
+/// from a verified release archive without touching executables, saves, settings, or user mods.
+fn extract_missing_mod_core_from_archive(
+    archive_file: File,
+    install_dir: &Path,
+    missing: &[String],
+) -> Result<Vec<String>> {
+    let want: std::collections::HashSet<String> = missing
+        .iter()
+        .map(|s| s.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+    let mut archive = ZipArchive::new(archive_file).context("Opening verified release archive")?;
+    let mut restored = Vec::new();
+
+    for i in 0..archive.len() {
+        let mut member = archive.by_index(i).context("Reading ZIP entry")?;
+        if member.is_dir() {
+            continue;
+        }
+        let raw = member.name().replace('\\', "/");
+        let trimmed = raw.trim_start_matches("./");
+        let is_mod_core = allowed_mod_core_entry(trimmed);
+        let is_luau_lib = trimmed.starts_with("scripts/lib/");
+        if !is_mod_core && !is_luau_lib {
+            continue;
+        }
+        let Some(rel) = allowed_release_entry(trimmed) else {
+            continue;
+        };
+        let dest = install_dir.join(&rel);
+        let key = trimmed.to_ascii_lowercase();
+        let should_write = if is_luau_lib {
+            !dest.is_file()
+        } else if key == "mods/vicehook.dll" {
+            want.contains(&key)
+                && !install_dir.join("mods/ViceHook.dll").is_file()
+                && !install_dir.join("mods/disabled/ViceHook.dll").is_file()
+        } else if key == "mods/vicehook.ini" || key == "vise.ini" || key == "native/vise.ini" {
+            !dest.is_file()
+        } else {
+            want.contains(&key) || !dest.is_file()
+        };
+        if !should_write {
+            continue;
+        }
+        ensure!(
+            member.size() <= MAX_RELEASE_MEMBER,
+            "Archive member {} exceeds size limit",
+            rel.display()
+        );
+        let mut bytes = Vec::with_capacity(member.size().min(MAX_RELEASE_MEMBER) as usize);
+        member
+            .by_ref()
+            .take(MAX_RELEASE_MEMBER + 1)
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("Reading {}", rel.display()))?;
+        write_atomic_file(&dest, &bytes)?;
+        if is_mod_core {
+            restored.push(trimmed.replace('/', "\\"));
+        }
+    }
+    Ok(restored)
+}
+
+/// Download the latest verified release archive from GitHub (`SHA256SUMS.txt` checked) and
+/// restore only the missing mod-core files (VISE + ViceHook + Luau stdlib).
+pub fn restore_missing_mod_core(
+    app: &AppHandle,
+    install_dir: &Path,
+    missing: &[String],
+) -> Result<Vec<String>> {
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+    let info = check()?;
+    ensure!(
+        info.asset_url.is_some() && info.checksums_url.is_some(),
+        "Release server metadata is unavailable for mod-core repair"
+    );
+    let client = http_client(Duration::from_secs(300))?;
+    let temp = download_verified_zip(app, &client, &info, install_dir)?;
+    let archive_file = temp
+        .reopen()
+        .context("Reopening downloaded release archive")?;
+    extract_missing_mod_core_from_archive(archive_file, install_dir, missing)
 }
 
 #[cfg(test)]
@@ -1476,6 +1609,56 @@ mod tests {
         // User data untouched!
         assert_eq!(fs::read(&save_file).unwrap(), b"heat_haze=off\n");
         assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn mod_core_update_and_repair_preserve_user_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("mods/disabled")).unwrap();
+        fs::write(root.join("vise.ini"), b"custom_vise_ini=1\n").unwrap();
+        fs::write(root.join("mods/disabled/ViceHook.dll"), b"user-disabled-vh").unwrap();
+
+        let zip_path = root.join("modcore.zip");
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            for (name, body) in [
+                ("rinphetamin.exe", &b"CORE"[..]),
+                ("vise_core.dll", &b"VISE-CORE"[..]),
+                ("xinput1_4.dll", &b"XINPUT"[..]),
+                ("vise.ini", &b"default_vise_ini=1\n"[..]),
+                ("profiles/1.0.2.1.json", &b"{}"[..]),
+                ("plugins/vise-luau.asi", &b"LUAU"[..]),
+                ("mods/ViceHook.dll", &b"NEW-VH"[..]),
+                ("mods/ViceHook.ini", &b"[updates]\ncheck=0\n"[..]),
+                ("scripts/lib/vise_helpers.luau", &b"return {}"[..]),
+            ] {
+                zw.start_file(name, opts).unwrap();
+                zw.write_all(body).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+
+        // Targeted repair restores missing xinput1_4.dll & Luau stdlib, does NOT touch rinphetamin.exe
+        // or overwrite user vise.ini or re-enable disabled ViceHook.dll.
+        let restored = extract_missing_mod_core_from_archive(
+            File::open(&zip_path).unwrap(),
+            root,
+            &["xinput1_4.dll".to_owned(), "mods\\ViceHook.dll".to_owned()],
+        )
+        .unwrap();
+        assert!(restored.iter().any(|p| p == "xinput1_4.dll"));
+        assert!(!root.join("rinphetamin.exe").exists());
+        assert_eq!(fs::read(root.join("xinput1_4.dll")).unwrap(), b"XINPUT");
+        assert_eq!(fs::read(root.join("vise.ini")).unwrap(), b"custom_vise_ini=1\n");
+        assert!(!root.join("mods/ViceHook.dll").exists());
+        assert!(root.join("mods/disabled/ViceHook.dll").is_file());
+        assert_eq!(
+            fs::read(root.join("scripts/lib/vise_helpers.luau")).unwrap(),
+            b"return {}"
+        );
     }
 
     #[test]

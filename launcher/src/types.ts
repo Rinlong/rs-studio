@@ -14,6 +14,7 @@ export interface ModRow {
 
 export interface ModList {
   dir: string
+  installRoot: string
   allOff: boolean
   envOff: boolean
   /** Set when the mods folder is inside the game folder, which is never written to. */
@@ -21,10 +22,22 @@ export interface ModList {
   mods: ModRow[]
   viseReady: boolean
   viceHookReady: boolean
+  viceHookDisabled: boolean
+  viseMissing: string[]
+  viceHookMissing: string[]
+  modCoreMissing: string[]
+  canSelfRepairModCore: boolean
   scriptsCount: number
   texturesCount: number
   visePlugins: string[]
   conflictingMods?: string[]
+}
+
+export interface ModCoreRepairReport {
+  restored: string[]
+  stillMissing: string[]
+  downloaded: boolean
+  list: ModList
 }
 
 export interface InstallPackageReport {

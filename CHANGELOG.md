@@ -1,5 +1,19 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.5 (2026-12-27) — Integrated VISE + ViceHook Mod Core, Exact Windows Defender Diagnostics & Universal Mod Pack Installer
+
+### Full Modding Core Out of the Box
+- **Bundled Complete VISE 1.0.0 + ViceHook 0.33.0 + Luau Standard Library:** fresh archives now ship with `vise_core.dll`, `xinput1_4.dll`, `vise.ini`, `profiles/{1.0.2.1,natives.1.0.2.1}.json`, `plugins/vise-{luau,textures,vfs}.asi` (mirrored for both Classic and Native PC), `mods/ViceHook.dll` + `mods/ViceHook.ini`, all 50 VISE Luau helper modules under `scripts/lib/`, and MIT license files (`licenses/VISE.txt`, `licenses/vicehook.txt`, `licenses/Luau.txt`). Users can drop `.dll`, `.asi`, `.luau`, `.dgtex`, or VFS stream mods immediately with zero extra setup.
+- **Exact Missing-File & Windows Defender Alert (`mods.rs`, `main.ts`):** checks every required VISE and ViceHook core file individually; if Windows Defender or antivirus quarantines any file during extraction, the **Mods** tab and nav badge immediately name the exact missing file(s) (e.g., `Thiếu xinput1_4.dll — kiểm tra Windows Defender`) and provide 1-click **Restore missing files / Download & restore mod core** (SHA-256 verified), **Open Windows Security**, **Copy exclusion path**, and **Open install folder** buttons. User-disabled `mods\disabled\ViceHook.dll` is shown cleanly as *Disabled* instead of *Missing*.
+- **Universal Mod `.zip` Installer (`mods.rs`):** handles nested wrapper folders (such as `ModName-1.0/bin/plugins/...`, `payload/editor/plugins/...`, `scripts/...`, `mods/stream/...`), routes `plugins/*.asi` and `mods/*.asi` to their proper hosts with automatic Classic+Native PE `SizeOfImage` patching, and skips bundled `.exe` setup wrappers and `tools/` directories.
+- **Auto-Updater Mod-Core Support (`updater.rs`):** safely ships/restores VISE & ViceHook core files during updates while preserving user-customized `vise.ini`, `ViceHook.ini`, and intentionally disabled `mods/disabled/ViceHook.dll`.
+
+### 6 GB, 8 GB & 10 GB VRAM Anti-Overflow Guards
+- **Dedicated 6 GB & 8 GB VRAM Guards (`settings.rs`, `main.ts`):** closes the remaining VRAM overflow gaps on entry/mid-range GPUs across all 4 hardware profiles (`low`, `medium`, `ps5_pro`, `ultra`):
+  - **6 GB VRAM (`< 7 GiB`, e.g., RTX 2060 / 3050 / 3060 Laptop 6 GB):** enforces `series-s` console pool, caps `stream_budget = 2048 MiB` (fixing the previous `3600 MiB` override on `low`), `kept_mips_mb = 128 MiB`, `texture_policy = vram`, `texture_streaming_quality = low`, `medium` texture caps, `vehicle_hd_count = 0`, `water_reflection = 256×128`, and `upscaler_mode = performance`.
+  - **8 GB VRAM (`7–9.3 GiB`, e.g., RTX 3060 Ti / 3070 / 4060 8 GB):** keeps `series-s` console pool across profiles, tightens `stream_budget` (`3072 / 3400 / 3600 MiB`) and `kept_mips_mb` (`192 / 256 MiB`), caps `ped`/`vehicle` textures at `high`, `vehicle_hd_count = 1`, `texture_streaming_quality = low`, disables `rt_dynamic_shadows` and `map_msaa`, and adds a 1-click **Apply safe VRAM preset** warning banner on the Play tab when manual overrides risk spilling into shared system RAM.
+  - **10 GB VRAM (`9.3–11 GiB`, e.g., RTX 3080 10 GB):** caps `medium` and `ps5_pro` at `stream_budget = 4096 MiB` and `kept_mips_mb = 256 MiB`.
+
 ## v0.9.4 (2026-12-27) — Native PC Engine Default, Async BVH Compute Queue, 12 GB VRAM Guard, Live F10 Sync & 1-Click Setup
 
 ### Engine & Performance (Verified on Live Hardware)

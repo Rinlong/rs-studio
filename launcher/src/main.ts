@@ -74,6 +74,7 @@ import type {
   LogFilter,
   LogLine,
   MfgStatus,
+  ModCoreRepairReport,
   ModList,
   ModRow,
   NativeProgress,
@@ -1198,6 +1199,17 @@ function updateChrome(): void {
     }
   }
 
+  const modsBadge = el('nav-badge-mods')
+  if (modsBadge) {
+    const missingCore = modList?.modCoreMissing?.length ?? 0
+    if (missingCore === 0) {
+      modsBadge.hidden = true
+    } else {
+      modsBadge.hidden = false
+      modsBadge.textContent = String(missingCore)
+    }
+  }
+
   const consoleDot = el('nav-dot-console')
   if (consoleDot) consoleDot.hidden = !process?.active
 
@@ -1997,7 +2009,8 @@ function renderQuickGraphicsInner(): string {
     </div>
     ${renderXessBannerOnPlay()}
     ${renderMfgBannerOnPlay()}
-    ${renderNrVramWarningOnPlay()}`
+    ${renderNrVramWarningOnPlay()}
+    ${renderLowVramWarningOnPlay()}`
 }
 
 function renderNrVramWarningOnPlay(): string {
@@ -2008,10 +2021,39 @@ function renderNrVramWarningOnPlay(): string {
     <div class="play-banner is-warn" role="status">
       <div class="play-banner-copy">
         <strong>High VRAM usage detected (${vramGb.toFixed(1)} GiB VRAM)</strong>
-        <p>DLSS 5 Neural Rendering uses ~2 GB extra VRAM and causes severe lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) on 12 GB GPUs at ultrawide/1440p+.</p>
+        <p>DLSS 5 Neural Rendering uses ~2 GB extra VRAM and causes severe lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) on 6–12 GB GPUs.</p>
       </div>
       <div class="play-banner-actions">
         <button type="button" class="btn sm primary" data-action="disable-neural-rendering"><span>Turn off Neural Rendering</span></button>
+      </div>
+    </div>`
+}
+
+function renderLowVramWarningOnPlay(): string {
+  const vramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : null
+  if (vramGb == null || vramGb <= 0 || vramGb >= 9.3) return ''
+  const is6g = vramGb < 7
+  const risks: string[] = []
+  if (settingValue('ray_reconstruction') === 'on') risks.push('Ray Reconstruction')
+  const streamQ = settingValue('texture_streaming_quality')
+  if (streamQ === 'high' || streamQ === 'ultra') risks.push(`Texture Streaming (${streamQ})`)
+  if (is6g && config.launch.console === 'series-x') risks.push('Series X 6.09 GiB pool')
+  const maxSafeStream = is6g ? 2400 : 3800
+  if (config.launch.streamBudget != null && config.launch.streamBudget > maxSafeStream) {
+    risks.push(`Stream Budget ${config.launch.streamBudget} MiB`)
+  }
+  if (config.launch.keptMipsMb != null && config.launch.keptMipsMb >= 1024) {
+    risks.push(`Kept Mips ${config.launch.keptMipsMb} MiB`)
+  }
+  if (!risks.length) return ''
+  return `
+    <div class="play-banner is-warn" role="status">
+      <div class="play-banner-copy">
+        <strong>VRAM overflow risk (${vramGb.toFixed(1)} GiB VRAM)</strong>
+        <p><span>Settings above safe ${is6g ? '6 GB' : '8 GB'} VRAM limits</span> (<code data-no-i18n>${esc(risks.join(', '))}</code>) <span>can spill into shared RAM and drop FPS below 15. Apply the recommended low-VRAM preset for smooth frame pacing.</span></p>
+      </div>
+      <div class="play-banner-actions">
+        <button type="button" class="btn sm primary" data-action="apply-safe-vram-preset"><span>Apply safe VRAM preset</span></button>
       </div>
     </div>`
 }
@@ -4487,6 +4529,71 @@ function renderModsCallout(title: string, text: string, actions = ''): string {
     </div>`
 }
 
+function renderModCoreMissingCallout(list: ModList | undefined, locked: boolean): string {
+  const missing = list?.modCoreMissing ?? []
+  if (!list || missing.length === 0) return ''
+  const preview =
+    missing.length <= 2
+      ? missing.join(', ')
+      : `${missing.slice(0, 2).join(', ')} (+${missing.length - 2})`
+  const pills = missing
+    .map(file => `<code class="rs-missing-file-pill" data-no-i18n>${esc(file)}</code>`)
+    .join('')
+  const rootPath = list.installRoot || list.dir.replace(/[\\/]mods$/i, '')
+  return `
+    <div class="callout rs-defender-callout" role="alert">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.info}</span>
+        <div class="callout-text rs-defender-copy">
+          <p class="rs-defender-title"><strong>Missing ${esc(preview)} — check Windows Defender</strong></p>
+          <p class="rs-defender-desc">Windows Defender or antivirus software often quarantines unsigned mod-loader DLLs when extracting. Add your R&amp;S Studio folder to Windows Security Exclusions and restore from Protection History, or click Restore mod core below.</p>
+          <div class="rs-missing-file-list" aria-label="Missing files">${pills}</div>
+          <p class="rs-defender-path"><span>Install folder:</span> <code data-no-i18n>${esc(rootPath)}</code></p>
+        </div>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="mods-repair-core" ${locked ? 'disabled' : ''}><span>${list.canSelfRepairModCore ? 'Restore missing files' : 'Download & restore mod core'}</span></button>
+        <button type="button" class="btn sm" data-action="mods-open-defender"><span>Open Windows Security</span></button>
+        <button type="button" class="btn sm" data-action="mods-copy-root"><span>Copy exclusion path</span></button>
+        <button type="button" class="btn sm ghost" data-action="mods-open-root"><span>Open install folder</span></button>
+      </div>
+    </div>`
+}
+
+function renderModCoreBar(list: ModList): string {
+  const viseMissing = list.viseMissing ?? []
+  const viseVal = list.viseReady
+    ? `<span class="dot ok"></span><span>Ready</span>`
+    : viseMissing.length === 1
+      ? `<span class="dot warn"></span><span>Missing ${esc(viseMissing[0])}</span>`
+      : `<span class="dot warn"></span><span>Missing ${viseMissing.length} files</span>`
+  const viseTitle = list.viseReady
+    ? 'vise_core.dll, xinput1_4.dll, profiles, plugins'
+    : `Missing: ${viseMissing.join(', ')}`
+
+  const asiModsCount = list.mods.filter(m => m.enabled && m.kind === 'asi').length
+  const totalPlugins = list.visePlugins.length + asiModsCount
+  const vhVal = list.viceHookReady
+    ? `<span class="dot ok"></span><span>Ready · ${totalPlugins} plugins</span>`
+    : list.viceHookDisabled
+      ? `<span class="dot hollow"></span><span>Disabled</span>`
+      : `<span class="dot warn"></span><span>Missing ViceHook.dll</span>`
+  const vhTitle = list.viceHookReady
+    ? `mods\\ViceHook.dll (${totalPlugins} ASI plugins)`
+    : list.viceHookDisabled
+      ? 'mods\\disabled\\ViceHook.dll'
+      : 'Missing: mods\\ViceHook.dll'
+
+  return `
+      <section class="rs-mod-core-bar" aria-label="Vodka-compatible mod loader core">
+        <div class="rs-core-chip" title="${esc(viseTitle)}"><span class="rs-core-chip-label">VISE Core</span><span class="rs-core-chip-val${list.viseReady ? '' : ' is-warn'}">${viseVal}</span></div>
+        <div class="rs-core-chip" title="${esc(vhTitle)}"><span class="rs-core-chip-label">ViceHook ASI/DLL</span><span class="rs-core-chip-val${list.viceHookReady || list.viceHookDisabled ? '' : ' is-warn'}">${vhVal}</span></div>
+        <div class="rs-core-chip"><span class="rs-core-chip-label">Lua/Luau Scripts</span><span class="rs-core-chip-val"><span class="dot ok"></span><span>${list.scriptsCount} files</span></span></div>
+        <div class="rs-core-chip"><span class="rs-core-chip-label">Textures (.dgtex)</span><span class="rs-core-chip-val"><span class="dot ok"></span><span>${list.texturesCount} files</span></span></div>
+        <div class="rs-core-chip"><span class="rs-core-chip-label">PE SizeOfImage</span><span class="rs-core-chip-val"><span class="dot ok"></span><span>Auto-Patch</span></span></div>
+      </section>`
+}
+
 function renderMods(): string {
   const list = modList
   const locked = modsBusy || !list || !!list.gameFolder
@@ -4524,6 +4631,7 @@ function renderMods(): string {
           <button type="button" class="btn sm" data-action="${list?.allOff ? 'mods-all-on' : 'mods-all-off'}" ${locked ? 'disabled' : ''}>${list?.allOff ? 'Turn mods back on' : 'Turn all mods off'}</button>
         </div>
       </section>
+      ${renderModCoreMissingCallout(list, locked)}
       ${renderVietHoaCard()}
       ${renderModConflictCallout()}
       <section class="card" aria-label="Keep CPU Optimizations with Mods">
@@ -4544,14 +4652,7 @@ function renderMods(): string {
           </div>
         </article>
       </section>
-      ${list ? `
-      <section class="rs-mod-core-bar" aria-label="Vodka-compatible mod loader core">
-        <div class="rs-core-chip"><span class="rs-core-chip-label">VISE Core</span><span class="rs-core-chip-val"><span class="dot ${list.viseReady ? 'ok' : 'warn'}"></span>${list.viseReady ? 'Ready' : 'Missing'}</span></div>
-        <div class="rs-core-chip"><span class="rs-core-chip-label">ViceHook ASI/DLL</span><span class="rs-core-chip-val"><span class="dot ${list.viceHookReady ? 'ok' : 'warn'}"></span>${list.viceHookReady ? `${list.visePlugins.length} plugins` : 'Missing'}</span></div>
-        <div class="rs-core-chip"><span class="rs-core-chip-label">Lua/Luau Scripts</span><span class="rs-core-chip-val"><span class="dot ok"></span>${list.scriptsCount} files</span></div>
-        <div class="rs-core-chip"><span class="rs-core-chip-label">Textures (.dgtex)</span><span class="rs-core-chip-val"><span class="dot ok"></span>${list.texturesCount} files</span></div>
-        <div class="rs-core-chip"><span class="rs-core-chip-label">PE SizeOfImage</span><span class="rs-core-chip-val"><span class="dot ok"></span>Auto-Patch</span></div>
-      </section>` : ''}
+      ${list ? renderModCoreBar(list) : ''}
       ${renderModsCallout(
         'Mods are native code with full access to your PC.',
         'Supports .dll, .asi, .lua/.luau, .dgtex & VODKA .zip packs with automatic Classic+Native ASI compatibility patching.',
@@ -4586,6 +4687,7 @@ async function refreshMods(): Promise<void> {
     modsError = String(error)
   }
   const nextConflicts = JSON.stringify(modList?.conflictingMods ?? [])
+  updateChrome()
   if (tab === 'Mods' || (tab === 'Play' && nextConflicts !== prevConflicts)) renderPane()
 }
 
@@ -4608,6 +4710,7 @@ async function changeMods(command: string, args: Record<string, unknown>): Promi
   modsBusy = false
   // After a failure, read the folder again so the switches show what is on disk.
   if (!changed) await refreshMods()
+  updateChrome()
   if (tab === 'Mods') renderPane()
   return changed
 }
@@ -4631,6 +4734,36 @@ async function addMod(source: string, overwrite: boolean): Promise<void> {
     setNotice(error, true)
   } finally {
     modsBusy = false
+    if (tab === 'Mods') renderPane()
+  }
+}
+
+async function repairModCore(): Promise<void> {
+  if (modsBusy) return
+  modsBusy = true
+  if (tab === 'Mods') renderPane()
+  setNotice('Restoring missing mod core files…')
+  try {
+    const report = await invoke<ModCoreRepairReport>('repair_mod_core', {
+      config,
+      downloadIfMissing: true,
+    })
+    modList = report.list
+    modsError = undefined
+    if (report.stillMissing.length === 0) {
+      setNotice(`Restored mod core files (${report.restored.length}). All VISE & ViceHook files are ready.`)
+    } else {
+      setNotice(
+        `Still missing: ${report.stillMissing.join(', ')}. Windows Defender may have blocked them — add the install folder to Exclusions first, then try again.`,
+        true,
+      )
+    }
+  } catch (error) {
+    setNotice(error, true)
+    await refreshMods()
+  } finally {
+    modsBusy = false
+    updateChrome()
     if (tab === 'Mods') renderPane()
   }
 }
@@ -5884,6 +6017,23 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'mods-folder':
       await invoke('open_mods_folder', { config })
       break
+    case 'mods-open-root':
+      await invoke('open_install_folder', { config })
+      break
+    case 'mods-open-defender':
+      await invoke('open_windows_security')
+      break
+    case 'mods-copy-root': {
+      const rootPath = modList?.installRoot || modList?.dir?.replace(/[\\/]mods$/i, '') || ''
+      if (rootPath) {
+        await navigator.clipboard.writeText(rootPath)
+        setNotice(`Copied exclusion folder path: ${rootPath}`)
+      }
+      break
+    }
+    case 'mods-repair-core':
+      await repairModCore()
+      break
     case 'mods-refresh':
       await refreshMods()
       break
@@ -6209,8 +6359,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'disable-neural-rendering': {
       saveTitleSetting('neural_rendering', 'off', 'DLSS 5 Neural Rendering')
-      setNotice('Turned off DLSS 5 Neural Rendering to prevent 12 GB VRAM overflow and 0x887A0006 crashes.')
+      setNotice('Turned off DLSS 5 Neural Rendering to prevent 6–12 GB VRAM overflow and 0x887A0006 crashes.')
       updateQuickGraphics()
+      break
+    }
+    case 'apply-safe-vram-preset': {
+      const vramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : 8
+      await applyHardwareProfile(vramGb < 7 ? 'low' : 'medium')
       break
     }
     case 'unlock-dlss5': {
@@ -7290,6 +7445,7 @@ function mountShell(): void {
               <span class="ps5-tile-inner">
                 ${item.id === 'Setup' ? '<span class="ps5-badge is-blue" id="nav-badge-setup" hidden>0</span>' : ''}
                 ${item.id === 'Runtimes' ? '<span class="ps5-badge" id="nav-badge-runtimes" hidden>0</span>' : ''}
+                ${item.id === 'Mods' ? '<span class="ps5-badge" id="nav-badge-mods" hidden>0</span>' : ''}
                 ${item.id === 'Console' ? '<span class="dot live ps5-console-dot" id="nav-dot-console" hidden></span>' : ''}
                 ${item.icon}
                 <span class="ps5-tile-lbl">${item.shortLabel}</span>

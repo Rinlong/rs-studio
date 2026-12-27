@@ -4416,6 +4416,102 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   font-size: 12px;
   font-weight: 700;
   color: var(--fg);
+  min-width: 0;
+}
+
+.rs-core-chip-val > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rs-core-chip-val.is-warn {
+  color: #fbbf24;
+}
+
+.teq-shell .callout.rs-defender-callout {
+  --tint: #f59e0b;
+  --body: #141720;
+  border-color: rgb(245 158 11 / 0.34);
+  background: #141720;
+  box-shadow: inset 3px 0 0 #f59e0b;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.teq-shell .callout.rs-defender-callout .callout-body {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.callout.rs-defender-callout .callout-icon {
+  color: #f59e0b;
+}
+
+.rs-defender-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rs-defender-title {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--fg);
+}
+
+.rs-defender-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+
+.rs-missing-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.rs-missing-file-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(245 158 11 / 0.38);
+  background: rgb(245 158 11 / 0.12);
+  color: #fde68a;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rs-defender-path {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--fg-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rs-defender-path code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.callout.rs-defender-callout .callout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 28px;
 }
 
 /* Brand mark sizing in header & hero */

@@ -2,12 +2,12 @@
 
 **[Đọc bản Tiếng Việt (README.vi.md)](README.vi.md)** · **[Discord Community](https://discord.gg/nmjyD93DR)** · **[Support via PayPal](https://paypal.me/rinnin)** · **[MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
-![Version](https://img.shields.io/badge/version-v0.9.4-00aaff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.9.5-00aaff?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.4** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, live bi-directional **F10** in-game settings sync, and effortless mod management on NVIDIA RTX GPUs (8 GB to 16 GB+).
+**R&S Studio by rinphetamin v0.9.5** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, tuned hardware profiles, live bi-directional **F10** in-game settings sync, and full out-of-the-box mod support on NVIDIA RTX GPUs (8 GB to 16 GB+).
 
 > **GPU support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are **not supported**.
 
@@ -45,14 +45,17 @@ Pick **one** release — no extra merging needed:
 
 | Edition | Release Page | Download File | Best For |
 |---|---|---|---|
-| **Standard Edition (International)** | **[`v0.9.4`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, clean VODKA-compatible VISE mod loader, `shader-replace/`, `ultrawide/`). |
-| **Vietnamese All-in-One Edition** | **[`v0.9.4-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
+| **Standard Edition (International)** | **[`v0.9.5`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.5)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, integrated VISE 1.0.0 + ViceHook 0.33.0 + Luau stdlib mod core, `shader-replace/`, `ultrawide/`). |
+| **Vietnamese All-in-One Edition** | **[`v0.9.5-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.5-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
 
 Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each release.
 
 ---
 
-## Highlights in v0.9.4
+## Highlights in v0.9.5
+
+- **Full Modding Core Pre-Integrated (VISE 1.0.0 + ViceHook 0.33.0 + Luau Stdlib):** ships with `xinput1_4.dll`, `vise_core.dll`, `profiles/`, `plugins/vise-{luau,textures,vfs}.asi`, `mods/ViceHook.dll`, and 50 `scripts/lib/` Luau helpers out of the box (zero personal gameplay mods). Drag and drop `.zip`, `.dll`, `.asi`, `.luau`, or `.dgtex` packs straight into **Mods**.
+- **Exact Missing-File & Windows Defender Diagnostics:** if Windows Defender quarantines any mod-loader DLL (such as `xinput1_4.dll`, `vise_core.dll`, or `mods\ViceHook.dll`), the launcher names the exact missing file(s) and gives 1-click buttons to open Windows Security, copy the exclusion folder path, and restore missing files automatically.
 
 - **Native PC Renderer & Verified Optimizations On by Default:** out-of-the-box Native PC mode with 16× anisotropic upgrade (`LARP_ANISO_ALL`), tiled RCAS sharpening, sun leaf & raw sun shadows, lighting split pass, decoupled async BVH compute queue (90–98% GPU overlap), and automatic CPU profile tuning.
 - **1-Click Optimize & Core Setup on the Home Hub:** single hero button installs all missing official GPU runtimes, applies the best GPU/VRAM preset with 12 GB anti-overflow guard, turns on Native PC + verified optimizations, and clears stale session locks.
@@ -67,7 +70,7 @@ Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each rel
 - **Hardware Profiles:** tuned presets for **Entry (8–10 GB)**, **Balanced (12 GB)**, and **High-End (16 GB+)** alongside **Series S / Series X / PS5 Pro** console profiles.
 - **6 Launcher Languages + Synchronized F10 Overlay:** `vi`, `en`, `zh`, `ru`, `es`, `fr` synchronized directly between the launcher and the in-game `F10` settings menu.
 - **1-Click Vietnamese Pack Manager (`viethoa-dll/`):** install, toggle, or uninstall `RSStudio-VietHoa` v2.1 right from the **Mods** tab without modifying the game folder.
-- **VODKA-Compatible Mod Core:** includes clean `xinput1_4.dll`, `vise_core.dll`, `vise-luau.asi`, `vise-textures.asi`, and `vise-vfs.asi` with zero bundled personal gameplay mods.
+- **VODKA-Compatible Mod Core:** includes clean `xinput1_4.dll`, `vise_core.dll`, `vise-luau.asi`, `vise-textures.asi`, `vise-vfs.asi`, `mods/ViceHook.dll`, and `scripts/lib/` helpers with zero bundled personal gameplay mods.
 - **Save & Config Migration:** import existing saves (`data\7952987A`) and settings safely.
 - **Discord Rich Presence & Community:** native *Grand Theft Auto VI* activity status and quick Discord / Support access in the top bar.
 
@@ -87,7 +90,7 @@ Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each rel
 
 ## Quick Start (5 Steps)
 
-1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.4`) or `rs-studio-win64-viethoa.zip` (`v0.9.4-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
+1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.5`) or `rs-studio-win64-viethoa.zip` (`v0.9.5-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
 2. **Launch** `Start-RS-Studio.cmd` or `rinphetamin-launcher.exe`.
 3. **Select your game folder** in **Play / PC Setup**, then click **1-Click Optimize & Core** right on the Play page to download all official GPU runtimes (DLSS / FSR / XeSS / Streamline) and apply the optimal preset for your RTX GPU automatically.
 4. *(Vietnamese All-in-One Edition only)* Open the **Mods** tab and click **Cài Việt hóa 1-Click** — everything is already inside the folder.
@@ -123,7 +126,7 @@ R&S Studio runs the game by default as a native Windows program built locally on
 
 ## Building from Source (Windows x64)
 
-Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.4-source.zip` under [`v0.9.4`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.4).
+Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.5-source.zip` under [`v0.9.5`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.5).
 
 Requirements: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ & `npm`.
 

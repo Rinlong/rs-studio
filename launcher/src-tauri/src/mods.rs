@@ -5,12 +5,15 @@
 //! - VISE core status & `native\{profiles,plugins,scripts}` junction self-heal.
 
 use std::{
-    fs, io::{self, Read},
+    collections::HashSet,
+    fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+use tauri::AppHandle;
 use zip::ZipArchive;
 
 use crate::{Reply, config::Config, process, reply};
@@ -19,17 +22,52 @@ use crate::{Reply, config::Config, process, reply};
 #[serde(rename_all = "camelCase")]
 pub struct ModList {
     dir: PathBuf,
+    install_root: PathBuf,
     all_off: bool,
     env_off: bool,
     game_folder: Option<PathBuf>,
     mods: Vec<ModRow>,
     vise_ready: bool,
     vice_hook_ready: bool,
+    vice_hook_disabled: bool,
+    vise_missing: Vec<String>,
+    vice_hook_missing: Vec<String>,
+    mod_core_missing: Vec<String>,
+    can_self_repair_mod_core: bool,
     scripts_count: usize,
     textures_count: usize,
     vise_plugins: Vec<String>,
     conflicting_mods: Vec<String>,
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModCoreRepairReport {
+    restored: Vec<String>,
+    still_missing: Vec<String>,
+    downloaded: bool,
+    list: ModList,
+}
+
+/// Canonical VISE core files required at the R&S Studio install root for `.asi`/`.luau`/VFS mods.
+pub const VISE_CORE_FILES: &[&str] = &[
+    "vise_core.dll",
+    "xinput1_4.dll",
+    "vise.ini",
+    "profiles/1.0.2.1.json",
+    "profiles/natives.1.0.2.1.json",
+    "plugins/vise-luau.asi",
+    "plugins/vise-textures.asi",
+    "plugins/vise-vfs.asi",
+];
+
+/// VISE files mirrored into `native\` when the Native PC folder exists.
+pub const VISE_NATIVE_MIRROR_FILES: &[&str] = &[
+    "vise_core.dll",
+    "xinput1_4.dll",
+    "vise.ini",
+    "vise-bundle.json",
+];
 
 const CONFLICTING_GRAPHICS_MODS: &[&str] = &[
     "dxgi.dll",
@@ -116,8 +154,48 @@ pub fn only_builtin_localization_mods(root: &Path) -> bool {
     enabled.all(|entry| entry.name.eq_ignore_ascii_case(crate::viethoa::DLL_NAME))
 }
 
+fn display_rel(rel: &str) -> String {
+    rel.replace('/', "\\")
+}
+
+fn missing_vise_files(root: &Path) -> Vec<String> {
+    let mut missing = Vec::new();
+    for rel in VISE_CORE_FILES {
+        if !root.join(rel).is_file() {
+            missing.push(display_rel(rel));
+        }
+    }
+    let native = root.join(crate::native::FOLDER);
+    if native.is_dir() {
+        for rel in ["vise_core.dll", "xinput1_4.dll"] {
+            if !native.join(rel).is_file() {
+                let display = format!("{}\\{rel}", crate::native::FOLDER);
+                if !missing.iter().any(|m| m.eq_ignore_ascii_case(&display)) {
+                    missing.push(display);
+                }
+            }
+        }
+    }
+    missing
+}
+
+fn has_local_mirror_source(root: &Path, dir: &Path, missing_rel: &str) -> Option<PathBuf> {
+    let norm = missing_rel.replace('\\', "/");
+    if norm.eq_ignore_ascii_case("mods/ViceHook.dll") {
+        let removed = dir.join(larp_modman::REMOVED_DIR).join("ViceHook.dll");
+        return removed.is_file().then_some(removed);
+    }
+    let native = root.join(crate::native::FOLDER);
+    if let Some(inner) = norm.strip_prefix("native/") {
+        let from_root = root.join(inner);
+        return from_root.is_file().then_some(from_root);
+    }
+    let from_native = native.join(&norm);
+    from_native.is_file().then_some(from_native)
+}
+
 fn snapshot(dir: PathBuf) -> Result<ModList> {
-    let root = dir.parent().unwrap_or(&dir);
+    let root = dir.parent().unwrap_or(&dir).to_path_buf();
     let all_off = larp_modman::is_all_off(&dir);
     let env_off = larp_modman::env_off();
     let mods: Vec<ModRow> = larp_modman::list(&dir)
@@ -145,12 +223,28 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
             .map(|m| m.name.clone())
             .collect()
     };
-    let vise_plugins = list_vise_plugins(root);
-    let vise_ready = root.join("vise_core.dll").is_file()
-        && root.join("xinput1_4.dll").is_file()
-        && root.join("profiles").join("1.0.2.1.json").is_file();
-    let vice_hook_ready = dir.join("ViceHook.dll").is_file()
-        || dir.join("disabled").join("ViceHook.dll").is_file();
+    let vise_plugins = list_vise_plugins(&root);
+    let vise_missing = missing_vise_files(&root);
+    let vise_ready = vise_missing.is_empty();
+    let vice_hook_enabled = dir.join("ViceHook.dll").is_file();
+    let vice_hook_disabled =
+        !vice_hook_enabled && dir.join("disabled").join("ViceHook.dll").is_file();
+    let vice_hook_ready = vice_hook_enabled;
+    let vice_hook_missing = if !vice_hook_enabled && !vice_hook_disabled {
+        vec!["mods\\ViceHook.dll".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let mut mod_core_missing = Vec::new();
+    let mut seen = HashSet::new();
+    for item in vise_missing.iter().chain(vice_hook_missing.iter()) {
+        if seen.insert(item.to_ascii_lowercase()) {
+            mod_core_missing.push(item.clone());
+        }
+    }
+    let can_self_repair_mod_core = mod_core_missing
+        .iter()
+        .any(|m| has_local_mirror_source(&root, &dir, m).is_some());
     Ok(ModList {
         all_off,
         env_off,
@@ -158,18 +252,25 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
         mods,
         vise_ready,
         vice_hook_ready,
+        vice_hook_disabled,
+        vise_missing,
+        vice_hook_missing,
+        mod_core_missing,
+        can_self_repair_mod_core,
         scripts_count: count_ext_files(&root.join("scripts"), &["lua", "luau"]),
         textures_count: count_ext_files(&dir.join("textures"), &["dgtex"]),
         vise_plugins,
         conflicting_mods,
+        install_root: root,
         dir,
     })
 }
 
-/// Ensures `native\{profiles,plugins,scripts}` point to root Vodka/VISE folders when present.
+/// Ensures `native\{profiles,plugins,scripts}` point to root Vodka/VISE folders when present,
+/// and mirrors root VISE DLLs/config into `native\` when present at root and absent in `native\`.
 #[cfg(windows)]
 pub fn ensure_vodka_compat_junctions(root: &Path) {
-    let native = root.join("native");
+    let native = root.join(crate::native::FOLDER);
     if !native.is_dir() {
         return;
     }
@@ -182,6 +283,13 @@ pub fn ensure_vodka_compat_junctions(root: &Path) {
                 .arg(&dst)
                 .arg(&src)
                 .status();
+        }
+    }
+    for file in VISE_NATIVE_MIRROR_FILES {
+        let src = root.join(file);
+        let dst = native.join(file);
+        if src.is_file() && !dst.exists() {
+            let _ = fs::copy(&src, &dst);
         }
     }
 }
@@ -303,6 +411,46 @@ fn install_single_file(root: &Path, mods: &Path, source: &Path, overwrite: bool)
     Ok((name.to_owned(), patched))
 }
 
+/// Finds a canonical mod subfolder (`plugins`, `scripts`, `mods`, `profiles`) anywhere inside a
+/// mod archive path (handling wrapper folders like `MyMod-1.0/bin/plugins/...` or `payload/editor/plugins/...`)
+/// while ignoring non-runtime developer folders (`tools`, `previews`, `sdk`, `source`, `docs`, `licenses`).
+fn mod_archive_anchor(rel: &Path) -> Option<(&'static str, PathBuf)> {
+    let parts: Vec<String> = rel
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(p) => p.to_str().map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    for (idx, part) in parts.iter().enumerate() {
+        let low = part.to_ascii_lowercase();
+        if matches!(
+            low.as_str(),
+            "tools" | "previews" | "sdk" | "source" | "docs" | "licenses" | "optional" | "examples"
+        ) {
+            return None;
+        }
+        let anchor = match low.as_str() {
+            "plugins" => "plugins",
+            "scripts" => "scripts",
+            "mods" => "mods",
+            "profiles" => "profiles",
+            _ => continue,
+        };
+        if idx + 1 < parts.len() {
+            let mut tail = PathBuf::new();
+            for p in &parts[idx + 1..] {
+                tail.push(p);
+            }
+            return Some((anchor, tail));
+        }
+    }
+    None
+}
+
 fn install_zip_archive(root: &Path, mods: &Path, source: &Path, overwrite: bool) -> Result<(Vec<String>, Vec<String>)> {
     let file = fs::File::open(source).with_context(|| format!("Opening {}", source.display()))?;
     let mut archive = ZipArchive::new(file).context("Reading mod .zip archive")?;
@@ -323,25 +471,98 @@ fn install_zip_archive(root: &Path, mods: &Path, source: &Path, overwrite: bool)
             .and_then(|s| s.to_str())
             .unwrap_or_default()
             .to_owned();
+        let lower_name = file_name.to_ascii_lowercase();
         let ext = rel
             .extension()
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
-        let first_dir = rel
-            .components()
-            .next()
-            .and_then(|c| c.as_os_str().to_str())
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
 
-        // Skip junk metadata files
-        if matches!(file_name.to_ascii_lowercase().as_str(), "thumbs.db" | "desktop.ini") {
+        // Skip junk metadata files and standalone installer wrappers inside mod bundles.
+        if matches!(lower_name.as_str(), "thumbs.db" | "desktop.ini")
+            || matches!(ext.as_str(), "exe" | "bat" | "cmd" | "ps1" | "sh" | "msi" | "config")
+        {
+            continue;
+        }
+        let in_non_runtime_tree = rel.components().any(|c| {
+            c.as_os_str().to_str().is_some_and(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "tools" | "previews" | "sdk" | "source" | "optional" | "examples"
+                )
+            })
+        });
+        if in_non_runtime_tree {
             continue;
         }
 
         let mut buf = Vec::new();
         entry.by_ref().take(128 * 1024 * 1024).read_to_end(&mut buf)?;
+
+        if let Some((anchor, tail)) = mod_archive_anchor(&rel) {
+            match anchor {
+                "plugins" => {
+                    let dst = root.join("plugins").join(&tail);
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    if overwrite || !dst.exists() {
+                        fs::write(&dst, &buf)?;
+                        if ext == "asi"
+                            && maybe_patch_asi_size_check(&dst, &mods.join(larp_modman::REMOVED_DIR))?
+                        {
+                            patched.push(file_name.clone());
+                        }
+                        installed.push(format!("plugins\\{}", tail.display()));
+                    }
+                    continue;
+                }
+                "scripts" => {
+                    let dst = root.join("scripts").join(&tail);
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    if overwrite || !dst.exists() {
+                        fs::write(&dst, &buf)?;
+                        installed.push(format!("scripts\\{}", tail.display()));
+                    }
+                    continue;
+                }
+                "profiles" => {
+                    let dst = root.join("profiles").join(&tail);
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    if overwrite || !dst.exists() {
+                        fs::write(&dst, &buf)?;
+                        installed.push(format!("profiles\\{}", tail.display()));
+                    }
+                    continue;
+                }
+                "mods" => {
+                    if tail.components().count() == 1 && matches!(ext.as_str(), "dll" | "asi") {
+                        let staged = tmp_dir.path().join(&file_name);
+                        fs::write(&staged, &buf)?;
+                        let (nm, did_patch) = install_single_file(root, mods, &staged, overwrite)?;
+                        installed.push(nm.clone());
+                        if did_patch {
+                            patched.push(nm);
+                        }
+                    } else {
+                        let dst = mods.join(&tail);
+                        if let Some(parent) = dst.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        if overwrite || !dst.exists() {
+                            fs::write(&dst, &buf)?;
+                            installed.push(format!("mods\\{}", tail.display()));
+                        }
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
 
         if matches!(ext.as_str(), "dll" | "asi") {
             let staged = tmp_dir.path().join(&file_name);
@@ -367,16 +588,7 @@ fn install_zip_archive(root: &Path, mods: &Path, source: &Path, overwrite: bool)
                 fs::write(&dst, &buf)?;
                 installed.push(format!("mods\\textures\\{file_name}"));
             }
-        } else if first_dir == "plugins" || first_dir == "scripts" || first_dir == "mods" {
-            let dst = root.join(&rel);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            if overwrite || !dst.exists() {
-                fs::write(&dst, &buf)?;
-                installed.push(rel.display().to_string());
-            }
-        } else if matches!(ext.as_str(), "ini" | "toml" | "json" | "dtx" | "gfx") {
+        } else if matches!(ext.as_str(), "ini" | "toml" | "json" | "dtx" | "gfx" | "tsv") {
             let dst = mods.join(&rel);
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
@@ -497,6 +709,106 @@ pub fn open_mods_folder(config: Config) -> Reply<()> {
             .spawn()
             .context("Opening the mods folder")?;
         Ok(())
+    })())
+}
+
+#[tauri::command]
+pub fn open_install_folder(config: Config) -> Reply<()> {
+    reply((|| {
+        let root = process::runtime_dir(&config.paths.larp_exe)?;
+        ensure!(root.is_dir(), "Install folder does not exist: {}", root.display());
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer)
+            .arg(root)
+            .spawn()
+            .context("Opening the install folder")?;
+        Ok(())
+    })())
+}
+
+#[tauri::command]
+pub fn open_windows_security() -> Reply<()> {
+    reply((|| {
+        #[cfg(windows)]
+        {
+            process::command("cmd.exe")
+                .args(["/C", "start", "", "windowsdefender://threatsettings"])
+                .spawn()
+                .context("Opening Windows Security")?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            bail!("Windows Security is only available on Windows")
+        }
+    })())
+}
+
+fn try_local_mod_core_repair(root: &Path, dir: &Path) -> Result<Vec<String>> {
+    let mut restored = Vec::new();
+    let before = snapshot(dir.to_path_buf())?;
+    for missing in &before.mod_core_missing {
+        let Some(src) = has_local_mirror_source(root, dir, missing) else {
+            continue;
+        };
+        let norm = missing.replace('\\', "/");
+        let dst = root.join(&norm);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&src, &dst)
+            .with_context(|| format!("Restoring {} from {}", dst.display(), src.display()))?;
+        if dst.is_file() {
+            restored.push(missing.clone());
+        }
+    }
+    ensure_vodka_compat_junctions(root);
+    Ok(restored)
+}
+
+#[tauri::command(async)]
+pub fn repair_mod_core(
+    app: AppHandle,
+    config: Config,
+    download_if_missing: bool,
+) -> Reply<ModCoreRepairReport> {
+    reply((|| {
+        let dir = mods_dir(&config)?;
+        ensure!(
+            larp_modman::game_folder_of(&dir).is_none(),
+            "rinphetamin.exe is inside the game folder, where R&S Studio never writes"
+        );
+        let root = dir.parent().context("Missing runtime root")?.to_owned();
+        fs::create_dir_all(&dir)?;
+
+        let mut restored = try_local_mod_core_repair(&root, &dir)?;
+        let mut after = snapshot(dir.clone())?;
+        let mut downloaded = false;
+
+        if !after.mod_core_missing.is_empty() && download_if_missing {
+            let fetched = crate::updater::restore_missing_mod_core(
+                &app,
+                &root,
+                &after.mod_core_missing,
+            )?;
+            if !fetched.is_empty() {
+                downloaded = true;
+                restored.extend(fetched);
+            }
+            ensure_vodka_compat_junctions(&root);
+            after = snapshot(dir.clone())?;
+        }
+
+        let still_missing = after.mod_core_missing.clone();
+        Ok(ModCoreRepairReport {
+            restored,
+            still_missing,
+            downloaded,
+            list: after,
+        })
     })())
 }
 
@@ -659,5 +971,80 @@ mod tests {
         fs::create_dir_all(&plugins).unwrap();
         fs::write(plugins.join("Extra.asi"), b"asi").unwrap();
         assert!(!only_builtin_localization_mods(root.path()));
+    }
+
+    #[test]
+    fn reports_exact_missing_mod_core_files_and_distinguishes_disabled_vicehook() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, _) = setup(root.path());
+        for rel in VISE_CORE_FILES {
+            let p = root.path().join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, b"ok").unwrap();
+        }
+        let mods = root.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join("ViceHook.dll"), b"vh").unwrap();
+
+        let healthy = list_mods(config.clone()).unwrap();
+        assert!(healthy.vise_ready);
+        assert!(healthy.vice_hook_ready);
+        assert!(!healthy.vice_hook_disabled);
+        assert!(healthy.mod_core_missing.is_empty());
+
+        // Simulate Windows Defender removing xinput1_4.dll while native mirror survives.
+        fs::create_dir_all(root.path().join("native")).unwrap();
+        fs::write(root.path().join("native/xinput1_4.dll"), b"mirror").unwrap();
+        fs::write(root.path().join("native/vise_core.dll"), b"mirror").unwrap();
+        fs::remove_file(root.path().join("xinput1_4.dll")).unwrap();
+
+        let missing = list_mods(config.clone()).unwrap();
+        assert!(!missing.vise_ready);
+        assert_eq!(missing.vise_missing, vec!["xinput1_4.dll".to_owned()]);
+        assert_eq!(missing.mod_core_missing, vec!["xinput1_4.dll".to_owned()]);
+        assert!(missing.can_self_repair_mod_core);
+
+        // Local mirror repair restores xinput1_4.dll cleanly.
+        let restored = try_local_mod_core_repair(root.path(), &mods).unwrap();
+        assert_eq!(restored, vec!["xinput1_4.dll".to_owned()]);
+        assert!(root.path().join("xinput1_4.dll").is_file());
+
+        // Disabling ViceHook.dll marks vice_hook_disabled=true, NOT missing.
+        set_mod_enabled(config.clone(), "ViceHook.dll".into(), false).unwrap();
+        let disabled = list_mods(config.clone()).unwrap();
+        assert!(!disabled.vice_hook_ready);
+        assert!(disabled.vice_hook_disabled);
+        assert!(disabled.vice_hook_missing.is_empty());
+        assert!(disabled.mod_core_missing.is_empty());
+    }
+
+    #[test]
+    fn zip_mod_installer_handles_nested_wrapper_plugins_and_scripts() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, _) = setup(root.path());
+        let zip_path = root.path().join("ExtendedShops-1.3.2.zip");
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("ExtendedShops-1.3.2/ExtendedShops-Setup.exe", opts).unwrap();
+            zw.write_all(b"MZinstaller").unwrap();
+            zw.start_file("ExtendedShops-1.3.2/bin/plugins/ExtendedShops.asi", opts).unwrap();
+            zw.write_all(b"MZplugin").unwrap();
+            zw.start_file("ExtendedShops-1.3.2/bin/plugins/ExtendedShops/logo.png", opts).unwrap();
+            zw.write_all(b"PNG").unwrap();
+            zw.start_file("ExtendedShops-1.3.2/bin/scripts/ExtendedShops_pause.luau", opts).unwrap();
+            zw.write_all(b"print('shop')").unwrap();
+            zw.start_file("ExtendedShops-1.3.2/tools/convert.py", opts).unwrap();
+            zw.write_all(b"# skip").unwrap();
+            zw.finish().unwrap();
+        }
+        let report = install_mod_package(config, zip_path, true).unwrap();
+        assert!(root.path().join("plugins/ExtendedShops.asi").is_file());
+        assert!(root.path().join("plugins/ExtendedShops/logo.png").is_file());
+        assert!(root.path().join("scripts/ExtendedShops_pause.luau").is_file());
+        assert!(!root.path().join("mods/ExtendedShops-Setup.exe").exists());
+        assert!(!root.path().join("tools").exists());
+        assert_eq!(report.installed_files.len(), 3);
     }
 }
