@@ -208,6 +208,10 @@ pub(crate) unsafe fn waiting(b: usize) -> Vec<Said> {
 pub(crate) trait Lists: Send + Sync {
     /// `compute`: for the context of a compute queue.
     fn open(&self, compute: bool) -> Result<Open, String>;
+    /// A compute list for builds that run beside the graphics queue ([`Self::send_beside`]).
+    fn open_beside(&self) -> Result<Open, String> {
+        self.open(true)
+    }
     /// The list is closed and runs in front of the engine's list `token`.
     fn send(&self, open: Open, token: usize);
     /// Whether there is a queue for builds beside the graphics queue.
@@ -974,7 +978,7 @@ impl Recorder {
         // (The list is asked for before this one is over: without one the builds go into this one.)
         let mut apart = None;
         if self.open.is_some() && !self.apart.is_empty() {
-            apart = r.lists.open(true).inspect_err(|why| r.why(why)).ok();
+            apart = r.lists.open_beside().inspect_err(|why| r.why(why)).ok();
             if apart.is_none() {
                 // SAFETY: our context, on its thread, as for every end.
                 unsafe { self.traces() };

@@ -315,11 +315,30 @@ fn keep(path: &Path, of: &Setting, value: &str) -> std::io::Result<()> {
     keep_line(path, of.key, value, file::section(of.page))
 }
 
+/// Last seen `(modified, len)` of `settings.ini` so external edits (e.g. from the Launcher
+/// while the game is running) are hot-reloaded live without re-reading our own F10 writes.
+static DISK_STAMP: Mutex<Option<(std::time::SystemTime, u64)>> = Mutex::new(None);
+static LAST_DISK_POLL_MS: AtomicU64 = AtomicU64::new(0);
+static DISK_POLL_ORIGIN: OnceLock<std::time::Instant> = OnceLock::new();
+
+fn file_stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+fn record_disk_stamp(path: &Path) {
+    *DISK_STAMP.lock().unwrap_or_else(PoisonError::into_inner) = file_stamp(path);
+}
+
 fn keep_line(path: &Path, key: &str, value: &str, section: &str) -> std::io::Result<()> {
     let before = read(path)?;
     let mut file = file::File::parse(&before.clone().unwrap_or_else(file::default_text));
     file.set(key, value, section);
-    write(path, before.as_deref(), &file.text())
+    let res = write(path, before.as_deref(), &file.text());
+    if res.is_ok() {
+        record_disk_stamp(path);
+    }
+    res
 }
 
 /// Reads the player's settings (a file with every option at its default is written if there is none) and tells everybody of ours. Once, before the
@@ -352,7 +371,70 @@ pub fn load(path: PathBuf) {
     crate::session::settings(&path, &now, &later, opts.len());
     opts.iter().for_each(tell);
     crate::render::generate::at_start();
+    record_disk_stamp(&path);
     *state() = Some(State { path, unread, turned_off, opts, output: None, changed: Vec::new() });
+}
+
+/// Reloads any options externally modified in `settings.ini` (for example from the Launcher
+/// while the game is running). Live-applicable options take effect immediately via [`tell`] and
+/// [`CHANGED`]; restart-only options update `pick` so F10 reflects the pending value.
+fn reload_from_disk_if_changed() -> usize {
+    let path = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else { return 0 };
+        if s.path.as_os_str().is_empty() {
+            return 0;
+        }
+        s.path.clone()
+    };
+    let Some(now_stamp) = file_stamp(&path) else { return 0 };
+    {
+        let stamp_guard = DISK_STAMP.lock().unwrap_or_else(PoisonError::into_inner);
+        if *stamp_guard == Some(now_stamp) {
+            return 0;
+        }
+    }
+    let Ok(Some(text)) = read(&path) else { return 0 };
+    let parsed = file::File::parse(&text);
+    let disk_opts = options(&path, &parsed);
+    let mut synced: Vec<&'static str> = Vec::new();
+    {
+        let mut guard = state();
+        let Some(s) = guard.as_mut() else { return 0 };
+        for (live, disk) in s.opts.iter_mut().zip(disk_opts.iter()) {
+            if live.def.at_launch() || live.env.is_some() || live.pick == disk.pick {
+                continue;
+            }
+            let def = live.def;
+            synced.push(def.key);
+            if live.select(disk.pick) {
+                tell(live);
+                if def.target.in_block() || def.target == Target::Upscaler {
+                    if !s.changed.contains(&def.key) {
+                        s.changed.push(def.key);
+                    }
+                    CHANGED.store(true, Release);
+                }
+            }
+        }
+    }
+    *DISK_STAMP.lock().unwrap_or_else(PoisonError::into_inner) = Some(now_stamp);
+    if !synced.is_empty() {
+        tracing::info!("settings: live-synced {} external change(s) from settings.ini: {}", synced.len(), synced.join(", "));
+    }
+    synced.len()
+}
+
+fn poll_external_settings() {
+    const POLL_INTERVAL_MS: u64 = 1000;
+    let elapsed_ms = DISK_POLL_ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let prev = LAST_DISK_POLL_MS.load(Relaxed);
+    if elapsed_ms.saturating_sub(prev) < POLL_INTERVAL_MS {
+        return;
+    }
+    if LAST_DISK_POLL_MS.compare_exchange(prev, elapsed_ms, AcqRel, Relaxed).is_ok() {
+        let _ = reload_from_disk_if_changed();
+    }
 }
 
 /// The player's own folder: where the settings are, and beside them the saves. (Tequila has no other one: `LARP_DATA_DIR`, which its launcher names,
@@ -885,6 +967,7 @@ unsafe fn changing(s: &mut State, block: Block) -> String {
 /// The engine asks once a frame whether its settings want something done. What the player changed meanwhile goes to it then, the way its own menus
 /// would change it: a copy of what is current with the new values in it, given to its function for that. It makes them current when it is time.
 extern "system" fn asked(manager: usize) -> u64 {
+    poll_external_settings();
     if late::step_is() != late::Step::Done
         && let Some(m) = engine::places().ok().and_then(|places| places.settings.as_ref())
     {
@@ -1149,8 +1232,11 @@ mod tests {
         }
     }
 
+    static TEST_STATE_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_saved_restart_choice_survives_a_failed_save_and_only_runs_after_reload() {
+        let _lock = TEST_STATE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = std::env::temp_dir().join(format!("tequila-restart-{}", std::process::id()));
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("settings.ini");
@@ -1538,11 +1624,54 @@ mod tests {
 
     #[test]
     fn a_menu_has_only_what_does_something() {
+        let _lock = TEST_STATE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let hidden: Vec<_> = SETTINGS.iter().filter(|d| idle(d)).map(|d| d.key).collect();
         let something = ["dark_edges", "reflex", "hdr", "ray_reconstruction", "neural_rendering", "neural_rendering_scale", "frame_generation", "frame_generator", "sync_interval", "scaling_mode", "pace"];
         assert!(something.iter().all(|key| !hidden.contains(key)), "{hidden:?}");
         assert!(choose("no such thing", None).is_err());
         assert!(in_vain(Target::HudPlacement, (2560, 1440)) && !in_vain(Target::HudPlacement, (3440, 1440)));
         assert!(in_vain(Target::HudScale, (3840, 2160)) != engine::budget::apart() && !in_vain(Target::HudScale, (2560, 1440)));
+    }
+
+    #[test]
+    fn external_settings_ini_edit_hot_reloads_live_and_defers_restart_only() {
+        let _lock = TEST_STATE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = std::env::temp_dir().join(format!("rsstudio-live-sync-{}", std::process::id()));
+        std::fs::create_dir_all(&at).unwrap();
+        let path = at.join("settings.ini");
+        std::fs::write(&path, "[picture]\nframe_rate = 60\n[untested]\nglobal_illumination_quality = medium\n").unwrap();
+        let initial_text = std::fs::read_to_string(&path).unwrap();
+        let before = state().replace(State {
+            path: path.clone(),
+            unread: None,
+            turned_off: None,
+            opts: opts(&initial_text),
+            output: Some((2560, 1440)),
+            changed: Vec::new(),
+        });
+        record_disk_stamp(&path);
+        // No change on disk => 0 reloads.
+        assert_eq!(reload_from_disk_if_changed(), 0);
+
+        // External edit (e.g. from Launcher) changes a live setting and a restart-only setting.
+        std::fs::write(&path, "[picture]\nframe_rate = 120\n[untested]\nglobal_illumination_quality = high\n").unwrap();
+        // Force stamp mismatch in case filesystem mtime granularity is coarse.
+        *DISK_STAMP.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let synced = reload_from_disk_if_changed();
+        assert_eq!(synced, 2);
+        {
+            let guard = state();
+            let s = guard.as_ref().unwrap();
+            let fr = s.opts.iter().find(|o| o.def.key == "frame_rate").unwrap();
+            assert_eq!(fr.value(), Some(120.0), "live setting must apply immediately");
+            assert!(s.changed.contains(&"frame_rate"), "live block setting must be queued for engine");
+            let gi = s.opts.iter().find(|o| o.def.key == "global_illumination_quality").unwrap();
+            assert_eq!(gi.pick.map(|i| gi.def.choices[i].text), Some("high"), "restart-only pick must reflect disk");
+            assert_eq!(gi.running.map(|i| gi.def.choices[i].text), Some("medium"), "restart-only running value must stay deferred");
+        }
+        // Second call with unchanged file is a no-op.
+        assert_eq!(reload_from_disk_if_changed(), 0);
+        *state() = before;
+        let _ = std::fs::remove_dir_all(&at);
     }
 }

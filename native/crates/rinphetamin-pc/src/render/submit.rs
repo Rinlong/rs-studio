@@ -298,6 +298,14 @@ pub(crate) struct Counts {
     waited: AtomicU64,
 }
 
+/// Command list/allocator pool kinds: graphics (DIRECT), engine dispatches + `ALONE` (`dispatch_type`),
+/// and the dedicated hardware compute queue for `BESIDE` BVH builds (`KIND_BESIDE`, always COMPUTE so
+/// light ~1 ms BVH builds stay async even when `LARP_ASYNC_COMPUTE=0`). `cards[ALONE]` (heavy ~10 ms
+/// DLSS Ray Reconstruction U-Net) intentionally follows `dispatch_type`: forcing it onto COMPUTE when
+/// `LARP_ASYNC_COMPUTE=0` causes SM/L2 contention on Ampere GPUs (`+5-9 ms/frame` net loss).
+const KINDS: usize = 3;
+const KIND_BESIDE: usize = 2;
+
 /// See the module.
 pub(crate) struct Submission {
     device: ID3D12Device1,
@@ -305,8 +313,8 @@ pub(crate) struct Submission {
     mapper: Arc<Mapper>,
     pairs: Mutex<Vec<Pair>>,
     /// Pairs nobody uses, by kind: as the card left them, and begun anew.
-    free: [Mutex<Vec<usize>>; 2],
-    ready: [Mutex<Vec<usize>>; 2],
+    free: [Mutex<Vec<usize>>; KINDS],
+    ready: [Mutex<Vec<usize>>; KINDS],
     /// Whether there are more of the first kind since [`Self::make_ready`] looked.
     more: (Mutex<bool>, Condvar),
     cards: [Card; CARDS],
@@ -337,18 +345,35 @@ pub(crate) fn computes_beside() -> bool {
 impl Submission {
     /// `graphics`: the card's queue that runs the engine's graphics queue. Those for its compute queues are made here.
     pub(crate) fn new(device: &ID3D12Device, graphics: ID3D12CommandQueue, mapper: Arc<Mapper>) -> Result<Submission, String> {
+        let dispatch_type = dispatch_type(std::env::var("LARP_ASYNC_COMPUTE").ok().as_deref());
+        Self::new_with(device, graphics, mapper, dispatch_type)
+    }
+
+    fn new_with(device: &ID3D12Device, graphics: ID3D12CommandQueue, mapper: Arc<Mapper>, dispatch_type: D3D12_COMMAND_LIST_TYPE) -> Result<Submission, String> {
         let card = |queue: ID3D12CommandQueue, kind| -> Result<Card, String> {
             // SAFETY: a plain creation.
             let done = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.map_err(err("a fence for our lists"))?;
             Ok(Card { queue, kind, done, going: Mutex::default(), landing: Mutex::default() })
         };
-        let dispatch_type = dispatch_type(std::env::var("LARP_ASYNC_COMPUTE").ok().as_deref());
-        tracing::info!("dispatch queues: async compute {}", if dispatch_type == D3D12_COMMAND_LIST_TYPE_COMPUTE { "on" } else { "off" });
+        tracing::info!(
+            "dispatch queues: async compute {} (dedicated BVH beside queue: compute)",
+            if dispatch_type == D3D12_COMMAND_LIST_TYPE_COMPUTE { "on" } else { "off" }
+        );
         // (None goes first: the end of a frame beside the next one is over no sooner for it.)
         let compute = || {
             let desc = D3D12_COMMAND_QUEUE_DESC { Type: dispatch_type, ..Default::default() };
             // SAFETY: a plain creation.
             card(unsafe { device.CreateCommandQueue(&desc) }.map_err(err("a queue for dispatches"))?, 1)
+        };
+        // Dedicated hardware compute queue for light internal BVH builds (`BESIDE`). It does not
+        // consume an engine context slot and stays COMPUTE even when `LARP_ASYNC_COMPUTE=0`.
+        let beside_compute = || {
+            let desc = D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_COMPUTE, ..Default::default() };
+            // SAFETY: a plain creation.
+            card(
+                unsafe { device.CreateCommandQueue(&desc) }.map_err(err("a queue for builds beside the graphics queue"))?,
+                KIND_BESIDE,
+            )
         };
         // (The window's too, and as urgent as that is: [`super::screen`].)
         let desc = D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0, ..Default::default() };
@@ -357,7 +382,16 @@ impl Submission {
         overlap::has_queue(device, &last.queue);
         let signals = Signals::new(device, last.done.clone())?;
         Ok(Submission {
-            cards: [card(graphics, 0)?, compute()?, compute()?, compute()?, compute()?, compute()?, compute()?, last],
+            cards: [
+                card(graphics, 0)?,
+                compute()?,
+                compute()?,
+                compute()?,
+                compute()?,
+                beside_compute()?,
+                compute()?,
+                last,
+            ],
             end: Mutex::default(),
             overlaps: overlap::Counts::default(),
             // SAFETY: a plain creation.
@@ -1114,15 +1148,7 @@ impl Submission {
             n(&c.soon),
         )
     }
-}
-
-impl Lists for Submission {
-    fn through(&self, when: Instant) -> bool {
-        Submission::through(self, when)
-    }
-
-    fn open(&self, compute: bool) -> Result<Open, String> {
-        let kind = usize::from(compute);
+    fn open_kind(&self, kind: usize) -> Result<Open, String> {
         let ready = lock(&self.ready[kind]).pop();
         let number = match ready {
             Some(number) => Some(number),
@@ -1142,7 +1168,7 @@ impl Lists for Submission {
             (p.begun, p.since) = (true, Instant::now());
             return Ok(Open { list: p.list.clone(), number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new() });
         }
-        let kind_of = [D3D12_COMMAND_LIST_TYPE_DIRECT, self.dispatch_type][kind];
+        let kind_of = [D3D12_COMMAND_LIST_TYPE_DIRECT, self.dispatch_type, D3D12_COMMAND_LIST_TYPE_COMPUTE][kind];
         // SAFETY: plain creations.
         let (allocator, list) = unsafe {
             let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(kind_of).map_err(err("memory for a list"))?;
@@ -1152,6 +1178,20 @@ impl Lists for Submission {
         let mut pairs = lock(&self.pairs);
         pairs.push(Pair { allocator, list: list.clone(), kind, begun: true, sent: false, since: Instant::now(), ending: None, holds: Vec::new() });
         Ok(Open { list, number: pairs.len() - 1, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new() })
+    }
+}
+
+impl Lists for Submission {
+    fn through(&self, when: Instant) -> bool {
+        Submission::through(self, when)
+    }
+
+    fn open(&self, compute: bool) -> Result<Open, String> {
+        self.open_kind(usize::from(compute))
+    }
+
+    fn open_beside(&self) -> Result<Open, String> {
+        self.open_kind(KIND_BESIDE)
     }
 
     fn send(&self, open: Open, token: usize) {
@@ -1163,7 +1203,7 @@ impl Lists for Submission {
     }
 
     fn beside(&self) -> bool {
-        self.dispatch_type == D3D12_COMMAND_LIST_TYPE_COMPUTE
+        true
     }
 
     fn send_late(&self, open: Open, token: usize) {

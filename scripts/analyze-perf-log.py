@@ -29,6 +29,10 @@ IDLE_RE = re.compile(
 OVERLAP_RE = re.compile(
     r"by queue ([0-9.+]+) ms, ([0-9.]+) ms of the graphics queue's beside another;"
 )
+STRUCTURES_BESIDE_RE = re.compile(
+    r"structures: .*?(\d+) lists of builds beside the graphics queue with (\d+) KiB copied for them, (\d+) times in its order;"
+)
+WORLD_FRAME_RE = re.compile(r"loading: first world frame\b.*?\bframe=(\d+)")
 SLOW_RE = re.compile(
     r"long frame (\d+): ([0-9.]+) ms, usual ([0-9.]+); the longest of each kind:(.*)"
 )
@@ -82,6 +86,10 @@ class Analysis:
     paused_spikes: int = 0
     latest_card: CardReport | None = None
     long_frames: list[LongFrame] = field(default_factory=list)
+    bvh_beside_lists: int | None = None
+    bvh_beside_kib: int | None = None
+    bvh_inline_count: int | None = None
+    first_world_frame: int | None = None
 
 
 def percentile_ms(sorted_us: list[int], p: float) -> float:
@@ -118,6 +126,14 @@ def parse_card_line(raw_line: str, source: str) -> CardReport | None:
     segments = [seg.strip() for seg in raw_line.split(" | ")]
     current_queue: QueueReport | None = None
     for seg in segments:
+        im = IDLE_RE.search(seg)
+        if im:
+            report.idle_times = int(im.group(1))
+            report.idle_ms = float(im.group(2))
+        om = OVERLAP_RE.search(seg)
+        if om:
+            report.by_queue_ms = om.group(1)
+            report.overlap_ms = float(om.group(2))
         qm = QUEUE_RE.search(seg)
         if qm:
             current_queue = QueueReport(
@@ -130,14 +146,6 @@ def parse_card_line(raw_line: str, source: str) -> CardReport | None:
             )
             report.queues.append(current_queue)
             continue
-        im = IDLE_RE.search(seg)
-        if im:
-            report.idle_times = int(im.group(1))
-            report.idle_ms = float(im.group(2))
-        om = OVERLAP_RE.search(seg)
-        if om:
-            report.by_queue_ms = om.group(1)
-            report.overlap_ms = float(om.group(2))
         if current_queue is not None:
             for pm in PASS_RE.finditer(seg):
                 pass_name = pm.group(3).strip()
@@ -216,6 +224,16 @@ def parse_log_text(text: str, source: str, out: Analysis) -> None:
             parsed = parse_card_line(line, source)
             if parsed is not None:
                 out.latest_card = parsed
+        if "lists of builds beside the graphics queue" in line:
+            sm = STRUCTURES_BESIDE_RE.search(line)
+            if sm:
+                out.bvh_beside_lists = int(sm.group(1))
+                out.bvh_beside_kib = int(sm.group(2))
+                out.bvh_inline_count = int(sm.group(3))
+        if "loading: first world frame" in line:
+            wm = WORLD_FRAME_RE.search(line)
+            if wm:
+                out.first_world_frame = int(wm.group(1))
         if "long frame " in line:
             slow = parse_slow_line(line)
             if slow is not None:
@@ -225,22 +243,34 @@ def parse_log_text(text: str, source: str, out: Analysis) -> None:
 def gather_inputs(paths: list[Path]) -> list[Path]:
     files: list[Path] = []
     seen: set[Path] = set()
-    preferred = [
+    session_logs = [
         "support-bundle.txt",
-        "frame-times.log",
         "rinphetamin-native.log",
         "rinphetamin.log",
-        "launcher.log",
     ]
     for p in paths:
         if p.is_dir():
-            for name in preferred:
+            ft = p / "frame-times.log"
+            if ft.is_file() and ft.resolve() not in seen:
+                seen.add(ft.resolve())
+                files.append(ft)
+            found_session = False
+            for name in session_logs:
                 cand = p / name
                 if cand.is_file() and cand.resolve() not in seen:
                     seen.add(cand.resolve())
                     files.append(cand)
+                    found_session = True
             for cand in sorted(p.glob("rinphetamin-native-again*.log")):
                 if cand.resolve() not in seen:
+                    seen.add(cand.resolve())
+                    files.append(cand)
+                    found_session = True
+            # Multi-session launcher.log can contain historical runs; only read it when no
+            # single-session game log is present in the directory (explicit file paths still work).
+            if not found_session:
+                cand = p / "launcher.log"
+                if cand.is_file() and cand.resolve() not in seen:
                     seen.add(cand.resolve())
                     files.append(cand)
         elif p.is_file() and p.resolve() not in seen:
@@ -310,6 +340,19 @@ def render_markdown(a: Analysis) -> str:
         )
         if a.paused_spikes:
             out.append(f"| Ignored >10s spikes | {a.paused_spikes} |")
+        steady_start = (a.first_world_frame + 150) if a.first_world_frame is not None else 2000
+        if len(a.frame_samples_us) > steady_start + 200:
+            steady = sorted(a.frame_samples_us[steady_start:])
+            s_mean = (sum(steady) / len(steady)) / 1000.0
+            s_p50 = percentile_ms(steady, 0.50)
+            s_p95 = percentile_ms(steady, 0.95)
+            s_p99 = percentile_ms(steady, 0.99)
+            out.append(
+                f"| Steady Gameplay (frame >= {steady_start}, n={len(steady)}) | "
+                f"Mean {s_mean:.2f} ms ({fps(s_mean):.1f} FPS), "
+                f"P50 {s_p50:.2f} ms ({fps(s_p50):.1f} FPS), "
+                f"P95 {s_p95:.2f} ms, P99 {s_p99:.2f} ms ({fps(s_p99):.1f} FPS) |"
+            )
     else:
         out.append("_No `frame-times.log` samples found._")
     out.append("")
@@ -343,14 +386,21 @@ def render_markdown(a: Analysis) -> str:
         out.append("")
         out.append("## Async Overlap & Idle Gaps")
         if c.idle_times is not None and c.idle_ms is not None:
+            per_frame = c.idle_ms / max(c.frames, 1)
             out.append(
-                f"- **Idle gaps (>=1 ms with no queue work):** {c.idle_times} times, {c.idle_ms:.1f} ms total"
+                f"- **Idle gaps (>=1 ms with no queue work):** {c.idle_times} times, "
+                f"{c.idle_ms:.1f} ms total ({per_frame:.2f} ms/frame)"
             )
         if c.by_queue_ms is not None and c.overlap_ms is not None:
             out.append(
                 f"- **By queue:** {c.by_queue_ms} ms; graphics running beside another queue: **{c.overlap_ms:.2f} ms**"
             )
-        if c.idle_times is None and c.overlap_ms is None:
+        if a.bvh_beside_lists is not None and a.bvh_inline_count is not None:
+            out.append(
+                f"- **Async BVH builds (`BESIDE` queue):** {a.bvh_beside_lists} async list(s) "
+                f"({a.bvh_beside_kib or 0} KiB copied), {a.bvh_inline_count} inline fallback(s)"
+            )
+        if c.idle_times is None and c.overlap_ms is None and a.bvh_beside_lists is None:
             out.append("_No async overlap or idle-gap summary in this log._")
     else:
         out.append("_No `LARP_CARD_TIMES` / `clock.rs` GPU timing line found._")

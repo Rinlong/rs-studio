@@ -368,12 +368,17 @@ const HIGH_STREAMING_MIN_VRAM_BYTES: u64 = 14 << 30;
 /// Adapts the PS5 Pro preset to the detected GPU vendor and VRAM so non-NVIDIA
 /// GPUs get native upscalers (`fsr` / `xess`), `ray_reconstruction = on` is
 /// only enabled on NVIDIA GPUs with >= 12 GB class VRAM, and GPUs under 14 GiB
-/// use `texture_streaming_quality = medium` to avoid 12 GB VRAM overflow.
+/// lower `texture_streaming_quality`, `bvh_quality`, and ped/vehicle texture
+/// caps to prevent >10.7 GiB WDDM VRAM overflow in dense 15k-draw districts.
 fn ps5_pro_values_for(gpu: Option<GpuPresetProfile>) -> Values {
     let mut values = ps5_pro_values();
     let vram_bytes = gpu.as_ref().map(|g| g.vram_bytes).unwrap_or(0);
     if vram_bytes < HIGH_STREAMING_MIN_VRAM_BYTES {
         values.insert("texture_streaming_quality".into(), "medium".into());
+        values.insert("bvh_quality".into(), "high".into());
+        values.insert("ped_max_texture_quality".into(), "high".into());
+        values.insert("ped_prop_max_texture_quality".into(), "high".into());
+        values.insert("vehicle_max_texture_quality".into(), "high".into());
     }
     match gpu.as_ref() {
         Some(g) if g.vendor_id == VENDOR_NVIDIA => {
@@ -828,6 +833,11 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
     }
     if id == "ultra" && vram_bytes > 0 && vram_bytes < HIGH_STREAMING_MIN_VRAM_BYTES {
         values.insert("texture_streaming_quality".into(), "high".into());
+        values.insert("bvh_quality".into(), "high".into());
+        values.insert("ped_max_texture_quality".into(), "high".into());
+        values.insert("ped_prop_max_texture_quality".into(), "high".into());
+        values.insert("vehicle_max_texture_quality".into(), "high".into());
+        values.insert("vehicle_hd_count".into(), "2".into());
     }
     Ok((values, console))
 }
@@ -838,6 +848,9 @@ pub(crate) fn apply_hardware_profile_for(
     profile_id: &str,
     gpu: Option<GpuPresetProfile>,
 ) -> Result<(Values, &'static str)> {
+    let vram_bytes = gpu.as_ref().map_or(0, |g| g.vram_bytes);
+    let has_11g_vram = vram_bytes >= RR_PRESET_MIN_VRAM_BYTES;
+    let has_14g_vram = vram_bytes >= HIGH_STREAMING_MIN_VRAM_BYTES;
     let dlss_fg_ok = gpu
         .as_ref()
         .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss_fg(&g.name));
@@ -900,17 +913,29 @@ pub(crate) fn apply_hardware_profile_for(
             config.launch.aniso_all = false;
         }
         "ps5_pro" => {
-            config.launch.kept_mips_mb = None;
-            config.launch.texture_policy = None;
-            config.launch.stream_budget = None;
+            if has_14g_vram {
+                config.launch.kept_mips_mb = None;
+                config.launch.texture_policy = None;
+                config.launch.stream_budget = None;
+            } else {
+                config.launch.kept_mips_mb = Some(256);
+                config.launch.texture_policy = Some("vram".into());
+                config.launch.stream_budget = Some(if has_11g_vram { 4608 } else { 3600 });
+            }
             config.launch.aniso_all = true;
             config.launch.raw_shadows = if is_nvidia_12g { "sun" } else { "off" }.into();
             config.launch.rt_ultra = "off".into();
         }
         "ultra" => {
-            config.launch.kept_mips_mb = Some(2048);
-            config.launch.texture_policy = Some("full".into());
-            config.launch.stream_budget = None;
+            if has_14g_vram {
+                config.launch.kept_mips_mb = Some(2048);
+                config.launch.texture_policy = Some("full".into());
+                config.launch.stream_budget = None;
+            } else {
+                config.launch.kept_mips_mb = Some(if has_11g_vram { 512 } else { 256 });
+                config.launch.texture_policy = Some("vram".into());
+                config.launch.stream_budget = Some(if has_11g_vram { 4608 } else { 3600 });
+            }
             config.launch.aniso_all = true;
             config.launch.raw_shadows = if is_nvidia_12g { "both" } else { "off" }.into();
             config.launch.rt_ultra = if is_nvidia_16g { "crisp" } else { "off" }.into();
@@ -1621,5 +1646,51 @@ mod tests {
         let (saved, _) = apply_hardware_profile_for(temp.path(), &mut config, "low", rtx4090).unwrap();
         assert_eq!(config.hardware_profile, "low");
         assert!(!saved.contains_key("neural_rendering"));
+    }
+
+    #[test]
+    fn ps5_pro_and_ultra_guard_12gb_vram_against_downtown_overflow() {
+        let rtx3080ti = Some(make_gpu(VENDOR_NVIDIA, 12 << 30, "NVIDIA GeForce RTX 3080 Ti"));
+        let rtx3070 = Some(make_gpu(VENDOR_NVIDIA, 8 << 30, "NVIDIA GeForce RTX 3070"));
+        let rtx4080 = Some(make_gpu(VENDOR_NVIDIA, 16 << 30, "NVIDIA GeForce RTX 4080"));
+
+        // 12 GB RTX 3080 Ti on PS5 Pro: bvh + ped/vehicle textures capped at high, 4608 MiB stream target.
+        let temp = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::default();
+        let (vals, _) = apply_hardware_profile_for(temp.path(), &mut cfg, "ps5_pro", rtx3080ti.clone()).unwrap();
+        assert_eq!(vals["bvh_quality"], "high");
+        assert_eq!(vals["ped_max_texture_quality"], "high");
+        assert_eq!(vals["ped_prop_max_texture_quality"], "high");
+        assert_eq!(vals["vehicle_max_texture_quality"], "high");
+        assert_eq!(vals["texture_streaming_quality"], "medium");
+        assert_eq!(cfg.launch.stream_budget, Some(4608));
+        assert_eq!(cfg.launch.kept_mips_mb, Some(256));
+        assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"));
+
+        // 12 GB RTX 3080 Ti on Ultra also stays bounded (no 2048 MiB kept-mips or 6-HD-car explosion).
+        let (ultra12, _) = apply_hardware_profile_for(temp.path(), &mut cfg, "ultra", rtx3080ti).unwrap();
+        assert_eq!(ultra12["bvh_quality"], "high");
+        assert_eq!(ultra12["vehicle_hd_count"], "2");
+        assert_eq!(cfg.launch.stream_budget, Some(4608));
+        assert_eq!(cfg.launch.kept_mips_mb, Some(512));
+
+        // 8 GB card on PS5 Pro gets tighter 3600 MiB streaming target.
+        apply_hardware_profile_for(temp.path(), &mut cfg, "ps5_pro", rtx3070).unwrap();
+        assert_eq!(cfg.launch.stream_budget, Some(3600));
+        assert_eq!(cfg.launch.kept_mips_mb, Some(256));
+
+        // 16 GB+ card keeps full ultra textures/BVH and uncapped streaming pool.
+        let (pro16, _) = apply_hardware_profile_for(temp.path(), &mut cfg, "ps5_pro", rtx4080.clone()).unwrap();
+        assert_eq!(pro16["bvh_quality"], "ultra");
+        assert_eq!(pro16["vehicle_max_texture_quality"], "ultra");
+        assert_eq!(cfg.launch.stream_budget, None);
+        assert_eq!(cfg.launch.kept_mips_mb, None);
+        assert_eq!(cfg.launch.texture_policy, None);
+
+        let (ultra16, _) = apply_hardware_profile_for(temp.path(), &mut cfg, "ultra", rtx4080).unwrap();
+        assert_eq!(ultra16["bvh_quality"], "ultra");
+        assert_eq!(ultra16["vehicle_hd_count"], "6");
+        assert_eq!(cfg.launch.stream_budget, None);
+        assert_eq!(cfg.launch.kept_mips_mb, Some(2048));
     }
 }

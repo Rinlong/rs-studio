@@ -23,7 +23,7 @@ Skip building the classic runtime (rinphetamin.exe).
 .EXAMPLE
 .\scripts\dev-test-build.ps1 -InstallDir "D:\Games\RS-Studio"
 .EXAMPLE
-.\scripts\dev-test-build.ps1 -Lto fat -SkipClassic -InstallDir "D:\Games\RS-Studio"
+.\scripts\dev-test-build.ps1 -Lto fat -SkipLauncher -InstallDir "D:\Games\RS-Studio"
 #>
 [CmdletBinding()]
 param(
@@ -40,6 +40,9 @@ $ErrorActionPreference = 'Stop'
 if ($Help) {
     Get-Help $PSCommandPath -Detailed
     return
+}
+if ((-not $SkipNative) -and $SkipClassic -and $InstallDir) {
+    throw 'Cannot combine -InstallDir with -SkipClassic when building Native: rinphetamin.exe embeds rinphetamin_native.dll and rinphetamin-native.exe (native-pack BLAKE3) and will overwrite <InstallDir>\native\ back to the old embedded build on next launch. Omit -SkipClassic (use -SkipLauncher to skip only the UI/launcher).'
 }
 
 function Find-Dxc {
@@ -283,6 +286,10 @@ if ($InstallDir) {
 
     if (-not $SkipClassic) {
         Backup-And-Copy $classicExe (Join-Path $InstallDir 'rinphetamin.exe') $backupRoot 'rinphetamin.exe'
+        if ($SkipNative -and (Test-Path -LiteralPath $nativeDll -PathType Leaf) -and (Test-Path -LiteralPath $nativeExe -PathType Leaf)) {
+            Backup-And-Copy $nativeDll (Join-Path $InstallDir 'native\rinphetamin_native.dll') $backupRoot 'native\rinphetamin_native.dll'
+            Backup-And-Copy $nativeExe (Join-Path $InstallDir 'native\rinphetamin-native.exe') $backupRoot 'native\rinphetamin-native.exe'
+        }
     }
     if (-not $SkipLauncher) {
         Backup-And-Copy $launcherExe (Join-Path $InstallDir 'rinphetamin-launcher.exe') $backupRoot 'rinphetamin-launcher.exe'

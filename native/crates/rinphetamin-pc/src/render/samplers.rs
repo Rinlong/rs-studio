@@ -63,7 +63,9 @@ fn finer() -> (u32, bool) {
         let var = |name| std::env::var(name).ok();
         let own = var("LARP_ANISO_16").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
         let texels = var("LARP_ANISO").and_then(|v| v.trim().parse::<u32>().ok()).map_or(if own { 0 } else { 16 }, |n| n.min(16));
-        (texels, var("LARP_ANISO_ALL").is_some_and(|v| v.trim() == "1"))
+        let all = var("LARP_ANISO_ALL").is_some_and(|v| v.trim() == "1");
+        tracing::info!("PC renderer: samplers: max anisotropy {texels}x (LARP_ANISO_ALL={})", if all { "on" } else { "off" });
+        (texels, all)
     })
 }
 

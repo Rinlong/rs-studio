@@ -6,10 +6,10 @@
 //! others. A stretch is looked for from the first heap on, so that the last ones run empty and can go. When much of the heaps is free and none is
 //! empty, the textures of the emptiest move into the others ([`Card::choose`]): a texture is the same one wherever it lies ([`Tex`], [`Made`]).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use larp_formats::texture::Layout;
@@ -256,8 +256,7 @@ impl Tex {
         let device = &self.card.device;
         let ask = |alignment: u64| {
             let desc = D3D12_RESOURCE_DESC1 { Alignment: alignment, ..self.desc };
-            // SAFETY: a plain query.
-            (unsafe { device.GetResourceAllocationInfo2(0, 1, &desc, None) }, desc)
+            (self.card.alloc_info(&desc), desc)
         };
         let small = (self.finest <= STEP[1]).then(|| ask(STEP[0])).filter(|(i, _)| i.Alignment == STEP[0] && i.SizeInBytes < HEAP[0]);
         let kind = usize::from(small.is_none());
@@ -410,6 +409,11 @@ pub(super) fn empties() {
     }
 }
 
+/// Shape key for caching deterministic `GetResourceAllocationInfo2` results on file textures.
+/// All other `D3D12_RESOURCE_DESC1` fields (`SampleDesc`, `Layout`, `Flags`) are constant for file textures.
+type AllocKey = (i32, u64, u32, u16, u16, i32, u64);
+const ALLOC_CACHE_CAP: usize = 8192;
+
 pub(super) struct Card {
     device: ID3D12Device10,
     queue: ID3D12CommandQueue,
@@ -418,6 +422,8 @@ pub(super) struct Card {
     sent: Mutex<u64>,
     /// Textures in blocks may begin with a level that ends within one.
     broken_blocks: bool,
+    /// Cached `(SizeInBytes, Alignment)` per texture shape to avoid redundant driver calls across 250k+ streamed textures.
+    alloc_cache: RwLock<HashMap<AllocKey, D3D12_RESOURCE_ALLOCATION_INFO>>,
     heaps: Mutex<[Vec<Option<Heap>>; 2]>,
     graves: Mutex<Vec<(ID3D12Resource, Place)>>,
     /// Textures that are to lie elsewhere.
@@ -463,6 +469,7 @@ impl Card {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(err("the files' fence"))?,
                 sent: Mutex::new(0),
                 broken_blocks: asked.is_ok() && o.UnalignedBlockTexturesSupported.as_bool(),
+                alloc_cache: RwLock::default(),
                 heaps: Mutex::default(),
                 graves: Mutex::default(),
                 moves: Mutex::default(),
@@ -481,6 +488,31 @@ impl Card {
             let _ = THE_FILES.set(Arc::downgrade(&card));
             Ok(card)
         }
+    }
+
+    /// Cached `GetResourceAllocationInfo2` for file textures (deterministic per device + shape).
+    fn alloc_info(&self, desc: &D3D12_RESOURCE_DESC1) -> D3D12_RESOURCE_ALLOCATION_INFO {
+        let key: AllocKey = (
+            desc.Dimension.0,
+            desc.Width,
+            desc.Height,
+            desc.DepthOrArraySize,
+            desc.MipLevels,
+            desc.Format.0,
+            desc.Alignment,
+        );
+        if let Some(&info) = self.alloc_cache.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return info;
+        }
+        // SAFETY: a plain query against our live device.
+        let info = unsafe { self.device.GetResourceAllocationInfo2(0, 1, desc, None) };
+        if info.SizeInBytes != u64::MAX {
+            let mut cache = self.alloc_cache.write().unwrap_or_else(|e| e.into_inner());
+            if cache.len() < ALLOC_CACHE_CAP {
+                cache.insert(key, info);
+            }
+        }
+        info
     }
 
     /// Counts what the card would not do, and says the first few.
@@ -1474,5 +1506,29 @@ mod tests {
             assert!(view(not).is_none(), "{format} as {not}");
         }
         assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn alloc_info_cache_matches_device_query() {
+        let Some(gpu) = Gpu::get() else { return };
+        let card = Card::new(&gpu.device).expect("a card");
+        let desc = D3D12_RESOURCE_DESC1 {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Alignment: 0,
+            Width: 512,
+            Height: 512,
+            DepthOrArraySize: 1,
+            MipLevels: 10,
+            Format: DXGI_FORMAT_BC7_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+            ..Default::default()
+        };
+        let direct = unsafe { card.device.GetResourceAllocationInfo2(0, 1, &desc, None) };
+        let first = card.alloc_info(&desc);
+        let second = card.alloc_info(&desc);
+        assert_eq!((first.SizeInBytes, first.Alignment), (direct.SizeInBytes, direct.Alignment));
+        assert_eq!((second.SizeInBytes, second.Alignment), (direct.SizeInBytes, direct.Alignment));
+        assert_eq!(card.alloc_cache.read().unwrap().len(), 1);
     }
 }
