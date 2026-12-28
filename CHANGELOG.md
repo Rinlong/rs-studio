@@ -1,5 +1,13 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.9 (2026-12-28) — 4 GB & 8 GB Ultrawide VRAM Guards, RTX 40/50 Stability & Telemetry Accuracy
+
+- **Dedicated 4 GB VRAM Tier (`VramTier::Gb4`):** separates 4 GB cards (`< 5 GiB`, e.g., RTX 3050 4 GB Laptop) from 6 GB with `stream_budget = 1024 MiB`, `kept_mips_mb = 32 MiB`, `texture_quality = low`, `upscaler_mode = ultra performance`, and `draw_scale = 70%` (`settings.rs`, `process.rs`).
+- **8 GB Ultrawide (`≥ 3440×1440` / 4K) Anti-Spill Guards:** stops `0 MiB` texture-on-card PCIe spill observed on RTX 5060 8 GB `3440×1440` logs by clamping `stream_budget <= 2600 MiB`, `texture_quality = medium`, `upscaler_mode = performance`, and `frame_generation <= 3x` (`settings.rs`, `process.rs`); updates Simple-mode `resolutionForAspect` (`controls.ts`) so `≤ 8 GB` picking `21:9` defaults to **`2560×1080`**, and adds Opt-Guard warnings (`main.ts`, `vi.ts`) when choosing `3440×1440` / 4K, Balanced/Quality upscaling, `4×` FG, or HDR on `≤ 8 GB`.
+- **RTX 40/50 & GTX Stability Fixes:** loads `MFGUnlocker.dll` on RTX 40 **only** when `frame_generation` is `3x` or `4x` (fixes RTX 4080 SUPER `2×` `0x887A0005` crash); restricts SM86 `dlssg_sm86.dll` (`DLSS INT8`) strictly to **RTX 30 (Ampere)** (blocking RTX 20/40/50/GTX unless `LARP_DLSS_INT8_FORCE=1`); routes NVIDIA GTX GPUs cleanly to `FSR` + `Classic` even under `core_lock == true` (`settings.rs`, `process.rs`, `main.ts`).
+- **False DLSS FG Fallback Fix & FFI Cleanup:** adds `Stands::failed()` in `native/crates/rinphetamin-pc/src/render/generate.rs` so `screen.rs` calling `generate::asked()` before `dlss::ready()` no longer logs false `DLSS unavailable ... falling back to XeSS` warnings or latches `FELL_BACK = true`; unifies `VirtualAlloc` FFI signature in `record_room.rs`.
+- **Accurate Fallback Telemetry & Docs Fix:** adds `smart_launcher_excerpt` (150 head + 450 tail) and `detect_actual_engine` (`Classic (fallback)`) in `telemetry.rs`, and fixes the broken GitHub `[licenses/](licenses/)` link in `ATTRIBUTION.md`.
+
 ## v0.9.8 (2026-12-28) — Live DXGI VRAM Budget Fix & PCIe Texture-Spill Elimination
 
 - **Live DXGI VRAM Budget (No Dual Subtraction):** removed static `card_budget` caps (`4096` / `6656` / `8704` / `10240`) across all 6 VRAM tiers in `settings.rs` and `process.rs` (and auto-cleared legacy static caps inside `config.rs::repair_values()` when `core_lock == true`) so the renderer always tracks the live Windows DXGI budget.

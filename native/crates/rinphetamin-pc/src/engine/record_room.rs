@@ -331,7 +331,7 @@ mod tests {
     fn full_pool_returns_none_record_and_thread_scratch() {
         #[link(name = "kernel32")]
         unsafe extern "system" {
-            fn VirtualAlloc(at: *const u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
+            fn VirtualAlloc(at: *const core::ffi::c_void, bytes: usize, kind: u32, protect: u32) -> *mut core::ffi::c_void;
         }
         static NONE_INDEX: u32 = 77;
         let stub = taken_stub(
@@ -352,7 +352,7 @@ mod tests {
         let run: extern "system" fn(*mut u32, usize, u32) -> usize = unsafe {
             let page = VirtualAlloc(std::ptr::null(), 4096, 0x3000, 0x40);
             assert!(!page.is_null());
-            std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());
+            std::ptr::copy_nonoverlapping(code.as_ptr(), page.cast::<u8>(), code.len());
             std::mem::transmute(page)
         };
         let before = FALLBACKS.load(Ordering::Relaxed);

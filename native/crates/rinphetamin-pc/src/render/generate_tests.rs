@@ -250,3 +250,22 @@ fn dlss_failure_falls_back_to_xess_then_fsr() {
     assert_eq!(pick_generator(3, true, || false, || true), Fsr);
     assert_eq!(pick_generator(3, true, || false, || false), Xess);
 }
+
+#[test]
+fn stands_failed_ignores_uninitialized_state() {
+    let unset = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
+    assert_eq!(unset.failed(), None);
+
+    let ok = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
+    let _ = ok.offered.set(Ok(1));
+    assert_eq!(ok.failed(), None);
+
+    let init_err = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
+    let _ = init_err.offered.set(Err("not supported".into()));
+    assert_eq!(init_err.failed().as_deref(), Some("not supported"));
+
+    let gave_up = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
+    let _ = gave_up.offered.set(Ok(1));
+    let _ = gave_up.gave_up.set("device lost".into());
+    assert_eq!(gave_up.failed().as_deref(), Some("device lost"));
+}

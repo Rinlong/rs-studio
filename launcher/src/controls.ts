@@ -643,19 +643,29 @@ export function resolutionAspect(size: string): Aspect | undefined {
   })
 }
 
-/** The Resolution a shape stands for: the one chosen if it has that shape, else the largest that fits the screen. */
+/** The Resolution a shape stands for: the one chosen if it has that shape, else the largest safe size that fits the screen and VRAM tier. */
 export function resolutionForAspect(
   aspect: string,
   current: string,
   sizes: readonly string[],
-  display?: { displayWidth?: number | null; displayHeight?: number | null },
+  display?: { displayWidth?: number | null; displayHeight?: number | null; vramBytes?: number | null },
 ): string {
   if (aspect === 'default') return 'default'
   if (resolutionAspect(current) === aspect) return current
   const group = sizes.filter(size => resolutionAspect(size) === aspect)
+  const vram = display?.vramBytes ?? 0
+  let maxW = display?.displayWidth || 2560
+  let maxH = display?.displayHeight || 1440
+  if (vram > 0 && vram < 5 * 1024 ** 3) {
+    maxW = Math.min(maxW, 1600)
+    maxH = Math.min(maxH, 900)
+  } else if (vram > 0 && vram < 9.5 * 1024 ** 3) {
+    maxW = Math.min(maxW, 2560)
+    maxH = Math.min(maxH, aspect === '21:9' ? 1080 : 1440)
+  }
   const fits = group.find(size => {
     const [width, height] = sides(size)
-    return width <= (display?.displayWidth || 2560) && height <= (display?.displayHeight || 1440)
+    return width <= maxW && height <= maxH
   })
   return fits ?? group.at(-1) ?? current
 }

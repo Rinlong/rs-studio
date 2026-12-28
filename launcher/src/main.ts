@@ -407,6 +407,20 @@ function nvidiaSupportsDlssFg(gpu: string | null | undefined = hardware?.gpu): b
   return false
 }
 
+/** Strictly true for NVIDIA RTX 30 / RTX A-series (Ampere) only — SM86 INT8 wrapper is not for RTX 20/40/50 or GTX. */
+function nvidiaSupportsSm86Int8(gpu: string | null | undefined = hardware?.gpu): boolean {
+  if (!gpu) return false
+  const lower = gpu.trim().toLowerCase()
+  if (/\bgtx\b|ada generation|blackwell|titan|quadro/.test(lower)) return false
+  if (/\brtx\s*a\d/.test(lower)) return true
+  const m = lower.match(/rtx[\s_-]*(\d{4})/)
+  if (m) {
+    const num = Number(m[1])
+    return num >= 3000 && num < 4000
+  }
+  return false
+}
+
 /** Strictly true for NVIDIA RTX 40 (Ada Lovelace) only — RTX 50 Blackwell has native 4× MFG in the driver. */
 function nvidiaNeedsMfgUnlocker(gpu: string | null | undefined = hardware?.gpu): boolean {
   if (!gpu) return false
@@ -543,12 +557,10 @@ function getFieldDimState(key: string): DimState {
     }
   }
   if (key === 'dlssInt8') {
-    if (hardware?.gpu && (!isNvidiaGpu() || nvidiaSupportsDlssFg(hardware.gpu))) {
+    if (hardware?.gpu && (!isNvidiaGpu() || !nvidiaSupportsSm86Int8(hardware.gpu))) {
       return {
         disabled: true,
-        offHint: nvidiaSupportsDlssFg(hardware.gpu)
-          ? 'RTX 20/30 only: RTX 40/50 GPUs run native FP8/FP16 DLSS — enabling SM86 INT8 doubles GPU time and disables MFG-Unlocker.'
-          : 'Only supported on NVIDIA GeForce RTX 20/30 GPUs.',
+        offHint: 'RTX 30 (Ampere) only: RTX 40/50 run native FP8/FP16 DLSS, and RTX 20 (Turing) lacks SM86 INT8 support.',
       }
     }
     if (up === 'off' || up === 'fsr' || up === 'xess') {
@@ -7361,6 +7373,27 @@ function formatTitleDisplayVal(value: string): string {
   return value === 'default' ? 'Auto' : formatChoiceLabel(value)
 }
 
+function parseResWH(res: string): [number, number] | null {
+  const m = /^(\d+)x(\d+)$/i.exec(res.trim())
+  if (!m) return null
+  const w = Number(m[1])
+  const h = Number(m[2])
+  return w > 0 && h > 0 ? [w, h] : null
+}
+
+function isHighResPair(w: number, h: number): boolean {
+  return w >= 3440 || w * h >= 3440 * 1440
+}
+
+function isHighResActive(): boolean {
+  const res = config.launch.resolution
+  const parsed = res && res !== 'default' ? parseResWH(res) : null
+  if (parsed) return isHighResPair(parsed[0], parsed[1])
+  const dw = hardware?.displayWidth ?? 0
+  const dh = hardware?.displayHeight ?? 0
+  return dw > 0 && dh > 0 ? isHighResPair(dw, dh) : false
+}
+
 function evaluateLaunchDowngrade(
   key: keyof LaunchOptions,
   prevValue: unknown,
@@ -7471,9 +7504,9 @@ function evaluateLaunchDowngrade(
       true,
     )
   }
-  if (key === 'dlssInt8' && nextValue !== 'off' && hardware?.gpu && nvidiaSupportsDlssFg(hardware.gpu)) {
+  if (key === 'dlssInt8' && nextValue !== 'off' && hardware?.gpu && !nvidiaSupportsSm86Int8(hardware.gpu)) {
     return make(
-      'DLSS INT8 (dlssg_sm86.dll) is for RTX 20/30 only. On RTX 40/50 GPUs it disables MFG-Unlocker and replaces native FP8/FP16 DLSS with the SM86 wrapper, roughly doubling GPU frame time.',
+      'DLSS INT8 (dlssg_sm86.dll) is strictly for RTX 30 (Ampere) GPUs. RTX 40/50 run native FP8/FP16 DLSS faster, and RTX 20 (Turing) lacks SM86 INT8 support.',
       'off',
     )
   }
@@ -7492,6 +7525,22 @@ function evaluateLaunchDowngrade(
           ? 'RTX 50 (Blackwell) already supports native 4× Multi Frame Generation directly in the NVIDIA driver. Loading MFGUnlocker.dll is unnecessary and can cause Streamline mutex warnings.'
           : 'Enabling MFG-Unlocker on RTX 20/30 or non-DLSS-FG GPUs lacks hardware Optical Flow, inflating latency, adding +1.3 GiB VRAM overhead, and halving FPS. Use XeSS 2× Frame Gen instead.',
         false,
+      )
+    }
+  }
+  if (key === 'resolution' && vram > 0 && vram < 9.5 && typeof nextValue === 'string') {
+    const nextWH = parseResWH(nextValue)
+    if (nextWH && isHighResPair(nextWH[0], nextWH[1])) {
+      const prevWH = typeof prevValue === 'string' && prevValue !== 'default' ? parseResWH(prevValue) : null
+      const safeRevert =
+        prevWH && !isHighResPair(prevWH[0], prevWH[1])
+          ? (prevValue as string)
+          : resolutionAspect(nextValue) === '21:9'
+            ? '2560x1080'
+            : '1920x1080'
+      return make(
+        '3440×1440 / 4K exceeds 8 GB VRAM budgets in this title, pushing textures out to System RAM (PCIe spill) and dropping FPS to ~10 FPS after a few minutes. 2560×1080 (21:9) or 1920×1080 stays inside VRAM smoothly.',
+        safeRevert,
       )
     }
   }
@@ -7533,6 +7582,26 @@ function evaluateTitleDowngrade(
       'Turning off the Upscaler forces native rendering with full ray tracing, heavily bottlenecking your GPU and dropping FPS drastically.',
       prevValue || 'default',
     )
+  }
+  if (vram > 0 && vram < 9.5 && isHighResActive()) {
+    if (key === 'upscaler_mode' && ['balanced', 'quality', 'ultra quality'].includes(nextValue)) {
+      return make(
+        'At 3440×1440 / 4K on an 8 GB GPU, Balanced/Quality upscaling overflows VRAM and traps textures in System RAM. Performance mode is strongly recommended.',
+        'performance',
+      )
+    }
+    if (key === 'frame_generation' && nextValue === '4x') {
+      return make(
+        '4× Frame Generation on 8 GB VRAM at 3440×1440 / 4K adds extra Optical Flow buffer pressure and triggers VRAM overflow. Use 2× or 3× instead.',
+        '3x',
+      )
+    }
+    if (key === 'hdr' && nextValue === 'on' && prevValue !== 'on') {
+      return make(
+        'Enabling HDR on 8 GB VRAM at 3440×1440 / 4K adds 10-bit/16-bit render target overhead and increases VRAM spill risk. Keep HDR off or lower resolution to 2560×1080.',
+        'off',
+      )
+    }
   }
   if (key === 'upscaler_mode' && nextValue === 'native' && prevValue !== 'native' && vram > 0 && vram < 14) {
     return make(

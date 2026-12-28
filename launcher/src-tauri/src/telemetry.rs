@@ -203,6 +203,65 @@ fn tail_lines_of(raw: &str, max_lines: usize) -> String {
     lines[lines.len() - max_lines..].join("\n")
 }
 
+fn latest_launcher_session_start(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .rposition(|l| {
+            l.contains("[launcher] Play")
+                || l.contains("Launching ")
+                || l.contains("=== ")
+        })
+        .unwrap_or(0)
+}
+
+/// Preserves both the startup/fallback header (first 150 lines) and the exit tail
+/// (last 450 lines) of the latest session in `launcher.log`, preventing hitch spam
+/// from evicting `native: not used` fallback reasons.
+pub fn smart_launcher_excerpt(raw: &str) -> String {
+    const SESSION_HEAD: usize = 150;
+    const SESSION_TAIL: usize = 450;
+    let lines: Vec<&str> = raw.lines().collect();
+    let start = latest_launcher_session_start(&lines);
+    let session = &lines[start..];
+    if session.len() <= MAX_LAUNCHER_TAIL {
+        return session.join("\n");
+    }
+    let head_end = SESSION_HEAD.min(session.len());
+    let tail_start = session.len().saturating_sub(SESSION_TAIL).max(head_end);
+    let skipped = tail_start.saturating_sub(head_end);
+    let mut out = String::with_capacity(64 * 1024);
+    for line in &session[..head_end] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("\n--- [skipped {skipped} routine middle lines] ---\n\n"));
+    for line in &session[tail_start..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Reports the actual runtime engine from the latest `launcher.log` session so
+/// silent Native → Classic fallbacks are never mislabeled as `Native PC`.
+pub fn detect_actual_engine(configured_engine: &str, launcher_raw: Option<&str>) -> &'static str {
+    if configured_engine != crate::config::ENGINE_NATIVE {
+        return "Classic";
+    }
+    if let Some(raw) = launcher_raw {
+        let lines: Vec<&str> = raw.lines().collect();
+        let start = latest_launcher_session_start(&lines);
+        if lines[start..].iter().any(|l| {
+            l.contains("native: not used")
+                || l.contains("playing the classic one")
+                || l.contains("native: classic chosen")
+        }) {
+            return "Classic (fallback)";
+        }
+    }
+    "Native PC"
+}
+
 fn read_tail_bytes(path: &Path, max_bytes: usize) -> Option<String> {
     let data = fs::read(path).ok()?;
     let slice = if data.len() > max_bytes {
@@ -290,8 +349,10 @@ fn build_diagnostic_zip(
     let crash_excerpt = read_tail_bytes(&crash_path, 1 << 20)
         .map(|s| anonymizer.clean(&tail_lines_of(&s, MAX_CRASH_TAIL)));
 
-    let launcher_excerpt = read_tail_bytes(&logs_dir.join("launcher.log"), 4 << 20)
-        .map(|s| anonymizer.clean(&tail_lines_of(&s, MAX_LAUNCHER_TAIL)));
+    let launcher_raw = read_tail_bytes(&logs_dir.join("launcher.log"), 4 << 20);
+    let launcher_excerpt = launcher_raw
+        .as_deref()
+        .map(|s| anonymizer.clean(&smart_launcher_excerpt(s)));
 
     let mut entries: Vec<(&str, Vec<u8>)> = vec![("support-bundle.txt", bundle_text.into_bytes())];
     if let Some(s) = settings_excerpt {
@@ -340,11 +401,7 @@ fn build_diagnostic_zip(
         .ram_bytes
         .map(|b| format!("{:.0} GB", b as f64 / (1u64 << 30) as f64))
         .unwrap_or_else(|| "?".into());
-    let engine = if config.launch.engine == crate::config::ENGINE_NATIVE {
-        "Native PC"
-    } else {
-        "Classic"
-    };
+    let engine = detect_actual_engine(&config.launch.engine, launcher_raw.as_deref());
     let perf_field = match &frame_stats {
         Some(f) => format!(
             "Mean **{:.1} FPS** · P50 **{:.1}** · 1% Low **{:.1}** · Hitch>100ms: **{}** ({:.0}s, {} frames)",
@@ -671,5 +728,32 @@ mod tests {
         assert!(text.contains("name=\"payload_json\""));
         assert!(text.contains("name=\"files[0]\"; filename=\"report.zip\""));
         assert!(text.ends_with("\r\n--B123--\r\n"));
+    }
+
+    #[test]
+    fn smart_launcher_excerpt_and_engine_fallback_detection() {
+        let mut lines = vec![
+            "[launcher] Play (old session)".to_owned(),
+            "native: not used: old failure".to_owned(),
+            "[launcher] Play (latest session)".to_owned(),
+            "native: not used: exit code: 0xc0000005".to_owned(),
+        ];
+        for i in 0..900 {
+            lines.push(format!("hitch frame {i}"));
+        }
+        lines.push("title exited with 0".to_owned());
+        let raw = lines.join("\n");
+        let excerpt = smart_launcher_excerpt(&raw);
+        assert!(!excerpt.contains("old failure"), "should isolate latest session");
+        assert!(excerpt.contains("native: not used: exit code: 0xc0000005"));
+        assert!(excerpt.contains("title exited with 0"));
+        assert!(excerpt.contains("skipped"));
+
+        assert_eq!(detect_actual_engine(crate::config::ENGINE_NATIVE, Some(&raw)), "Classic (fallback)");
+        assert_eq!(detect_actual_engine(crate::config::ENGINE_CLASSIC, Some(&raw)), "Classic");
+        assert_eq!(
+            detect_actual_engine(crate::config::ENGINE_NATIVE, Some("[launcher] Play\nengine native\n")),
+            "Native PC"
+        );
     }
 }

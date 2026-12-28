@@ -94,6 +94,15 @@ impl Stands {
             (None, None) => Err("nobody but the engine makes its picture as large as the screen, and what is needed of a frame comes from there".into()),
         }
     }
+
+    /// Definite failure only (`gave_up` set or `offered` finalized as `Err`), NOT uninitialized `None`.
+    fn failed(&self) -> Option<String> {
+        match (self.gave_up.get(), self.offered.get()) {
+            (Some(why), _) => Some(why.clone()),
+            (None, Some(Err(why))) => Some(why.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// So many pictures to each of the engine's frames from its next present on (0: none).
@@ -132,7 +141,7 @@ fn generator() -> Generator {
         u32::MAX => ASKED.load(Relaxed),
         n => n,
     } > 0;
-    let dlss_err = DLSS.offers().err();
+    let dlss_err = DLSS.failed();
     let picked = pick_generator(
         who,
         dlss_err.is_none(),

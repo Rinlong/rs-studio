@@ -298,17 +298,24 @@ fn find_mfg_unlocker(root: &Path, game_dir: &Path, launch: &config::LaunchOption
 }
 
 /// Whether `MFGUnlocker.dll` should be injected for this launch.
-/// Only safe for DLSS Frame Generation on RTX 40 / RTX 50 (Ada / Blackwell) GPUs:
-/// loading it on RTX 20/30 tricks Streamline into running DLSS-G without hardware
-/// Optical Flow, inflating Present time (3 ms -> 28 ms), adding >1 GiB VRAM, and
-/// cutting FPS in half. Never load it when XeSS or FSR Frame Generation is selected.
-fn should_load_mfg_unlocker(gpu_allows_dlss_fg: bool, saved_settings: &Values) -> bool {
-    if !gpu_allows_dlss_fg {
+/// Only safe for 3×/4× DLSS Multi Frame Generation on RTX 40 (Ada Lovelace):
+/// - RTX 50 (Blackwell) already supports native 4× MFG in the driver.
+/// - RTX 40 running `off` or `2x` uses native DLSS-G directly (loading `MFGUnlocker.dll`
+///   caused `dlfgPresent.cpp:2054 Async present failed` -> `0x887A0005` on RTX 4080 SUPER).
+/// - RTX 20/30 / GTX lack DLSS-G hardware and must use XeSS/FSR Frame Generation.
+fn should_load_mfg_unlocker(gpu_needs_mfg_unlocker: bool, saved_settings: &Values) -> bool {
+    if !gpu_needs_mfg_unlocker {
         return false;
     }
-    !matches!(
+    if matches!(
         saved_settings.get("frame_generator").map(String::as_str),
         Some("xess" | "fsr")
+    ) {
+        return false;
+    }
+    matches!(
+        saved_settings.get("frame_generation").map(String::as_str),
+        Some("3x" | "4x")
     )
 }
 
@@ -643,8 +650,10 @@ fn resolve_effective_launch(
     launch: &config::LaunchOptions,
     vram_bytes: u64,
     core_lock: bool,
-    gpu_supports_dlss_fg: bool,
+    gpu_supports_sm86_int8: bool,
+    gpu_is_gtx: bool,
     force_int8: bool,
+    display: Option<(u32, u32)>,
 ) -> EffectiveLaunchOptions {
     let mut eff = EffectiveLaunchOptions {
         engine: launch.engine.clone(),
@@ -664,16 +673,21 @@ fn resolve_effective_launch(
         aniso_all: launch.aniso_all,
         keep_mod_job_hooks: launch.keep_mod_job_hooks,
     };
-    // Block SM86 DLSS INT8 wrapper (dlssg_sm86.dll) on RTX 40/50 (Ada/Blackwell) regardless of core_lock:
-    // those GPUs run native FP8/FP16 DLSS; SM86 INT8 disables MFGUnlocker and doubles GPU frame time.
-    if gpu_supports_dlss_fg && !force_int8 {
+    // Restrict SM86 DLSS INT8 wrapper (dlssg_sm86.dll) strictly to RTX 30 (Ampere) regardless of core_lock:
+    // RTX 40/50 run native FP8/FP16 faster, and RTX 20 (Turing SM75) / GTX lack SM86 INT8 support.
+    if !gpu_supports_sm86_int8 && !force_int8 {
         eff.dlss_int8 = "off".into();
     }
     if !core_lock {
         return eff;
     }
-    // Core Optimization Lock enforces anti-bottleneck Native PC defaults across ALL VRAM tiers.
-    eff.engine = config::ENGINE_NATIVE.into();
+    // Core Optimization Lock enforces anti-bottleneck Native PC defaults on RTX GPUs;
+    // GTX cards lack DXR 1.1 & Mesh Shaders so they must launch directly on Classic.
+    eff.engine = if gpu_is_gtx {
+        config::ENGINE_CLASSIC.into()
+    } else {
+        config::ENGINE_NATIVE.into()
+    };
     eff.lazy_pipelines = false;
     eff.lighting_split = "on".into();
     eff.async_bvh_builds = "on".into();
@@ -685,6 +699,22 @@ fn resolve_effective_launch(
         return eff;
     }
     match settings::VramTier::from_bytes(vram_bytes) {
+        settings::VramTier::Gb4 => {
+            eff.stream_budget = Some(launch.stream_budget.map_or(1024, |v| v.min(1024)));
+            eff.card_budget = None;
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(32, |v| v.min(32)));
+            eff.texture_policy = Some("vram".into());
+            eff.rrb = Some("1");
+            eff.raw_shadows = "off".into();
+            eff.rt_ultra = "off".into();
+            eff.dlss_int8 = "off".into();
+            if matches!(
+                launch.dlss_preset.trim().to_ascii_uppercase().as_str(),
+                "M" | "L" | "N" | "O"
+            ) {
+                eff.dlss_preset = "K".into();
+            }
+        }
         settings::VramTier::Gb6 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(1792, |v| v.min(1792)));
             eff.card_budget = None;
@@ -702,7 +732,12 @@ fn resolve_effective_launch(
             }
         }
         settings::VramTier::Gb8 => {
-            eff.stream_budget = Some(launch.stream_budget.map_or(3328, |v| v.min(3328)));
+            let stream_cap = if settings::is_high_res_display(&launch.resolution, display) {
+                2600
+            } else {
+                3328
+            };
+            eff.stream_budget = Some(launch.stream_budget.map_or(stream_cap, |v| v.min(stream_cap)));
             eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(192, |v| v.min(192)));
             eff.texture_policy = Some("vram".into());
@@ -867,13 +902,20 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     };
     let gpu_supports_dlss_fg = settings::detected_gpu_supports_dlss_fg();
     let gpu_needs_mfg_unlocker = settings::detected_gpu_needs_mfg_unlocker();
+    let gpu_supports_sm86_int8 = settings::detected_gpu_supports_sm86_int8();
+    let gpu_is_gtx = settings::detected_gpu_is_gtx();
     if let Some(mult) = xess_fg_mult {
         if kind == Kind::Play {
             child.env("LARP_XESS_FG", mult);
         }
     } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) {
-        if launch.use_mfg_unlocker && kind == Kind::Play && !gpu_needs_mfg_unlocker {
-            if gpu_supports_dlss_fg {
+        if launch.use_mfg_unlocker && kind == Kind::Play {
+            if gpu_needs_mfg_unlocker {
+                let fg_mode = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
+                eprintln!(
+                    "launcher: skipping MFGUnlocker.dll — RTX 40 handles frame_generation={fg_mode} natively without unlocker (only needed for 3x/4x)"
+                );
+            } else if gpu_supports_dlss_fg {
                 eprintln!(
                     "launcher: skipping MFGUnlocker.dll — RTX 50 (Blackwell) supports native 4x Multi Frame Gen directly in the NVIDIA driver"
                 );
@@ -919,15 +961,25 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             launch,
             settings::detected_vram(),
             launch.core_lock,
-            gpu_supports_dlss_fg,
+            gpu_supports_sm86_int8,
+            gpu_is_gtx,
             force_int8,
+            crate::hardware::primary_display(),
         )
     } else {
-        resolve_effective_launch(launch, 0, false, gpu_supports_dlss_fg, force_int8)
+        resolve_effective_launch(
+            launch,
+            0,
+            false,
+            gpu_supports_sm86_int8,
+            gpu_is_gtx,
+            force_int8,
+            None,
+        )
     };
-    if launch.dlss_int8 != "off" && eff.dlss_int8 == "off" && gpu_supports_dlss_fg && !force_int8 {
+    if launch.dlss_int8 != "off" && eff.dlss_int8 == "off" && !gpu_supports_sm86_int8 && !force_int8 {
         eprintln!(
-            "launcher: blocking DLSS INT8 (dlssg_sm86.dll) on RTX 40/50 GPU — SM86 INT8 is for RTX 20/30 only (set LARP_DLSS_INT8_FORCE=1 to override)"
+            "launcher: blocking DLSS INT8 (dlssg_sm86.dll) — SM86 INT8 is for RTX 30 (Ampere) only (set LARP_DLSS_INT8_FORCE=1 to override)"
         );
     }
     if eff.dlss_preset != DEFAULT {
@@ -2731,15 +2783,29 @@ mod tests {
             None
         );
 
-        // GPU & generator guard: never load MFGUnlocker on RTX 20/30 or when XeSS/FSR FG is selected.
+        // GPU & generator guard: never load MFGUnlocker on RTX 20/30/50, when XeSS/FSR FG is selected,
+        // or on RTX 40 when frame_generation is off or 2x (native DLSS-G handles 2x without unlocker).
         launch.use_mfg_unlocker = true;
-        let dlss_fg = Values::from([("frame_generator".into(), "dlss".into())]);
-        let xess_fg = Values::from([("frame_generator".into(), "xess".into())]);
-        let fsr_fg = Values::from([("frame_generator".into(), "fsr".into())]);
+        let dlss_off = Values::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "off".into())]);
+        let dlss_2x = Values::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "2x".into())]);
+        let dlss_3x = Values::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "3x".into())]);
+        let dlss_4x = Values::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "4x".into())]);
+        let xess_fg = Values::from([("frame_generator".into(), "xess".into()), ("frame_generation".into(), "3x".into())]);
+        let fsr_fg = Values::from([("frame_generator".into(), "fsr".into()), ("frame_generation".into(), "3x".into())]);
         assert_eq!(
-            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, false, &dlss_fg).unwrap(),
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, false, &dlss_3x).unwrap(),
             None,
-            "RTX 20/30 must never load MFGUnlocker.dll"
+            "RTX 20/30/50 must never load MFGUnlocker.dll"
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_off).unwrap(),
+            None,
+            "RTX 40 with FG off must never load MFGUnlocker.dll"
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_2x).unwrap(),
+            None,
+            "RTX 40 with FG 2x must use native DLSS-G without MFGUnlocker.dll"
         );
         assert_eq!(
             resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &xess_fg).unwrap(),
@@ -2752,7 +2818,11 @@ mod tests {
             "FSR FG must never load MFGUnlocker.dll"
         );
         assert_eq!(
-            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_fg).unwrap(),
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_3x).unwrap(),
+            Some(mfg.clone())
+        );
+        assert_eq!(
+            resolve_mfg_unlocker_for_gpu(&root, &game, &launch, true, true, &dlss_4x).unwrap(),
             Some(mfg)
         );
     }
@@ -2966,7 +3036,12 @@ mod tests {
         launch.keep_mod_job_hooks = false;
 
         launch.rt_ultra = "max".into();
-        let guarded = resolve_effective_launch(&launch, 6 << 30, true, false, false);
+        let g4 = resolve_effective_launch(&launch, 4 << 30, true, true, false, false, None);
+        assert_eq!(g4.engine, config::ENGINE_NATIVE);
+        assert_eq!((g4.stream_budget, g4.card_budget, g4.kept_mips_mb, g4.rrb), (Some(1024), None, Some(32), Some("1")));
+        assert_eq!((g4.raw_shadows.as_str(), g4.rt_ultra.as_str(), g4.dlss_int8.as_str(), g4.dlss_preset.as_str()), ("off", "off", "off", "K"));
+
+        let guarded = resolve_effective_launch(&launch, 6 << 30, true, true, false, false, None);
         assert_eq!(guarded.engine, config::ENGINE_NATIVE);
         assert_eq!(guarded.stream_budget, Some(1792));
         assert_eq!(guarded.card_budget, None);
@@ -2984,8 +3059,8 @@ mod tests {
         assert!(guarded.aniso_all);
         assert!(guarded.keep_mod_job_hooks);
 
-        // Unlocked core_lock respects manual overrides on RTX 20/30, but still blocks SM86 INT8 on RTX 40/50 unless forced.
-        let unlocked = resolve_effective_launch(&launch, 6 << 30, false, false, false);
+        // Unlocked core_lock respects manual overrides on RTX 30 (Ampere), but blocks SM86 INT8 on RTX 20/40/50/GTX unless forced.
+        let unlocked = resolve_effective_launch(&launch, 6 << 30, false, true, false, false, None);
         assert_eq!(unlocked.engine, config::ENGINE_CLASSIC);
         assert_eq!(unlocked.stream_budget, Some(4096));
         assert_eq!(unlocked.card_budget, Some(10240));
@@ -3000,28 +3075,46 @@ mod tests {
         assert!(!unlocked.aniso_all);
         assert!(!unlocked.keep_mod_job_hooks);
 
-        let ada_blocked = resolve_effective_launch(&launch, 12 << 30, false, true, false);
+        let turing_blocked = resolve_effective_launch(&launch, 11 << 30, false, false, false, false, None);
+        assert_eq!(turing_blocked.dlss_int8, "off");
+        let ada_blocked = resolve_effective_launch(&launch, 12 << 30, false, false, false, false, None);
         assert_eq!(ada_blocked.dlss_int8, "off");
-        let ada_forced = resolve_effective_launch(&launch, 12 << 30, false, true, true);
+        let ada_forced = resolve_effective_launch(&launch, 12 << 30, false, false, false, true, None);
         assert_eq!(ada_forced.dlss_int8, "auto-performance");
+
+        // GTX with core_lock ON stays on Classic (never forced into Native PC).
+        let gtx_locked = resolve_effective_launch(&launch, 6 << 30, true, false, true, false, None);
+        assert_eq!(gtx_locked.engine, config::ENGINE_CLASSIC);
+        assert_eq!(gtx_locked.dlss_int8, "off");
 
         // 8 GB / 10 GB / 12 GB tiers use live DXGI budget (card_budget = None) when core_lock is ON,
         // enable Smart Texture Spill only on <= 10 GB, keep rt_ultra off, and cap raw_shadows <= sun on 12 GB.
-        let g8 = resolve_effective_launch(&launch, 8 << 30, true, false, false);
+        let g8 = resolve_effective_launch(&launch, 8 << 30, true, true, false, false, None);
         assert_eq!((g8.stream_budget, g8.card_budget, g8.kept_mips_mb, g8.rrb), (Some(3328), None, Some(192), Some("1")));
         assert_eq!((g8.raw_shadows.as_str(), g8.rt_ultra.as_str()), ("off", "off"));
-        let g10 = resolve_effective_launch(&launch, 10 << 30, true, false, false);
+        let mut launch_8_uw = launch.clone();
+        launch_8_uw.stream_budget = Some(3400);
+        launch_8_uw.resolution = "3440x1440".into();
+        let g8_uw = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, None);
+        assert_eq!(g8_uw.stream_budget, Some(2600));
+        launch_8_uw.resolution = DEFAULT.into();
+        let g8_auto_uw = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, Some((3440, 1440)));
+        assert_eq!(g8_auto_uw.stream_budget, Some(2600));
+        launch_8_uw.resolution = "2560x1080".into();
+        let g8_2560 = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, Some((3440, 1440)));
+        assert_eq!(g8_2560.stream_budget, Some(3328));
+        let g10 = resolve_effective_launch(&launch, 10 << 30, true, true, false, false, None);
         assert_eq!((g10.stream_budget, g10.card_budget, g10.kept_mips_mb, g10.rrb), (Some(4096), None, Some(256), Some("1")));
         assert_eq!((g10.raw_shadows.as_str(), g10.rt_ultra.as_str()), ("off", "off"));
         let mut launch_12 = launch.clone();
         launch_12.raw_shadows = "both".into();
-        let g12 = resolve_effective_launch(&launch_12, 12 << 30, true, true, false);
+        let g12 = resolve_effective_launch(&launch_12, 12 << 30, true, false, false, false, None);
         assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4096), None, Some(256), Some("0")));
         assert_eq!((g12.raw_shadows.as_str(), g12.rt_ultra.as_str(), g12.dlss_int8.as_str()), ("sun", "off", "off"));
 
         // 24 GB GPU with core_lock ON still enforces Native PC & anti-bottleneck flags
         // while keeping roomy VRAM budgets untouched (and still blocking SM86 INT8 on RTX 40/50).
-        let roomy = resolve_effective_launch(&launch, 24 << 30, true, true, false);
+        let roomy = resolve_effective_launch(&launch, 24 << 30, true, false, false, false, None);
         assert_eq!(roomy.engine, config::ENGINE_NATIVE);
         assert_eq!(roomy.stream_budget, Some(4096));
         assert_eq!(roomy.card_budget, None);

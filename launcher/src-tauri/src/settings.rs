@@ -294,6 +294,61 @@ pub(crate) fn detected_gpu_supports_dlss_fg() -> bool {
     })
 }
 
+/// Whether an NVIDIA adapter name has Tensor Cores required for DLSS Super Resolution
+/// and Ray Reconstruction (excludes GTX 10/16 and other non-RTX GPUs).
+pub(crate) fn nvidia_supports_dlss(gpu_name: &str) -> bool {
+    let lower = gpu_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    if lower.contains("gtx") {
+        return false;
+    }
+    lower.contains("rtx") || lower.contains("ada generation") || lower.contains("blackwell")
+}
+
+/// Whether an NVIDIA adapter supports the Ampere SM86 `DLSS INT8` wrapper (`dlssg_sm86.dll`).
+/// Strictly limited to RTX 30 series / RTX A-series Ampere cards: RTX 40/50 run native
+/// FP8/FP16 DLSS faster, and RTX 20 (Turing SM75) / GTX lack SM86 INT8 support.
+pub(crate) fn nvidia_supports_sm86_int8(gpu_name: &str) -> bool {
+    let lower = gpu_name.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.contains("gtx")
+        || lower.contains("ada generation")
+        || lower.contains("blackwell")
+        || lower.contains("titan")
+        || lower.contains("quadro")
+    {
+        return false;
+    }
+    if lower.contains("rtx a") {
+        return true;
+    }
+    if let Some(pos) = lower.find("rtx") {
+        let rest = lower[pos + 3..].trim_start_matches([' ', '-', '_']);
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(model) = digits.parse::<u32>() {
+            return (3000..4000).contains(&model);
+        }
+    }
+    false
+}
+
+/// Whether the primary detected GPU on this PC is a non-RTX NVIDIA card (e.g. GTX 10/16).
+pub(crate) fn detected_gpu_is_gtx() -> bool {
+    detect_gpu().is_some_and(|gpu| {
+        gpu.vendor_id == VENDOR_NVIDIA && !nvidia_supports_dlss(&gpu.name)
+    })
+}
+
+/// Whether the primary detected GPU on this PC supports the SM86 `DLSS INT8` wrapper
+/// (strictly NVIDIA Ampere RTX 30 / RTX A-series).
+pub(crate) fn detected_gpu_supports_sm86_int8() -> bool {
+    detect_gpu().is_some_and(|gpu| {
+        gpu.vendor_id == VENDOR_NVIDIA && nvidia_supports_sm86_int8(&gpu.name)
+    })
+}
+
 /// Whether the primary detected GPU on this PC should load `MFGUnlocker.dll`
 /// (strictly NVIDIA RTX 40 / Ada Lovelace only).
 pub(crate) fn detected_gpu_needs_mfg_unlocker() -> bool {
@@ -400,6 +455,8 @@ fn ps5_pro_values() -> Values {
 /// unlocks past 6.09 GiB only at >= 14 GiB), so PS5 Pro lowers texture
 /// streaming from `high` to `medium` below 14 GiB (e.g. 12 GB GPUs).
 const HIGH_STREAMING_MIN_VRAM_BYTES: u64 = 14 << 30;
+/// Dedicated VRAM ceiling for 4 GB-class GPUs (~3.3–4.0 GiB DXGI, e.g. RTX 3050 4 GB Laptop).
+const SMALL_4G_VRAM_MAX_BYTES: u64 = 5 << 30;
 /// Dedicated VRAM ceiling for 6 GB-class GPUs (~5.8–6.0 GiB DXGI; matches Native PC `small_card` `< 7 GiB`).
 const SMALL_6G_VRAM_MAX_BYTES: u64 = 7 << 30;
 /// Dedicated VRAM ceiling for 8 GB-class GPUs (~7.7–8.0 GiB DXGI, cleanly below 10 GB RTX 3080 ~9.8 GiB).
@@ -409,10 +466,11 @@ const MID_10G_VRAM_MAX_BYTES: u64 = RR_PRESET_MIN_VRAM_BYTES;
 /// Dedicated VRAM ceiling for 16 GB-class GPUs (~15.6–16.0 GiB DXGI, cleanly below 24 GB ~23.5 GiB).
 const HIGH_16G_VRAM_MAX_BYTES: u64 = 20 << 30;
 
-/// Canonical 6-tier VRAM classification shared by presets, pre-launch `core_lock`, and benchmark checks.
+/// Canonical 7-tier VRAM classification shared by presets, pre-launch `core_lock`, and benchmark checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VramTier {
     Unknown,
+    Gb4,
     Gb6,
     Gb8,
     Gb10,
@@ -425,6 +483,8 @@ impl VramTier {
     pub(crate) fn from_bytes(vram_bytes: u64) -> Self {
         if vram_bytes == 0 {
             Self::Unknown
+        } else if vram_bytes < SMALL_4G_VRAM_MAX_BYTES {
+            Self::Gb4
         } else if vram_bytes < SMALL_6G_VRAM_MAX_BYTES {
             Self::Gb6
         } else if vram_bytes < MID_8G_VRAM_MAX_BYTES {
@@ -443,7 +503,7 @@ impl VramTier {
     #[allow(dead_code)]
     pub(crate) fn recommended_profile(self) -> &'static str {
         match self {
-            Self::Gb6 => "low",
+            Self::Gb4 | Self::Gb6 => "low",
             Self::Gb8 | Self::Gb10 => "medium",
             Self::Gb12 | Self::Gb16 => "ps5_pro",
             Self::Gb24Plus => "ultra",
@@ -466,6 +526,37 @@ fn tune_graphics_for_vram_tier(values: &mut Values, profile_id: &str, tier: Vram
                 values.insert("ped_prop_max_texture_quality".into(), "high".into());
                 values.insert("vehicle_max_texture_quality".into(), "high".into());
             }
+        }
+        VramTier::Gb4 => {
+            values.insert("texture_streaming_quality".into(), "low".into());
+            values.insert("texture_quality".into(), "low".into());
+            values.insert("ped_max_texture_quality".into(), "low".into());
+            values.insert("ped_prop_max_texture_quality".into(), "low".into());
+            values.insert("vehicle_max_texture_quality".into(), "low".into());
+            values.insert("weapon_max_texture_quality".into(), "low".into());
+            values.insert("vehicle_hd_count".into(), "0".into());
+            values.insert("bvh_quality".into(), "low".into());
+            values.insert("rt_directional_shadows".into(), "low".into());
+            values.insert("rt_local_shadows".into(), "low".into());
+            values.insert("rt_lod_light_shadows".into(), "off".into());
+            values.insert("rt_dynamic_shadows".into(), "off".into());
+            values.insert("hair_gpu_memory_budget".into(), "low".into());
+            values.insert("reflection_quality".into(), "low".into());
+            values.insert("mirror_quality".into(), "low".into());
+            values.insert("volumetrics_quality".into(), "low".into());
+            values.insert("volumetrics_lighting_quality".into(), "low".into());
+            values.insert("water_reflection_res_x".into(), "256".into());
+            values.insert("water_reflection_res_y".into(), "128".into());
+            values.insert("shadow_long_shadows".into(), "off".into());
+            values.insert("shadow_particle_shadows".into(), "off".into());
+            values.insert("map_msaa".into(), "off".into());
+            values.insert("ray_reconstruction".into(), "off".into());
+            values.insert("beer_rr".into(), "off".into());
+            values.insert("neural_rendering".into(), "off".into());
+            values.insert("upscaler_mode".into(), "ultra performance".into());
+            values.insert("draw_scale".into(), "70%".into());
+            values.insert("crowd_density".into(), "50%".into());
+            values.insert("traffic_density".into(), "50%".into());
         }
         VramTier::Gb6 => {
             values.insert("texture_streaming_quality".into(), "low".into());
@@ -590,11 +681,19 @@ fn ps5_pro_values_for(gpu: Option<GpuPresetProfile>) -> Values {
     tune_graphics_for_vram_tier(&mut values, "ps5_pro", tier);
     match gpu.as_ref() {
         Some(g) if g.vendor_id == VENDOR_NVIDIA => {
-            if !nvidia_supports_dlss_fg(&g.name) {
-                values.insert("frame_generator".into(), "xess".into());
-            }
-            if vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
+            if !nvidia_supports_dlss(&g.name) {
+                values.insert("upscaler".into(), "fsr".into());
+                values.insert("frame_generator".into(), "fsr".into());
                 values.insert("ray_reconstruction".into(), "off".into());
+                values.insert("beer_rr".into(), "off".into());
+                values.insert("neural_rendering".into(), "off".into());
+            } else {
+                if !nvidia_supports_dlss_fg(&g.name) {
+                    values.insert("frame_generator".into(), "xess".into());
+                }
+                if vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
+                    values.insert("ray_reconstruction".into(), "off".into());
+                }
             }
         }
         Some(g) => {
@@ -1006,20 +1105,29 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
     let mut values: Values = table.iter().map(|&(k, v)| (k.into(), v.into())).collect();
     match gpu.as_ref() {
         Some(g) if g.vendor_id == VENDOR_NVIDIA => {
-            values.insert("upscaler".into(), "dlss".into());
-            values.insert(
-                "frame_generator".into(),
-                if nvidia_supports_dlss_fg(&g.name) {
-                    "dlss"
-                } else {
-                    "xess"
-                }
-                .into(),
-            );
-            values.insert("reflex".into(), if id == "ultra" { "boost" } else { "on" }.into());
-            if id == "ultra" && vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
+            if !nvidia_supports_dlss(&g.name) {
+                values.insert("upscaler".into(), "fsr".into());
+                values.insert("frame_generator".into(), "fsr".into());
+                values.insert("reflex".into(), "on".into());
                 values.insert("ray_reconstruction".into(), "off".into());
                 values.insert("beer_rr".into(), "off".into());
+                values.insert("neural_rendering".into(), "off".into());
+            } else {
+                values.insert("upscaler".into(), "dlss".into());
+                values.insert(
+                    "frame_generator".into(),
+                    if nvidia_supports_dlss_fg(&g.name) {
+                        "dlss"
+                    } else {
+                        "xess"
+                    }
+                    .into(),
+                );
+                values.insert("reflex".into(), if id == "ultra" { "boost" } else { "on" }.into());
+                if id == "ultra" && vram_bytes < RR_PRESET_MIN_VRAM_BYTES {
+                    values.insert("ray_reconstruction".into(), "off".into());
+                    values.insert("beer_rr".into(), "off".into());
+                }
             }
         }
         Some(g) if g.vendor_id == VENDOR_INTEL => {
@@ -1062,18 +1170,56 @@ pub(crate) fn is_high_res_display(resolution: &str, display: Option<(u32, u32)>)
     wh.is_some_and(|(w, h)| w >= 3440 || (u64::from(w) * u64::from(h)) >= (3440u64 * 1440u64))
 }
 
+/// Returns `true` when the active output resolution is 2560x1440+ or equivalent pixel count.
+pub(crate) fn is_1440p_or_higher(resolution: &str, display: Option<(u32, u32)>) -> bool {
+    let wh = if !resolution.trim().is_empty() && resolution != DEFAULT {
+        parse_resolution_wh(resolution)
+    } else {
+        display
+    };
+    wh.is_some_and(|(w, h)| w >= 2560 || (u64::from(w) * u64::from(h)) >= (2560u64 * 1440u64))
+}
+
+/// Returns `true` when the active output resolution is 1920x1080+ or equivalent pixel count.
+pub(crate) fn is_1080p_or_higher(resolution: &str, display: Option<(u32, u32)>) -> bool {
+    let wh = if !resolution.trim().is_empty() && resolution != DEFAULT {
+        parse_resolution_wh(resolution)
+    } else {
+        display
+    };
+    wh.is_some_and(|(w, h)| w >= 1920 || (u64::from(w) * u64::from(h)) >= (1920u64 * 1080u64))
+}
+
 pub(crate) fn apply_hardware_profile_for(
     data_dir: &Path,
     config: &mut crate::config::Config,
     profile_id: &str,
     gpu: Option<GpuPresetProfile>,
 ) -> Result<(Values, &'static str)> {
+    apply_hardware_profile_with_display(
+        data_dir,
+        config,
+        profile_id,
+        gpu,
+        crate::hardware::primary_display(),
+    )
+}
+
+pub(crate) fn apply_hardware_profile_with_display(
+    data_dir: &Path,
+    config: &mut crate::config::Config,
+    profile_id: &str,
+    gpu: Option<GpuPresetProfile>,
+    display: Option<(u32, u32)>,
+) -> Result<(Values, &'static str)> {
     let vram_bytes = gpu.as_ref().map_or(0, |g| g.vram_bytes);
     let tier = VramTier::from_bytes(vram_bytes);
     let mfg_unlocker_needed = gpu
         .as_ref()
         .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && nvidia_needs_mfg_unlocker(&g.name));
-    let is_nvidia = gpu.as_ref().is_some_and(|g| g.vendor_id == VENDOR_NVIDIA);
+    let is_nvidia = gpu
+        .as_ref()
+        .is_some_and(|g| g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss(&g.name));
     let is_nvidia_12g = is_nvidia && vram_bytes >= RR_PRESET_MIN_VRAM_BYTES;
     let is_nvidia_16g = is_nvidia && vram_bytes >= HIGH_STREAMING_MIN_VRAM_BYTES;
     let (profile_vals, console) = hardware_profile_values_for(profile_id, gpu)?;
@@ -1088,8 +1234,29 @@ pub(crate) fn apply_hardware_profile_for(
     if matches!(full.get("frame_generation").map(String::as_str), Some("2x" | "3x" | "4x")) {
         full.insert("frame_warp".into(), "off".into());
     }
-    if matches!(tier, VramTier::Gb8 | VramTier::Gb10 | VramTier::Gb12)
-        && is_high_res_display(&config.launch.resolution, crate::hardware::primary_display())
+    let high_res = is_high_res_display(&config.launch.resolution, display);
+    if tier == VramTier::Gb8 {
+        if high_res {
+            full.insert("texture_quality".into(), "medium".into());
+            if matches!(
+                full.get("upscaler_mode").map(String::as_str),
+                Some("native" | "ultra quality" | "quality" | "balanced")
+            ) {
+                full.insert("upscaler_mode".into(), "performance".into());
+            }
+            if full.get("frame_generation").map(String::as_str) == Some("4x") {
+                full.insert("frame_generation".into(), "3x".into());
+            }
+        } else if is_1440p_or_higher(&config.launch.resolution, display)
+            && matches!(
+                full.get("upscaler_mode").map(String::as_str),
+                Some("native" | "ultra quality" | "quality")
+            )
+        {
+            full.insert("upscaler_mode".into(), "balanced".into());
+        }
+    } else if matches!(tier, VramTier::Gb10 | VramTier::Gb12)
+        && high_res
         && matches!(full.get("upscaler_mode").map(String::as_str), Some("native" | "ultra quality"))
     {
         full.insert("upscaler_mode".into(), "quality".into());
@@ -1131,6 +1298,14 @@ pub(crate) fn apply_hardware_profile_for(
         config.launch.cpu_profile = "auto".into();
     }
     match (tier, profile_id) {
+        (VramTier::Gb4, _) => {
+            config.launch.stream_budget = Some(1024);
+            config.launch.card_budget = None;
+            config.launch.kept_mips_mb = Some(32);
+            config.launch.texture_policy = Some("vram".into());
+            config.launch.raw_shadows = "off".into();
+            config.launch.rt_ultra = "off".into();
+        }
         (VramTier::Gb6, _) => {
             config.launch.stream_budget = Some(1792);
             config.launch.card_budget = None;
@@ -1140,7 +1315,13 @@ pub(crate) fn apply_hardware_profile_for(
             config.launch.rt_ultra = "off".into();
         }
         (VramTier::Gb8, p) => {
-            config.launch.stream_budget = Some(if p == "low" { 3072 } else { 3328 });
+            config.launch.stream_budget = Some(if high_res {
+                2600
+            } else if p == "low" {
+                3072
+            } else {
+                3328
+            });
             config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(192);
             config.launch.texture_policy = Some("vram".into());
@@ -1276,16 +1457,26 @@ pub(crate) fn enforce_safe_title_settings_with_res(
         if g.vendor_id == VENDOR_NVIDIA {
             let reflex = existing.get("reflex").map(String::as_str);
             set_if("reflex", "on", reflex.is_none() || reflex == Some("off"));
-            if !existing.contains_key("upscaler") {
-                set_if("upscaler", "dlss", true);
-            }
-            if !nvidia_supports_dlss_fg(&g.name) {
+            if !nvidia_supports_dlss(&g.name) {
+                let up = existing.get("upscaler").map(String::as_str);
+                set_if("upscaler", "fsr", up.is_none() || up == Some("dlss"));
                 let fg_gen = existing.get("frame_generator").map(String::as_str);
-                set_if(
-                    "frame_generator",
-                    "xess",
-                    fg_gen.is_none() || fg_gen == Some("dlss"),
-                );
+                set_if("frame_generator", "fsr", fg_gen.is_none() || fg_gen == Some("dlss"));
+                set_if("ray_reconstruction", "off", existing.get("ray_reconstruction").map(String::as_str) == Some("on"));
+                set_if("beer_rr", "off", existing.get("beer_rr").map(String::as_str) == Some("on"));
+                set_if("neural_rendering", "off", existing.get("neural_rendering").map(String::as_str) == Some("on"));
+            } else {
+                if !existing.contains_key("upscaler") {
+                    set_if("upscaler", "dlss", true);
+                }
+                if !nvidia_supports_dlss_fg(&g.name) {
+                    let fg_gen = existing.get("frame_generator").map(String::as_str);
+                    set_if(
+                        "frame_generator",
+                        "xess",
+                        fg_gen.is_none() || fg_gen == Some("dlss"),
+                    );
+                }
             }
         } else {
             let backend = if g.vendor_id == VENDOR_INTEL { "xess" } else { "fsr" };
@@ -1298,6 +1489,35 @@ pub(crate) fn enforce_safe_title_settings_with_res(
         }
 
         match VramTier::from_bytes(vram_bytes) {
+            VramTier::Gb4 => {
+                set_if("texture_streaming_quality", "low", true);
+                let tq = existing.get("texture_quality").map(String::as_str);
+                set_if(
+                    "texture_quality",
+                    "low",
+                    tq.is_none() || matches!(tq, Some("medium" | "high" | "ultra")),
+                );
+                set_if("ray_reconstruction", "off", true);
+                set_if("beer_rr", "off", true);
+                set_if("neural_rendering", "off", true);
+                set_if("bvh_quality", "low", true);
+                set_if("vehicle_hd_count", "0", true);
+                let up_mode = existing.get("upscaler_mode").map(String::as_str);
+                let unresolved = (resolution.trim().is_empty() || resolution == DEFAULT) && display.is_none();
+                if unresolved || is_1080p_or_higher(resolution, display) {
+                    set_if(
+                        "upscaler_mode",
+                        "ultra performance",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality" | "balanced" | "performance")),
+                    );
+                } else {
+                    set_if(
+                        "upscaler_mode",
+                        "performance",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality" | "balanced")),
+                    );
+                }
+            }
             VramTier::Gb6 => {
                 set_if("texture_streaming_quality", "low", true);
                 let tq = existing.get("texture_quality").map(String::as_str);
@@ -1325,9 +1545,27 @@ pub(crate) fn enforce_safe_title_settings_with_res(
                 set_if("ray_reconstruction", "off", true);
                 set_if("beer_rr", "off", true);
                 set_if("neural_rendering", "off", true);
+                let up_mode = existing.get("upscaler_mode").map(String::as_str);
                 if high_res {
-                    let up_mode = existing.get("upscaler_mode").map(String::as_str);
-                    set_if("upscaler_mode", "quality", matches!(up_mode, Some("native" | "ultra quality")));
+                    let tq = existing.get("texture_quality").map(String::as_str);
+                    set_if(
+                        "texture_quality",
+                        "medium",
+                        tq.is_none() || matches!(tq, Some("high" | "ultra")),
+                    );
+                    set_if(
+                        "upscaler_mode",
+                        "performance",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality" | "balanced")),
+                    );
+                    let fg = existing.get("frame_generation").map(String::as_str);
+                    set_if("frame_generation", "3x", fg == Some("4x"));
+                } else if is_1440p_or_higher(resolution, display) {
+                    set_if(
+                        "upscaler_mode",
+                        "balanced",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality")),
+                    );
                 }
             }
             VramTier::Gb10 => {
@@ -2120,6 +2358,7 @@ mod tests {
         assert_eq!(cfg.launch.kept_mips_mb, Some(512));
 
         // 8 GB card on PS5 Pro gets tighter 3328 MiB streaming / live DXGI card budget / 192 MiB kept-mips.
+        cfg.launch.resolution = "1920x1080".into();
         apply_hardware_profile_for(temp.path(), &mut cfg, "ps5_pro", rtx3070).unwrap();
         assert_eq!(cfg.launch.stream_budget, Some(3328));
         assert_eq!(cfg.launch.card_budget, None);
@@ -2182,6 +2421,7 @@ mod tests {
             ("ultra", 3328, 192),
         ] {
             let mut cfg = crate::config::Config::default();
+            cfg.launch.resolution = "1920x1080".into();
             let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx4060_8g.clone()).unwrap();
             assert_eq!(console, "series-s", "8GB {profile}");
             assert_eq!(cfg.launch.stream_budget, Some(expected_stream), "8GB {profile}");
@@ -2365,5 +2605,122 @@ mod tests {
         atomic_write(&path(temp.path()), "upscaler_mode = native\r\n".as_bytes()).unwrap();
         enforce_safe_title_settings_with_res(temp.path(), gpu_24, "3840x2160", None).unwrap();
         assert_eq!(load(temp.path()).unwrap()["upscaler_mode"], "native");
+    }
+
+    #[test]
+    fn gpu_capabilities_distinguish_gtx_turing_ampere_ada_blackwell() {
+        assert!(!nvidia_supports_dlss("NVIDIA GeForce GTX 1060 6GB"));
+        assert!(!nvidia_supports_dlss("NVIDIA GeForce GTX 1660 SUPER"));
+        assert!(nvidia_supports_dlss("NVIDIA GeForce RTX 2060"));
+        assert!(nvidia_supports_dlss("NVIDIA GeForce RTX 3080"));
+        assert!(nvidia_supports_dlss("NVIDIA GeForce RTX 4070 SUPER"));
+        assert!(nvidia_supports_dlss("NVIDIA GeForce RTX 5060"));
+        assert!(nvidia_supports_dlss("NVIDIA TITAN RTX"));
+
+        assert!(nvidia_supports_sm86_int8("NVIDIA GeForce RTX 3060 Laptop GPU"));
+        assert!(nvidia_supports_sm86_int8("NVIDIA GeForce RTX 3080"));
+        assert!(nvidia_supports_sm86_int8("NVIDIA GeForce RTX 3080 Ti"));
+        assert!(nvidia_supports_sm86_int8("NVIDIA RTX A5000"));
+        assert!(!nvidia_supports_sm86_int8("NVIDIA GeForce RTX 2080 Ti"));
+        assert!(!nvidia_supports_sm86_int8("NVIDIA GeForce RTX 2060"));
+        assert!(!nvidia_supports_sm86_int8("NVIDIA GeForce RTX 4080 SUPER"));
+        assert!(!nvidia_supports_sm86_int8("NVIDIA GeForce RTX 5060"));
+        assert!(!nvidia_supports_sm86_int8("NVIDIA GeForce GTX 1660 SUPER"));
+    }
+
+    #[test]
+    fn vram_4gb_tier_and_8gb_ultrawide_clamps_and_gtx_fsr_guard() {
+        let rtx3050_4g = Some(make_gpu(VENDOR_NVIDIA, 4 << 30, "NVIDIA GeForce RTX 3050 Laptop GPU"));
+        assert_eq!(VramTier::from_bytes(4 << 30), VramTier::Gb4);
+        assert_eq!(VramTier::Gb4.recommended_profile(), "low");
+        let temp = tempfile::tempdir().unwrap();
+        for profile in ["low", "medium", "ps5_pro", "ultra"] {
+            let mut cfg = crate::config::Config::default();
+            let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx3050_4g.clone()).unwrap();
+            assert_eq!(console, "series-s");
+            assert_eq!(cfg.launch.stream_budget, Some(1024));
+            assert_eq!(cfg.launch.card_budget, None);
+            assert_eq!(cfg.launch.kept_mips_mb, Some(32));
+            assert_eq!(vals["texture_quality"], "low");
+            assert_eq!(vals["upscaler_mode"], "ultra performance");
+            assert!(vals.iter().all(|(k, v)| valid_choice(k, v)), "4GB {profile}: {vals:?}");
+        }
+        atomic_write(&path(temp.path()), "upscaler_mode = performance\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx3050_4g, "1920x1080", None).unwrap();
+        assert_eq!(load(temp.path()).unwrap()["upscaler_mode"], "ultra performance");
+
+        let rtx5060_8g = Some(make_gpu(VENDOR_NVIDIA, 8 << 30, "NVIDIA GeForce RTX 5060"));
+        let mut uw_cfg = crate::config::Config::default();
+        uw_cfg.launch.resolution = "3440x1440".into();
+        let (uw_vals, _) = apply_hardware_profile_with_display(
+            temp.path(),
+            &mut uw_cfg,
+            "medium",
+            rtx5060_8g.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(uw_cfg.launch.stream_budget, Some(2600));
+        assert_eq!(uw_vals["texture_quality"], "medium");
+        assert_eq!(uw_vals["upscaler_mode"], "performance");
+        assert_eq!(uw_vals["frame_generation"], "2x");
+
+        let mut auto_uw_cfg = crate::config::Config::default();
+        auto_uw_cfg.launch.resolution = DEFAULT.into();
+        let (auto_uw_vals, _) = apply_hardware_profile_with_display(
+            temp.path(),
+            &mut auto_uw_cfg,
+            "ps5_pro",
+            rtx5060_8g.clone(),
+            Some((3440, 1440)),
+        )
+        .unwrap();
+        assert_eq!(auto_uw_cfg.launch.stream_budget, Some(2600));
+        assert_eq!(auto_uw_vals["texture_quality"], "medium");
+        assert_eq!(auto_uw_vals["upscaler_mode"], "performance");
+        assert_ne!(auto_uw_vals["frame_generation"], "4x");
+
+        let mut cfg_2560 = crate::config::Config::default();
+        cfg_2560.launch.resolution = "2560x1080".into();
+        let (vals_2560, _) = apply_hardware_profile_with_display(
+            temp.path(),
+            &mut cfg_2560,
+            "medium",
+            rtx5060_8g.clone(),
+            Some((3440, 1440)),
+        )
+        .unwrap();
+        assert_eq!(vals_2560["texture_quality"], "high");
+
+        atomic_write(&path(temp.path()), "texture_quality = high\r\nupscaler_mode = quality\r\nframe_generation = 4x\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx5060_8g.clone(), "3440x1440", None).unwrap();
+        let uw_healed = load(temp.path()).unwrap();
+        assert_eq!(uw_healed["texture_quality"], "medium");
+        assert_eq!(uw_healed["upscaler_mode"], "performance");
+        assert_eq!(uw_healed["frame_generation"], "3x");
+
+        atomic_write(&path(temp.path()), "frame_generation = 2x\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx5060_8g.clone(), "3440x1440", None).unwrap();
+        assert_eq!(load(temp.path()).unwrap()["frame_generation"], "2x");
+
+        atomic_write(&path(temp.path()), "frame_generation = 3x\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx5060_8g.clone(), "3440x1440", None).unwrap();
+        assert_eq!(load(temp.path()).unwrap()["frame_generation"], "3x");
+
+        atomic_write(&path(temp.path()), "upscaler_mode = quality\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx5060_8g, "2560x1440", None).unwrap();
+        assert_eq!(load(temp.path()).unwrap()["upscaler_mode"], "balanced");
+
+        let gtx1660s = Some(make_gpu(VENDOR_NVIDIA, 6 << 30, "NVIDIA GeForce GTX 1660 SUPER"));
+        let mut cfg = crate::config::Config::default();
+        let (vals, _) = apply_hardware_profile_for(temp.path(), &mut cfg, "low", gtx1660s.clone()).unwrap();
+        assert_eq!(vals["upscaler"], "fsr");
+        assert_eq!(vals["frame_generator"], "fsr");
+        atomic_write(&path(temp.path()), "upscaler = dlss\r\nframe_generator = dlss\r\nray_reconstruction = on\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), gtx1660s, "1920x1080", None).unwrap();
+        let after = load(temp.path()).unwrap();
+        assert_eq!(after["upscaler"], "fsr");
+        assert_eq!(after["frame_generator"], "fsr");
+        assert_eq!(after["ray_reconstruction"], "off");
     }
 }
