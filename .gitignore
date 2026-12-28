@@ -1,0 +1,29 @@
+# Build artifacts and Cargo fingerprints (may cache RS_TELEMETRY_WEBHOOK)
+target/
+core-pascal-src/target/
+launcher/src-tauri/target/
+
+# Frontend dependencies & build output
+launcher/node_modules/
+launcher/dist/
+launcher/.pnpm-store/
+
+# Vendored large third-party SDK binaries (downloaded / staged locally)
+core-pascal-src/third-party/
+
+# Local runtime staging / preview installs
+preview-legacy/
+packages/
+
+# Archives, logs, debug symbols, temporary files
+*.zip
+*.log
+*.pdb
+*.tmp
+cache/
+data/
+backup-*/
+
+# Local environment overrides / secrets
+.env
+*.local
