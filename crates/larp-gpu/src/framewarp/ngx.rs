@@ -1,5 +1,5 @@
 // Adapted from larp-more-better v0.6.3 (GPL-3.0-or-later).
-//! Optional NGX feature 15 provider. Tequila supplies four camera matrices
+//! Optional NGX feature 15 provider. R&S Studio supplies four camera matrices
 //! for the gather path and reuses this implementation for mirrored margins.
 use std::ffi::c_void;
 use std::path::Path;

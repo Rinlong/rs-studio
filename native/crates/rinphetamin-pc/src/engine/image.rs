@@ -1,5 +1,5 @@
 //! Reading and comparing the program's bytes before anything of it is changed.
-//! From Tequila (`apps/larp/src/poolfix.rs`, `image`), after larp-more-better v0.6.3 (GPL-3.0-or-later).
+//! From R&S Studio (`apps/larp/src/poolfix.rs`, `image`), after larp-more-better v0.6.3 (GPL-3.0-or-later).
 use larp_game::hooks::Function;
 use std::ffi::c_void;
 

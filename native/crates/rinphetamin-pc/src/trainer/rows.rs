@@ -411,7 +411,7 @@ mod tests {
     /// "All switches off" turns every switch off and saves that, keys kept as they were.
     #[test]
     fn all_off_saves_every_switch_off_and_keeps_keys() {
-        let dir = std::env::temp_dir().join(format!("tequila-trainer-all-off-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-trainer-all-off-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let settings = dir.join("settings.ini");
         let row = trainer::action_index("all_off").expect("all_off");

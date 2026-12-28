@@ -194,7 +194,7 @@ pub(crate) fn begins(base: usize, bytes: usize, menu: &std::path::Path) {
     for row in ROWS {
         let (Some(var), Does::Now(values)) = (row.var, row.does) else { continue };
         let var = crate::settings::variable(var);
-        // (Tequila's own name for this one is another than the menu's.)
+        // (R&S Studio's own name for this one is another than the menu's.)
         let asked = std::env::var(var).ok().or_else(|| (row.key == "audio_heap_lock").then(|| std::env::var("LARP_AUDIO_LOCK").ok()).flatten());
         let asked = if row.key == "fog_filter" { fog_at_start(asked, || larp_core::text::read(menu).unwrap_or_default()) } else { asked };
         if let Some(asked) = asked.as_deref().filter(|text| !set(row.key, text)) {

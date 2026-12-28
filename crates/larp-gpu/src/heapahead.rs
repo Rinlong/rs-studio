@@ -1,5 +1,5 @@
 //! Ahead-of-frame view-heap buffer refreshes, adapted from larp-more-better
-//! v0.6.3 (GPL-3.0-or-later). Off by default since Tequila 0.4.3 (it showed
+//! v0.6.3 (GPL-3.0-or-later). Off by default since R&S Studio 0.4.3 (it showed
 //! skinned characters in bind pose for a frame); `LARP_HEAP_AHEAD=1` / `on`
 //! pre-records at Present on a dedicated worker; an RTX
 //! 4080 drive measured 1% lows 28.0 -> 30.7 FPS and stutters 1.50% -> 0.89%.

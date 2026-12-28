@@ -33,7 +33,7 @@ const PERF_LINE_CUT: usize = 4096;
 const SESSION_START: &str = "[launcher] Play \u{2022} ";
 const KEY_MARKERS: &[&str] = &[
     "[launcher] ",
-    "tequila build version",
+    "rsstudio build version",
     "rinphetamin build version",
     "options set:",
     "host device: selected hardware adapter",
@@ -813,7 +813,7 @@ mod tests {
         fs::create_dir_all(&logs).unwrap();
         let mut config = Config::default();
         config.launch.engine = crate::config::ENGINE_CLASSIC.into();
-        config.paths.larp_exe = temp.path().join("tequila.exe");
+        config.paths.larp_exe = temp.path().join("rinphetamin.exe");
         assert!(native_section(&config, &logs).is_none());
         let folder = temp.path().join("native");
         fs::create_dir_all(&folder).unwrap();
@@ -909,9 +909,9 @@ mod tests {
     fn ordinary_lines_are_untouched() {
         let a = anon();
         for line in [
-            r"D:\Games\GTA\tequila.exe",
+            r"D:\Games\GTA\rinphetamin.exe",
             "fps: 60 frame time: 16.6 ms",
-            "https://github.com/recompdev/tequila",
+            "https://github.com/Rinlong/rs-studio",
             "LARP_SUBRENDER_WORKERS=5",
         ] {
             assert_eq!(a.clean(line), line);
@@ -920,9 +920,9 @@ mod tests {
 
     #[test]
     fn the_digest_covers_the_last_session_only() {
-        let mut log = String::from("[launcher] Play \u{2022} D:\\old\\tequila.exe\n[stderr] 2026-12-18T10:00:00.000000Z  WARN a: old warning\n");
-        log.push_str("[launcher] Play \u{2022} D:\\new\\tequila.exe\n");
-        log.push_str("[stderr] 2026-12-19T01:28:44.550079Z  INFO tequila: tequila build version=\"0.4.3\"\n");
+        let mut log = String::from("[launcher] Play \u{2022} D:\\old\\rinphetamin.exe\n[stderr] 2026-12-18T10:00:00.000000Z  WARN a: old warning\n");
+        log.push_str("[launcher] Play \u{2022} D:\\new\\rinphetamin.exe\n");
+        log.push_str("[stderr] 2026-12-19T01:28:44.550079Z  INFO rsstudio: rsstudio build version=\"0.4.3\"\n");
         for i in 0..30 {
             log.push_str(&format!("[stderr] 2026-12-19T01:30:{:02}.000000Z  INFO larp_gpu::t4: P78 counters n={i}\n", i % 60));
         }
@@ -945,11 +945,11 @@ mod tests {
         assert!(d.tail.contains("hitch"));
     }
 
-    /// `TEQUILA_BUNDLE_SAMPLE=<launcher.log> cargo test -- --ignored print_a_real_digest --nocapture`
+    /// `RSSTUDIO_BUNDLE_SAMPLE=<launcher.log> cargo test -- --ignored print_a_real_digest --nocapture`
     #[test]
-    #[ignore = "reads a real launcher.log named by TEQUILA_BUNDLE_SAMPLE"]
+    #[ignore = "reads a real launcher.log named by RSSTUDIO_BUNDLE_SAMPLE"]
     fn print_a_real_digest() {
-        let path = std::env::var("TEQUILA_BUNDLE_SAMPLE").expect("TEQUILA_BUNDLE_SAMPLE");
+        let path = std::env::var("RSSTUDIO_BUNDLE_SAMPLE").expect("RSSTUDIO_BUNDLE_SAMPLE");
         let log = read_end(Path::new(&path)).expect("log");
         let d = digest(&log, LOG_TAIL_LINES);
         println!("lines={} kinds={} key={} periodic_out={}", d.lines, d.warning_kinds, d.key_lines.len(), d.periodic_left_out);

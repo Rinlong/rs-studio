@@ -1,4 +1,4 @@
-//! Tequila's own panels: F9 (off, the thin strip, full), F10 (the settings), the alerts F11 dismisses and the pipelines' progress. They are painted by
+//! R&S Studio's own panels: F9 (off, the thin strip, full), F10 (the settings), the alerts F11 dismisses and the pipelines' progress. They are painted by
 //! `rinphetamin-overlay`, out of the sources of the other way to run the game, so that both look and behave the same.
 //!
 //! `LARP_F1_MENU=1` brings the imported menu instead, with its pages for the trainer and more (`docs/F1_MENU.md`).
@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos};
 
 use crate::render;
 
-/// The imported menu and its keys (F1, F2, F3, F4) are wanted instead of Tequila's.
+/// The imported menu and its keys (F1, F2, F3, F4) are wanted instead of R&S Studio's.
 pub(super) fn others() -> bool {
     #[cfg(test)]
     if tests::OTHERS.load(std::sync::atomic::Ordering::Relaxed) {
@@ -96,7 +96,7 @@ fn dots() -> Option<(u32, u32)> {
 }
 
 #[derive(Default)]
-pub(super) struct Tequila {
+pub(super) struct Studio {
     menu: menu::Menu,
     /// When the panels last heard how things stand, and when of the card's work.
     last: Option<Instant>,
@@ -108,7 +108,7 @@ pub(super) struct Tequila {
     laid: Vec<Laid>,
 }
 
-impl Tequila {
+impl Studio {
     /// How often it is looked how things stand. (The figures change twice a second.)
     const EVERY: Duration = Duration::from_millis(250);
 
@@ -255,11 +255,11 @@ mod polling_tests {
 
     #[test]
     fn hidden_panels_keep_only_the_advisors_samples() {
-        let mut panels = Tequila::default();
+        let mut panels = Studio::default();
         let now = Instant::now();
         assert!(panels.due(now, true, true, false, Off, false), "first picture");
         panels.last = Some(now);
-        let next = now + Tequila::EVERY;
+        let next = now + Studio::EVERY;
         assert!(!panels.due(now + Duration::from_secs(60), true, true, false, Off, false));
         assert!(!panels.due(next, true, true, false, Auto, false));
         assert!(panels.due(now + advisor::TICK, true, true, false, Auto, false));
@@ -271,8 +271,8 @@ mod polling_tests {
     #[test]
     fn startup_continues_through_the_last_banner_update() {
         let now = Instant::now();
-        let mut panels = Tequila { last: Some(now), ..Default::default() };
-        let next = now + Tequila::EVERY;
+        let mut panels = Studio { last: Some(now), ..Default::default() };
+        let next = now + Studio::EVERY;
         assert!(panels.due(next, true, false, false, Off, false));
         assert!(panels.starts.look(0, 100, false, false));
         assert!(panels.due(next, true, true, false, Off, false));
@@ -283,14 +283,14 @@ mod polling_tests {
     #[test]
     fn opening_either_panel_bypasses_the_timer_even_with_the_other_open() {
         let now = Instant::now();
-        let mut panels = Tequila { last: Some(now), ..Default::default() };
+        let mut panels = Studio { last: Some(now), ..Default::default() };
         assert!(panels.due(now, true, true, false, Off, true), "F9 opens before its first panel is painted");
         assert!(!panels.due(now, true, true, true, Off, false));
         panels.menu.open = true;
         assert!(panels.due(now, true, true, false, Off, true), "F10 opens");
         assert!(panels.due(now, true, true, true, Always, true), "F9 changes with F10 open");
-        assert!(panels.due(now + Tequila::EVERY, true, true, false, Off, false));
+        assert!(panels.due(now + Studio::EVERY, true, true, false, Off, false));
         panels.menu.open = false;
-        assert!(!panels.due(now + Tequila::EVERY, true, true, false, Off, false));
+        assert!(!panels.due(now + Studio::EVERY, true, true, false, Off, false));
     }
 }

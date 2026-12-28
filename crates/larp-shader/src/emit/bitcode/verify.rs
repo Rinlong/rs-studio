@@ -5,14 +5,14 @@
 //! always in unit tests).
 //!
 //! Adapted from larp-more-better v0.6.3, GPL-3.0-or-later
-//! (`crates/larp-shader/src/emit/bitcode/verify.rs`), to Tequila's IR:
+//! (`crates/larp-shader/src/emit/bitcode/verify.rs`), to R&S Studio's IR:
 //! two-operand [`Op::Bin`] (fast-math flags are the writer's, not the IR's),
 //! no `half` type and no `fpext`/`fptrunc` casts, the float-only
-//! `ExactAdd`/`ExactMul` forms, and Tequila's own side tables
+//! `ExactAdd`/`ExactMul` forms, and R&S Studio's own side tables
 //! (`class_products`, `class_inputs`, `whole_quad`) instead of LMB's
 //! legacy-multiply site lists.
 //!
-//! Tequila's passes may leave unreached blocks behind (the writer omits
+//! R&S Studio's passes may leave unreached blocks behind (the writer omits
 //! them; DCE empties them but can leave their edges): their instructions are
 //! not checked, and a phi only has to name its reached predecessors. As in
 //! LMB, a phi nobody reads is only type-checked, since DCE drops it.

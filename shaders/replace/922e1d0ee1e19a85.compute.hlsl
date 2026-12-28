@@ -61,7 +61,7 @@
 //     itself (not localized further: every intermediate value of the failing lane occurs in the
 //     translation; it is a select between them). There this program follows the console.
 //   - Oracle instruction coverage: 89% (11,980 of 13,450) over 40 groups; the rest are alpha-path and pixel-B march variants of code that be6c exercises.
-//   - dxil.dll validation and D3D12 pipeline creation on the RTX 4080 through `tequila translate
+//   - dxil.dll validation and D3D12 pipeline creation on the RTX 4080 through `rinphetamin translate
 //     --pipelines --validate` with this interface (u0 omitted, the loader's limit above): replaced, refused=0.
 // Tools: scratch\wave8h-lift (lift.py, gen.py, isa.py, tri.py; README.txt).
 #include "view_heap_layout.hlsli"

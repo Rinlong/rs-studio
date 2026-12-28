@@ -1,4 +1,4 @@
-//! Keeps the card awake while the game draws next to nothing (`docs/PC_RENDER.md`, "Pace"). From Tequila's `crates/larp-gpu/src/cardawake.rs`
+//! Keeps the card awake while the game draws next to nothing (`docs/PC_RENDER.md`, "Pace"). From R&S Studio's `crates/larp-gpu/src/cardawake.rs`
 //! (GPL-3.0-or-later). Once the game rests because nobody touches it ([`super::idle`]) the card may sleep too.
 //!
 //! Behind its pause menu, on the black screen between two scenes and while a
@@ -22,7 +22,7 @@
 //! ([`Load`]): one group of threads that counts, on a compute queue of its own.
 //!
 //! That queue is not beside the title's: what the graphics queue is given waits
-//! until the count that runs is over. In Tequila one count takes 42 ms on a 4080
+//! until the count that runs is over. In R&S Studio one count takes 42 ms on a 4080
 //! and goes out with every black frame, so the frame after it stood for 39.5 ms
 //! wherever a scene was cut with an empty frame (38 of the 39 late frames of 13
 //! drives and play tests that had waited 36 to 43 ms for the card, 12-24). Here
@@ -478,7 +478,7 @@ mod tests {
         }
     }
 
-    /// How long a copy on the graphics queue waits for a count that has just begun, and how long that takes. (Four million rounds are Tequila's.)
+    /// How long a copy on the graphics queue waits for a count that has just begun, and how long that takes. (Four million rounds are R&S Studio's.)
     #[test]
     #[ignore = "measures how the queues share the PC's card"]
     fn graphics_beside_a_count() {
@@ -508,7 +508,7 @@ mod tests {
         }
     }
 
-    /// What the card's clocks do while it counts as Tequila has it, as we do, and not at all: the core's and the memory's in MHz, as nvidia-smi says.
+    /// What the card's clocks do while it counts as R&S Studio has it, as we do, and not at all: the core's and the memory's in MHz, as nvidia-smi says.
     #[test]
     #[ignore = "measures the clocks of the PC's card for 12 seconds"]
     fn clocks_beside_counts() {
@@ -519,7 +519,7 @@ mod tests {
         };
         let mut old = Load::of(&device, 4_000_000).unwrap();
         let mut new = Load::new(&device).unwrap();
-        for how in ["Tequila's", "ours", "Tequila's", "ours", "none"] {
+        for how in ["R&S Studio's", "ours", "R&S Studio's", "ours", "none"] {
             let (began, mut said) = (Instant::now(), Vec::new());
             let done = AtomicBool::new(false);
             std::thread::scope(|s| {

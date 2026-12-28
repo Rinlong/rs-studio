@@ -3,7 +3,7 @@
 //! The engine writes them down as Direct3D's enhanced barriers do, in the same numbers. They are given to the card as they are said, as barriers
 //! for all memory: a buffer of the engine's is a piece of one of ours, so the buffer itself does not matter. "Wait for everything" in the place of
 //! each, which came first here, is right too, but the card then stood still between many small dispatches that have nothing to do with each other.
-//! The rules are those of Tequila's classic renderer (`larp-gpu`'s `barriers.rs`).
+//! The rules are those of R&S Studio's classic renderer (`larp-gpu`'s `barriers.rs`).
 use std::sync::OnceLock;
 
 use windows::Win32::Graphics::Direct3D12::*;

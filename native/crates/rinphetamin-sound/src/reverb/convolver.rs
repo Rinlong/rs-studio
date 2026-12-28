@@ -10,7 +10,7 @@
 //! [`Tile`]s: the same 32 points of all parts lie one after the other. The sum of those points stays in the processor's registers from the first part to
 //! the last, the memory is read from front to back, and points a part has nothing at are passed over.
 //!
-//! The tiles are from Tequila's `larp-hle/src/modules/dsp.rs` (GPL-3.0-or-later), and there from larp-more-better 0.7.0 (GPL-3.0-or-later).
+//! The tiles are from R&S Studio's `larp-hle/src/modules/dsp.rs` (GPL-3.0-or-later), and there from larp-more-better 0.7.0 (GPL-3.0-or-later).
 use std::arch::x86_64::*;
 use std::sync::LazyLock;
 

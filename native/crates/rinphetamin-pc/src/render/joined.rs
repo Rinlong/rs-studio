@@ -82,7 +82,7 @@ const FORMS: [(u64, u64); 66] = [
     (0xfd78_eb72_b8fa_4641, 0x7035_be17_1083_74fe),
 ];
 
-/// The joined forms `pack` has of mesh program `hash`: those of the list, and those of a pack made on this PC (`tequila-shaders`), which
+/// The joined forms `pack` has of mesh program `hash`: those of the list, and those of a pack made on this PC (`rsstudio-shaders`), which
 /// numbers them from nought on without a gap.
 pub fn of(pack: &Pack, hash: u64) -> Vec<Code> {
     let numbered = (0..).map_while(|n| pack.joined(numbered(hash, n), Stage::Mesh));
@@ -90,7 +90,7 @@ pub fn of(pack: &Pack, hash: u64) -> Vec<Code> {
 }
 
 /// The key of the `n`th joined form of mesh program `hash` in a pack made on this PC: the hash xor the first eight bytes, little endian, of the
-/// BLAKE3 of the number as a word (`tequila_shaders::numbered`).
+/// BLAKE3 of the number as a word (`rsstudio_shaders::numbered`).
 fn numbered(hash: u64, n: u32) -> u64 {
     hash ^ u64::from_le_bytes(*blake3::hash(&n.to_le_bytes()).as_bytes().first_chunk().expect("thirty-two are more"))
 }

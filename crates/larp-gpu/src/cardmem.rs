@@ -541,7 +541,7 @@ const CARD_OVER: u32 = 2;
 const EMERGENCY: u32 = 3;
 const SUSTAINED_FRAMES: u64 = 300;
 const RAISE_FRAMES: u32 = 8;
-/// Frames in a row past the card's budget per raise (Tequila v0.4.4 Wave C):
+/// Frames in a row past the card's budget per raise (R&S Studio v0.4.4 Wave C):
 /// two, so a single sample past it (a moving DXGI budget) raises nothing.
 const OVER_RAISE_FRAMES: u32 = 2;
 /// The least level a raise past the card's budget gives: the nearest band
@@ -774,7 +774,7 @@ const SPILL_BURST_LEAST: u64 = 96 << 20;
 /// within [`SPILL_BURST_LOOKS`] instead of [`SPILL_SUSTAINED_LOOKS`]: a
 /// sixty-fourth of the budget, at least [`SPILL_BURST_LEAST`] (100 MB on an
 /// 8 GB card, whose photo mode went 200 MB past it in a few frames). A
-/// smaller overrun waits as before (Tequila v0.4.4 Wave C).
+/// smaller overrun waits as before (R&S Studio v0.4.4 Wave C).
 const fn spill_burst(system: u64, used: u64) -> bool {
     let least = if system / 64 > SPILL_BURST_LEAST { system / 64 } else { SPILL_BURST_LEAST };
     used.saturating_sub(system) >= least
@@ -1742,7 +1742,7 @@ fn rollback_threshold(f: Figures, rolling: bool) -> Option<u64> {
 }
 
 // ---------------------------------------------------------------------------
-// Idle heap rollback (Tequila v0.4.4 Wave D).
+// Idle heap rollback (R&S Studio v0.4.4 Wave D).
 //
 // The streamed textures' heaps (`crate::texheap`) go back only when empty,
 // and the compaction that empties them (`crate::mips` `compact`) checks only
@@ -3424,7 +3424,7 @@ mod tests {
         }
     }
 
-    /// Tequila 0.4.3 invariant: alias pools are shared only under 10 GiB, on
+    /// R&S Studio 0.4.3 invariant: alias pools are shared only under 10 GiB, on
     /// every vendor.
     #[test]
     fn alias_pools_are_shared_only_under_ten_gib() {

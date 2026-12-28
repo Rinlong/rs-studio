@@ -1060,7 +1060,7 @@ pub(crate) fn outside(from: usize, to: usize, skip: Vec<(usize, usize)>) -> Vec<
     outside_ranges(&[(from, to)], skip)
 }
 
-// Tequila v0.2.0 (#641). `cut` returns disjoint requests in address order,
+// R&S Studio v0.2.0 (#641). `cut` returns disjoint requests in address order,
 // so a pending write need only be sorted once and retired at its right edge.
 fn outside_ranges(ranges: &[Span], mut skip: impl AsMut<[Span]>) -> Vec<Span> {
     let skip = skip.as_mut();

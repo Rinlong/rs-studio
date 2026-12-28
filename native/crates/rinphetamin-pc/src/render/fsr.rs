@@ -314,7 +314,7 @@ unsafe extern "C" fn message(kind: u32, text: *const u16) {
 const FINDS_EXPOSURE: u32 = 1 << 5;
 
 /// `LARP_FSR_AUTO_EXPOSURE=0`: the library does not find it itself, and has the engine's alone. `LARP_FSR_PRE_EXPOSURE=<number above 0>`: what the picture
-/// was multiplied with before, in the place of what the engine says. (Tequila's switches.)
+/// was multiplied with before, in the place of what the engine says. (R&S Studio's switches.)
 struct Exposure {
     found: bool,
     before: Option<f32>,

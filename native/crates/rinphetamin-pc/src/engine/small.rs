@@ -156,9 +156,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn retail_vignette_follows_the_saved_setting_and_environment_override() {
-        let folder = std::env::temp_dir().join(format!("tequila-test-vignette-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-test-vignette-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("settings.ini");
         std::fs::write(&file, "vignette = off\naim_vignette = default\n").unwrap();

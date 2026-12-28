@@ -227,15 +227,15 @@ fn post_warmup_mimalloc_collect() {
 }
 
 /// The build's identity (`build.rs` `build_id`), kept in the executable as
-/// `TEQUILA-BUILD-ID:<id>;` for release verification and logged at start.
+/// `RSSTUDIO-BUILD-ID:<id>;` for release verification and logged at start.
 #[used]
-static BUILD_ID: &str = concat!("TEQUILA-BUILD-ID:", env!("TEQUILA_BUILD_ID"), ";");
+static BUILD_ID: &str = concat!("RSSTUDIO-BUILD-ID:", env!("RSSTUDIO_BUILD_ID"), ";");
 
 #[derive(Parser)]
 #[command(
-    name = "tequila",
+    name = "rinphetamin",
     version,
-    about = "Tequila — High-performance Windows D3D12 compatibility layer (built on VODKA / larp)"
+    about = "R&S Studio — High-performance Windows D3D12 compatibility layer (built on VODKA / larp)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -396,7 +396,7 @@ enum Command {
         /// Compare what is made with this list.
         #[arg(long)]
         against: Option<PathBuf>,
-        /// Make a list for a build to carry (`TEQUILA_NATIVE_LIST`).
+        /// Make a list for a build to carry (`RSSTUDIO_NATIVE_LIST`).
         #[arg(long, requires = "from")]
         carry: bool,
     },
@@ -429,7 +429,27 @@ enum Console {
 
 include!(concat!(env!("OUT_DIR"), "/raw_shadow_programs.rs"));
 
+// Let both engines read the switches documented by the Studio menu. Keep
+// explicit engine settings supplied by the launcher or command line.
+#[cfg(windows)]
+fn apply_studio_settings() {
+    for suffix in [
+        "HOME", "CACHE_DIR", "SCREENSHOT_DIR", "PAD_BUTTONS", "STREAMLINE_DIR",
+        "DITTOSR_PATH", "FRAME_WARP_FG_FIELD", "FRAME_WARP_WITH_FG", "NATIVE_1440P", "RENDER_1080P",
+    ] {
+        let engine = format!("LARP_{suffix}");
+        if std::env::var_os(&engine).is_none()
+            && let Some(value) = std::env::var_os(format!("RSSTUDIO_{suffix}")).filter(|v| !v.is_empty())
+        {
+            // SAFETY: Windows serializes environment updates. This runs before the workers start.
+            unsafe { std::env::set_var(engine, value) };
+        }
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    apply_studio_settings();
     let purge_delay = tune_mimalloc_purge_delay();
     // Parts of a native start in processes of their own (`native`).
     if let Some(code) = native::helper() {
@@ -473,7 +493,7 @@ fn main() -> Result<()> {
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         build = std::hint::black_box(BUILD_ID),
-        "tequila build"
+        "rsstudio build"
     );
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
@@ -633,9 +653,9 @@ mod tests {
             let cli = Cli::try_parse_from(["vodka", name]).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(matches!(cli.command, Command::Nvprofile { dxcache_dir: None }), "{name}");
             let dir = r"C:\Users\User A\AppData\Local\larp\dxcache";
-            let cli = Cli::try_parse_from(["tequila", name, "--dxcache-dir", dir]).unwrap();
+            let cli = Cli::try_parse_from(["rinphetamin", name, "--dxcache-dir", dir]).unwrap();
             assert!(matches!(cli.command, Command::Nvprofile { dxcache_dir: Some(path) } if path == PathBuf::from(dir)));
-            assert!(Cli::try_parse_from(["tequila", name, "--dxcache-dir"]).is_err());
+            assert!(Cli::try_parse_from(["rinphetamin", name, "--dxcache-dir"]).is_err());
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
         }
@@ -653,11 +673,11 @@ mod tests {
 
     #[test]
     fn prepare_shaders_accepts_native_flag() {
-        let cli = Cli::try_parse_from(["tequila", "prepare-shaders", "C:/game", "--native"]).unwrap();
+        let cli = Cli::try_parse_from(["rinphetamin", "prepare-shaders", "C:/game", "--native"]).unwrap();
         assert!(matches!(cli.command, Command::PrepareShaders { native: true, .. }));
-        assert!(Cli::try_parse_from(["tequila", "prepare-shaders", "--native", "--pipelines"]).is_err());
-        assert!(Cli::try_parse_from(["tequila", "prepare-shaders", "--native", "--prepare-mode", "balanced"]).is_err());
-        let classic = Cli::try_parse_from(["tequila", "prepare-shaders"]).unwrap();
+        assert!(Cli::try_parse_from(["rinphetamin", "prepare-shaders", "--native", "--pipelines"]).is_err());
+        assert!(Cli::try_parse_from(["rinphetamin", "prepare-shaders", "--native", "--prepare-mode", "balanced"]).is_err());
+        let classic = Cli::try_parse_from(["rinphetamin", "prepare-shaders"]).unwrap();
         assert!(matches!(classic.command, Command::PrepareShaders { native: false, .. }));
     }
 }

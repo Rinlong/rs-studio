@@ -61,7 +61,7 @@ fn run() -> Result<(), String> {
                 only = Some(read.map_err(|e| format!("--only wants the hashes of programs with commas between them: {e}"))?);
             }
             "--threads" => threads = arguments.next().and_then(|n| n.parse().ok()).ok_or("--threads wants a number")?,
-            "--card" => card = arguments.next().and_then(|n| n.parse().ok()).ok_or("--card wants a word like nvidia-32+half (tequila native-card says this PC's)")?,
+            "--card" => card = arguments.next().and_then(|n| n.parse().ok()).ok_or("--card wants a word like nvidia-32+half (rinphetamin native-card says this PC's)")?,
             "--amd" => card = Card { amd: true, lanes: 64, half: true, ..Card::default() },
             "--other" => card = Card { lanes: 32, half: true, ..Card::default() },
             "--no-rays" => no_rays = true,

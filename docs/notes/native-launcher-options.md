@@ -1,6 +1,6 @@
 # Launcher options and the native version
 
-Every option and variable the launcher gives `tequila.exe`, and whether the native version
+Every option and variable the launcher gives `rinphetamin.exe`, and whether the native version
 (`native/`) uses it. Read from the source of `native/crates` of the branch `native/features` (24
 December 2026); nothing here was tried in the game. All other switches: [native-gaps.md](native-gaps.md).
 "Who" names the part of the work that would add it.
@@ -8,8 +8,8 @@ December 2026); nothing here was tried in the game. All other switches: [native-
 `settings.ini` and `bindings.ini` are one file for both engines. Keys native does not know are left
 in the file as they are.
 
-How they arrive: the launcher starts `tequila.exe run <game> --execute ...` with these variables,
-and `tequila.exe` hands its environment on to the native program. What the classic engine gets as
+How they arrive: the launcher starts `rinphetamin.exe run <game> --execute ...` with these variables,
+and `rinphetamin.exe` hands its environment on to the native program. What the classic engine gets as
 arguments, the launcher also sets as variables for Native (`environment` in
 `launcher/src-tauri/src/native.rs`).
 
@@ -17,7 +17,7 @@ arguments, the launcher also sets as variables for Native (`environment` in
 
 | Option | Classic | Native | Who / note |
 | --- | --- | --- | --- |
-| Game engine | `LARP_ENGINE` | read by `tequila.exe`, not by the game | without it `engine` in the native menu's `menu_style.ini` counts; the launcher always sets it |
+| Game engine | `LARP_ENGINE` | read by `rinphetamin.exe`, not by the game | without it `engine` in the native menu's `menu_style.ini` counts; the launcher always sets it |
 | Console Profile | `--console` | yes, `LARP_CONSOLE` | |
 | Resolution | `LARP_RESOLUTION` | yes | the same 25 sizes in both; a size the game does not list is fitted by both |
 | Aspect ratio | none | yes | the launcher only picks a Resolution by it. Not the F1 menu's `aspect_ratio` |
@@ -32,14 +32,14 @@ arguments, the launcher also sets as variables for Native (`environment` in
 | Shader Preparation | `prepare-shaders` | no | not needed: native prepares itself. Row says so |
 | Ultimate Edition, Vice City pack | `LARP_OWNED` | yes | |
 | DLSS Render Preset | `LARP_DLSS_PRESET` | yes, letters and numbers | |
-| DLSS INT8 | `LARP_DLSS_INT8`, `_DIR` | yes | the package beside `tequila.exe` or the folder named; the library says itself whether the card can |
+| DLSS INT8 | `LARP_DLSS_INT8`, `_DIR` | yes | the package beside `rinphetamin.exe` or the folder named; the library says itself whether the card can |
 | Texture Mip Bias | `LARP_MIP_BIAS` | yes, `stable` too | |
 | CPU Profile | the two below | yes | `LARP_CORES` works natively too, but the launcher does not set it for either |
 | Subrender Workers | `LARP_SUBRENDER_WORKERS` | yes, 5 up to what the game allows, and `auto` | |
 | Async Compute Queue | `LARP_ASYNC_COMPUTE` | yes | off: the engine's compute work runs on queues of the card's graphics kind. The game's own row in F10 (`async_compute_enabled`) decides whether the engine puts work there at all |
 | Lazy Pipeline Compilation | `LARP_LAZY_PIPELINES` | no | not needed: a developer's switch. Row says so |
 | Performance Overlay | `LARP_PERF_OVERLAY` | yes | |
-| Ultrawide | `LARP_ULTRAWIDE=1`, unset for off | yes | both read `ultrawide\uw-options.ini` beside `tequila.exe`. A Resolution the game does not list (3440x1440, 16:10) is fitted without the option too; `LARP_ULTRAWIDE=0`, which the launcher does not send, turns that off for Native |
+| Ultrawide | `LARP_ULTRAWIDE=1`, unset for off | yes | both read `ultrawide\uw-options.ini` beside `rinphetamin.exe`. A Resolution the game does not list (3440x1440, 16:10) is fitted without the option too; `LARP_ULTRAWIDE=0`, which the launcher does not send, turns that off for Native |
 | Allow Tearing | `LARP_NO_TEARING` | yes | |
 | VSync | `LARP_VSYNC` | yes | |
 | Dynamic Weather Fix | `LARP_WEATHER_FIX` | yes | |
@@ -47,17 +47,17 @@ arguments, the launcher also sets as variables for Native (`environment` in
 | Other controllers' LED | `LARP_XBOX_LED` | yes | |
 | DirectStorage cache | `LARP_DSTORAGE_CACHE_GB` | yes | without it 256 GB, as in classic; what was not used for longest goes first |
 | MFG-Unlocker, its file | `LARP_MFG_UNLOCKER` | yes | |
-| Shader replacements | `LARP_SHADER_REPLACE` | the folder: no; `0`: yes | a folder of translated programs has nothing to replace here. `0` and `LARP_SHADER_REPLACE_SKIP` run the game's own programs instead of Tequila's. Row says so |
+| Shader replacements | `LARP_SHADER_REPLACE` | the folder: no; `0`: yes | a folder of translated programs has nothing to replace here. `0` and `LARP_SHADER_REPLACE_SKIP` run the game's own programs instead of R&S Studio's. Row says so |
 
 ## Variables without an option
 
 | Variable | Native | Who / note |
 | --- | --- | --- |
 | `LARP_GAME_DIR`, `LARP_DATA_DIR`, `LARP_CACHE_DIR`, `LARP_LOG`, `LARP_MNK_BINDINGS` | yes | |
-| `LARP_LOG_FILE` | yes | set for Native only, to `logs\tequila.log`. The native log goes beside it as `tequila-native.log`, that of the pipelines as `tequila-native-pipelines.log` |
-| `LARP_DLSS_PATH`, `LARP_FSR_PATH`, `LARP_XESS_PATH` | yes | the launcher always names the folders beside `tequila.exe`, or those in the game's `bin` folder. A start without the launcher gets them from `apps/larp/src/native.rs` |
-| `LARP_STREAMLINE_DIR` | yes, for `nvngx_dlssg.dll` | set by the launcher where Streamline is installed, and by `tequila.exe` for a start without the launcher (`streamline` beside it) |
-| neural rendering's library, `dlss-nr-compat` beside `tequila.exe` | yes | no variable: both look there |
+| `LARP_LOG_FILE` | yes | set for Native only, to `logs\rinphetamin.log`. The native log goes beside it as `rinphetamin-native.log`, that of the pipelines as `rinphetamin-native-pipelines.log` |
+| `LARP_DLSS_PATH`, `LARP_FSR_PATH`, `LARP_XESS_PATH` | yes | the launcher always names the folders beside `rinphetamin.exe`, or those in the game's `bin` folder. A start without the launcher gets them from `apps/larp/src/native.rs` |
+| `LARP_STREAMLINE_DIR` | yes, for `nvngx_dlssg.dll` | set by the launcher where Streamline is installed, and by `rinphetamin.exe` for a start without the launcher (`streamline` beside it) |
+| neural rendering's library, `dlss-nr-compat` beside `rinphetamin.exe` | yes | no variable: both look there |
 | `LARP_XESS_FG` | not needed | it hands the choice made in `settings.ini` to the classic engine; Native reads `frame_generator` itself |
 | `LARP_RT` | not needed | the launcher always says `hardware`; off is `ray_tracing` in the menu |
 | `LARP_OVERLAY_THEME` | yes | the waiting window of a first start, F9 and F10 |
@@ -77,7 +77,7 @@ arguments, the launcher also sets as variables for Native (`environment` in
 
 The launcher always sets `LARP_MNK_BINDINGS` for Play, so both engines read the same file. `Walk`,
 `WalkScale` and the other lines only the games' own menus write are kept when the launcher saves.
-For a start without the launcher `tequila.exe` names `bindings.ini` beside it, if there is one.
+For a start without the launcher `rinphetamin.exe` names `bindings.ini` beside it, if there is one.
 
 ## Presets
 

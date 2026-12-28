@@ -211,7 +211,7 @@ impl Run {
     }
 }
 
-/// Tequila 0.4.3+: openNR keeps running with DLSS FG and the MFG Unlocker by
+/// R&S Studio 0.4.3+: openNR keeps running with DLSS FG and the MFG Unlocker by
 /// default (it worked on RTX 40 in testing); `LARP_NR_DIRECT_LEGACY=0` enables
 /// the VODKA v0.8.0 #3790 guard (`runtime::Evidence::conflict`): RTX 50 always
 /// runs, RTX 40 runs with native 2x DLSS FG and pauses openNR only for unlocked

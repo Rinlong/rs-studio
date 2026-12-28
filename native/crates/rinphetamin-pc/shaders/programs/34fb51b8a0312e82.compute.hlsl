@@ -3,7 +3,7 @@
 //
 // From Beer 0.15.6 (Beer-XOF, https://git.gtahub.st/Beer-XOF/Beer, GPL-3.0-or-later), `shaders/opt-in/34fb51b8a0312e82.compute.hlsl`, in the form Beer
 // runs it: the steady floor and the hold, also under a moving view. Its rules and numbers are as they were, and so are the measurements in the comments,
-// which are Beer's. Left out are the forms Beer only tests with. Tequila's are
+// which are Beer's. Left out are the forms Beer only tests with. R&S Studio's are
 // - the bindings, the same as those of `shaders/replace/34fb51b8a0312e82.compute.hlsl` (views in registers, raw views' shifts in ud[1].w), so it runs
 //   with the packs that are there (`render/renewed.rs`);
 // - the guards against values that are no numbers, from that same file: what is written here comes back in every frame after;
@@ -12,7 +12,7 @@
 //   whether a thing moves is told at its own place while the view moves (6363fa6), and the half-size light there is only kept if the pixel that wrote
 //   it was this surface (7023461). From Fidelity (808squigg, GPL-3.0-or-later) 07afc49, bbc8af0 and c1687b4: glossy/translucent resets keep stable
 //   diffuse GI, foreground occlusion rejects reused history, and nearby-motion parallax plus contact light release stale shadow behind vehicles
-//   while same_plane keeps gather fills on the receiver's plane. Tequila's own: a history grows up slowly (hold_grow), and beside
+//   while same_plane keeps gather fills on the receiver's plane. R&S Studio's own: a history grows up slowly (hold_grow), and beside
 //   something fast the light keeps no more than with the title's program (HOLD_FAST).
 //
 // What it is for: the light is gathered by probes 32 drawn pixels apart and is grainy. The title keeps next to no history on small things, and few

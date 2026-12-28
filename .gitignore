@@ -27,6 +27,8 @@ node_modules/
 *.pack.*
 *.pipelines
 *.pipelines.*
+# Curated supplemental list required by the build and its validation test.
+!/apps/larp/src/native/more.pipelines
 *.dtx
 launcher-config.json
 vise.log
@@ -35,7 +37,6 @@ vise.log
 /D3D12/
 /native/D3D12/
 /native/rinphetamin.exe
-/native/tequila.exe
 /dlss/
 /dlss-int8/
 /fsr/

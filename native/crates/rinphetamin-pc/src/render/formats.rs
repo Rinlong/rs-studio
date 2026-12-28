@@ -6,7 +6,7 @@
 //!   programs of the engine's write both halves of such a texture, and what a card copies into a depth texture from another one is only this
 //!   depth and no 24-bit one (`textures.rs`). The engine keeps the kind of light of each texel there as a depth and draws where it is equal:
 //!   both sides are the same product of the same whole number, so they are equal bit for bit. Other programs make the number of it again, and cut
-//!   what is behind the point: a 24-bit depth gives 3.99994 for 4, and the program of the distant windows' lights then finds no window (Tequila's
+//!   what is behind the point: a 24-bit depth gives 3.99994 for 4, and the program of the distant windows' lights then finds no window (R&S Studio's
 //!   classic renderer has such a depth, and shows all of them lit). The shadows of lamps and headlights are drawn
 //!   with a depth bias, in steps of the engine's format: [`depth_bias`].
 //! * **Formats a card may read and not draw to** ([`STAND_INS`]; NVIDIA's cards). The engine has full-screen targets in them, and a texture
@@ -50,7 +50,7 @@ impl Formats {
 }
 
 /// A depth bias the engine gives in steps of its depth format, in steps of ours. One of 16 bits is 256 of a 32-bit depth between a half and
-/// one, where one step of those is 2^-24; nearer to zero ours are finer, and the bias is less than the engine's, never more. Tequila has the
+/// one, where one step of those is 2^-24; nearer to zero ours are finer, and the bias is less than the engine's, never more. R&S Studio has the
 /// same number for the 24-bit depth it takes instead (`crates/larp-gpu/src/pipeline/host.rs`, adapted from larp-more-better v0.8.1 by Beer,
 /// GPL-3.0-or-later). `LARP_D16_BIAS=0`: the engine's number as it is.
 pub fn depth_bias(format: DXGI_FORMAT, bias: i32) -> i32 {

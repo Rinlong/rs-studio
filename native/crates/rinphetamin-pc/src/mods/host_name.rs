@@ -73,7 +73,7 @@ pub(super) struct Guard {
 
 /// Temporarily shows the main module at `target_path` (both `FullDllName` and
 /// `BaseDllName`) until the returned [`Guard`] is dropped. Used so classic
-/// mods loaded from `<tequila_root>` resolve sibling `plugins/`, `scripts/`,
+/// mods loaded from `<rsstudio_root>` resolve sibling `plugins/`, `scripts/`,
 /// and `mods/` folders via `GetModuleFileNameW(NULL)` instead of `native\`.
 pub(super) fn apply_path(target_path: &std::path::Path) -> Guard {
     #[cfg(windows)]
@@ -313,10 +313,10 @@ mod tests {
 
     #[test]
     fn keeps_the_folder() {
-        let full: Vec<u16> = "C:\\games\\tequila\\bin\\tequila.exe".encode_utf16().collect();
+        let full: Vec<u16> = "C:\\games\\rsstudio\\bin\\rinphetamin.exe".encode_utf16().collect();
         let out = String::from_utf16(&with_file_name(&full, "host.exe")).unwrap();
-        assert_eq!(out, "C:\\games\\tequila\\bin\\host.exe");
-        let bare: Vec<u16> = "tequila.exe".encode_utf16().collect();
+        assert_eq!(out, "C:\\games\\rsstudio\\bin\\host.exe");
+        let bare: Vec<u16> = "rinphetamin.exe".encode_utf16().collect();
         assert_eq!(
             String::from_utf16(&with_file_name(&bare, "host.exe")).unwrap(),
             "host.exe"
@@ -347,8 +347,8 @@ mod tests {
         let before = module_file_name();
         let folder = &before[..before.rfind('\\').map_or(0, |i| i + 1)];
         {
-            let _renamed = rename_main_module("tequila-host-test.exe").expect("main module entry");
-            assert_eq!(module_file_name(), format!("{folder}tequila-host-test.exe"));
+            let _renamed = rename_main_module("rsstudio-host-test.exe").expect("main module entry");
+            assert_eq!(module_file_name(), format!("{folder}rsstudio-host-test.exe"));
         }
         assert_eq!(module_file_name(), before);
     }
@@ -358,10 +358,10 @@ mod tests {
     fn apply_path_redirects_full_path_and_restores() {
         let _lock = peb_test_lock();
         let before = module_file_name();
-        let fake = std::path::Path::new(r"C:\tequila-compat-test\tequila.exe");
+        let fake = std::path::Path::new(r"C:\rsstudio-compat-test\rinphetamin.exe");
         {
             let _guard = apply_path(fake);
-            assert_eq!(module_file_name(), r"C:\tequila-compat-test\tequila.exe");
+            assert_eq!(module_file_name(), r"C:\rsstudio-compat-test\rinphetamin.exe");
         }
         assert_eq!(module_file_name(), before);
     }

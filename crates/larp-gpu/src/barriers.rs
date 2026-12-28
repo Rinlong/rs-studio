@@ -265,7 +265,7 @@ pub(crate) struct Texture {
 
 impl Texture {
     #[inline]
-    #[allow(dead_code)] // Beer RR: used by the surface guide layers, not wired in Tequila
+    #[allow(dead_code)] // Beer RR: used by the surface guide layers, not wired in R&S Studio
     pub(crate) fn resource(&self) -> *mut core::ffi::c_void {
         self.resource
     }
@@ -294,7 +294,7 @@ fn side(layout: u32, access: u32, sync: u32, depth_unordered: bool) -> (u32, u32
     let (layout, access, sync) = match layout {
         LAYOUT_DISPLAYED => (LAYOUT_COMMON, ACCESS_COMMON, SYNC_ALL),
         // Queue-specific unordered access (20: direct, 26: compute) is the
-        // twin's as much as the generic layout. Adapted from tequila-smooth
+        // twin's as much as the generic layout. Adapted from the smooth branch
         // Wave 12E, after NEAT v0.2.0 0b50429, GPL-3.0-or-later.
         LAYOUT_UNORDERED_ACCESS | 20 | 26 if depth_unordered => {
             if access == ACCESS_NO_ACCESS {
@@ -1219,7 +1219,7 @@ fn pure_twin_wait(r: &TextureRecord) -> bool {
 ///
 /// The queue-specific unordered access layouts (20: direct, 26: compute)
 /// count as `LAYOUT_UNORDERED_ACCESS`: entering one copies the depth into
-/// its twin, leaving one copies the twin back. Adapted from tequila-smooth
+/// its twin, leaving one copies the twin back. Adapted from the smooth branch
 /// Wave 12E, after NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer
 /// 0b50429), GPL-3.0-or-later.
 fn twin_barrier_actions(from: u32, to: u32, flags: u32) -> (bool, Option<bool>) {
@@ -1244,7 +1244,7 @@ pub(crate) fn unordered_layout(layout: u32) -> bool {
 
 /// Drops every global another covers ([`global_subsumes`]), in place:
 /// split halves and `NO_ACCESS` entries never cover anything. Adapted from
-/// larp-more-better v0.7.0 (`subsume_globals`) via tequila-smooth Wave 13F,
+/// larp-more-better v0.7.0 (`subsume_globals`) via the smooth branch Wave 13F,
 /// GPL-3.0-or-later.
 fn subsume_globals(globals: &mut [Global]) -> usize {
     if globals.len() <= 1 {
@@ -3930,7 +3930,7 @@ impl Batch {
     /// `Barrier` group, so order within it never mattered) and says whether
     /// anything is left to record. The texture order and the T,G prefix
     /// stay as merged. Adapted from larp-more-better v0.7.0
-    /// (`PendingBarriers::prepare_flush`) via tequila-smooth Wave 13F,
+    /// (`PendingBarriers::prepare_flush`) via the smooth branch Wave 13F,
     /// GPL-3.0-or-later.
     pub(crate) fn prepare_flush(&mut self) -> bool {
         if self.globals.len() > 1 && barrier_merge_enabled() {

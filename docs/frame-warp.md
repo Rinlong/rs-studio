@@ -20,10 +20,10 @@ The field maps both directions between the original camera and the displayed cam
 
 ## The latewarp DLL
 
-`nvngx_latewarp.dll` is NVIDIA's and is not redistributable. Tequila never ships, downloads or copies it. It only looks for a copy you already have, in this order, and uses the first one found:
+`nvngx_latewarp.dll` is NVIDIA's and is not redistributable. R&S Studio never ships, downloads or copies it. It only looks for a copy you already have, in this order, and uses the first one found:
 
 1. the folders named by `LARP_LATEWARP_PATH`, `LARP_DLSS_PATH`, `LARP_STREAMLINE_DIR` (each may name a folder that contains `nvngx_latewarp.dll`, or the DLL file itself);
-2. the folder of `tequila.exe`, then its `dlss\` and `streamline\` subfolders;
+2. the folder of `rinphetamin.exe`, then its `dlss\` and `streamline\` subfolders;
 3. NVIDIA's over-the-air models folder, `C:\ProgramData\NVIDIA\NGX\models\latewarp`, including up to 3 subfolders below it.
 
 If `frame_warp = on` is selected and no copy is found, Frame Warp is refused: it stays exactly as when it is off (no input capture, no warp), the log has one warning listing every location searched, and the F10 menu and the F9 overlay show that the DLL is missing. The search runs once per process: restart after adding the DLL.

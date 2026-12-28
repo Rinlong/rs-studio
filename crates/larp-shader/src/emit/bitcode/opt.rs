@@ -2406,7 +2406,7 @@ impl Module {
             // loop and select registers split into per-lane SSA here, before
             // the clamp, descriptor, legacy-multiply and loop-guard passes,
             // instead of only at the `IDIOMS` step (`LARP_HALF_LANES`).
-            // Tequila's IR has no `half` type, so each lane is a zero-high
+            // R&S Studio's IR has no `half` type, so each lane is a zero-high
             // `i32` word: an exact integer identity, every bit kept.
             if pc.f16_ssa
                 && passes & FOLD != 0
@@ -11069,7 +11069,7 @@ impl Module {
     }
 
     fn simplify_legacy_muls(&mut self) -> bool {
-        // `LARP_LEGACY_MUL_FAST=0` (Tequila, from nerofrizzy's 86cb4e1)
+        // `LARP_LEGACY_MUL_FAST=0` (R&S Studio, from nerofrizzy's 86cb4e1)
         // keeps every guarded legacy product as the console computes it.
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if crate::emit::shader_opt() & crate::emit::FAST_MUL_LEGACY == 0

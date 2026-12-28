@@ -32,9 +32,9 @@ use super::{LAYER_KEYS, Pick, State, look, menu, parse as parse_choice, save};
 const NOTE_COLUMNS: usize = 74;
 
 /// The file the export writes, beside `settings.ini`.
-pub(super) const FILE_NAME: &str = "tequila-settings-export.ini";
+pub(super) const FILE_NAME: &str = "rs-studio-settings-export.ini";
 /// The file of F1 > Settings > Export controls: key bindings and controller bindings only.
-pub(super) const CONTROLS_FILE_NAME: &str = "tequila-controls-export.ini";
+pub(super) const CONTROLS_FILE_NAME: &str = "rs-studio-controls-export.ini";
 
 /// The next import (its dialog) applies only key bindings and controller bindings.
 static CONTROLS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -58,12 +58,12 @@ impl Plan {
     }
 }
 /// The format's name and version, in `[darner-settings]`.
-const FORMAT: &str = "tequila-settings";
+const FORMAT: &str = "rs-studio-settings";
 const VERSION: u32 = 1;
 /// A file larger than this is not a settings file.
 const MAX_BYTES: u64 = 1 << 20;
 
-const HEADER: &str = "tequila-settings";
+const HEADER: &str = "rs-studio-settings";
 pub(super) const SETTINGS_SECTION: &str = "settings";
 pub(super) const MENU_SECTION: &str = "menu";
 const CONTROLS_SECTION: &str = "controls";
@@ -216,7 +216,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Line>, String> {
     let version = header("version")
         .and_then(|v| v.parse::<u32>().ok())
         .filter(|_| header("format").is_none_or(|f| f.eq_ignore_ascii_case(FORMAT)))
-        .ok_or_else(|| "not a settings file made by the export (no [tequila-settings] version)".to_owned())?;
+        .ok_or_else(|| "not a settings file made by the export (no [rs-studio-settings] version)".to_owned())?;
     if version == 0 || version > VERSION {
         return Err(format!("version {version} is not one this build reads (it reads up to {VERSION})"));
     }
@@ -646,7 +646,7 @@ fn write_export(entries: Vec<Entry>, path: PathBuf) -> String {
 fn show_in_explorer(file: &Path) {
     use std::os::windows::process::CommandExt;
     let arg = format!("/select,\"{}\"", file.display());
-    let _ = std::thread::Builder::new().name("tequila-show-export".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("rsstudio-show-export".into()).spawn(move || {
         // Explorer's exit code is 1 on success: only a failure to start counts.
         if let Err(e) = std::process::Command::new("explorer.exe").raw_arg(arg).spawn() {
             tracing::warn!("settings: explorer.exe did not open the export ({e})");
@@ -705,7 +705,7 @@ pub(super) fn start_picker(start: Option<PathBuf>) -> bool {
         *state = Dialog::Running;
     }
     let owner = game_window();
-    let spawned = std::thread::Builder::new().name("tequila-import-dialog".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("rsstudio-import-dialog".into()).spawn(move || {
         let result = std::panic::catch_unwind(|| pick_file(owner, start.as_deref()))
             .unwrap_or_else(|_| Err("the file dialog failed".to_owned()));
         *dialog() = Dialog::Done(result);

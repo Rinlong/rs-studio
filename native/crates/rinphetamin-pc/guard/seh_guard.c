@@ -1,4 +1,4 @@
-// AMD compiler guard, from Tequila's crates/larp-gpu/d3d12ma/seh_guard.c
+// AMD compiler guard, from R&S Studio's crates/larp-gpu/d3d12ma/seh_guard.c
 // (after iceboerg00/larp-amd fdfe2bd via VGLALALA/vodka-rdna bbd26617, GPL-3.0).
 // The complete SEH frame stays in C: an exception must never unwind through Rust.
 #define COBJMACROS
@@ -14,7 +14,7 @@ typedef struct CompilerFault {
 
 // Only the known near-null read of amdxc64 (e.g. of 0x8) qualifies. Writes, execution,
 // noncontinuable exceptions and faults anywhere else are left to Windows.
-int tequila_compiler_filter(const EXCEPTION_RECORD *record, HMODULE compiler, CompilerFault *fault) {
+int rsstudio_compiler_filter(const EXCEPTION_RECORD *record, HMODULE compiler, CompilerFault *fault) {
     MEMORY_BASIC_INFORMATION region;
     if (!compiler || !record || record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
         record->ExceptionFlags != 0 || record->NumberParameters < 2 ||
@@ -33,11 +33,11 @@ int tequila_compiler_filter(const EXCEPTION_RECORD *record, HMODULE compiler, Co
 static int filter(EXCEPTION_POINTERS *ep, CompilerFault *fault) {
     if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
         return EXCEPTION_CONTINUE_SEARCH;
-    return tequila_compiler_filter(ep->ExceptionRecord, GetModuleHandleW(L"amdxc64.dll"), fault);
+    return rsstudio_compiler_filter(ep->ExceptionRecord, GetModuleHandleW(L"amdxc64.dll"), fault);
 }
 
 // Only the COM call is protected. A fault may leave a partially initialized output.
-HRESULT tequila_guarded_pipeline(ID3D12Device2 *device, const D3D12_PIPELINE_STATE_STREAM_DESC *desc, REFIID iid, void **out,
+HRESULT rsstudio_guarded_pipeline(ID3D12Device2 *device, const D3D12_PIPELINE_STATE_STREAM_DESC *desc, REFIID iid, void **out,
                                  CompilerFault *fault) {
     __try {
         return ID3D12Device2_CreatePipelineState(device, desc, iid, out);

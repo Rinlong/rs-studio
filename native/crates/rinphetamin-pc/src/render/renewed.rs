@@ -3,7 +3,7 @@
 //!
 //! A pack is made once on the player's PC, which takes minutes, and has our own programs (`shaders/replace`) as they were then. A newer one of these
 //! runs in the place of the pack's without a new pack: it binds what the pack's own binds ([`declared`]), so the pack's binding data holds for it.
-//! Where the pack's code declares anything else, the pack's runs. Tequila keeps the original shader sources unchanged.
+//! Where the pack's code declares anything else, the pack's runs. R&S Studio keeps the original shader sources unchanged.
 //!
 //! What was put right:
 //! * the sorting of tiles for projected decals, translated: with waves of 32 a tile of two objects, one in its upper and one in its lower half,
@@ -13,7 +13,7 @@
 //!   (Beer-XOF, GPL-3.0-or-later), with rules against light that stays behind vehicles from Fidelity (808squigg, GPL-3.0-or-later) and of our own;
 //!   the source says what was changed. `LARP_STEADY_INDIRECT_LIGHT=1`, a switch in the launcher (off by default), enables it instead of the pack's own.
 //!
-//! Darner has seven more here: the five shadows of local lights (VODKA #2460) and their two filters (VODKA #4057). Tequila's packs have those
+//! Darner has seven more here: the five shadows of local lights (VODKA #2460) and their two filters (VODKA #4057). R&S Studio's packs have those
 //! already, in versions of its own that are faster, so they stay out.
 //!
 //! It is made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug shaders/programs/<hash>.compute.hlsl`,

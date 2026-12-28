@@ -47,7 +47,7 @@
 //! to block 0 that reads values of that former entry code.
 //!
 //! GPL-3.0-or-later adaptation of larp-more-better v0.6.1
-//! `emit/bitcode/lds_preload.rs`, ported to Tequila's `Module` / `Op` IR.
+//! `emit/bitcode/lds_preload.rs`, ported to R&S Studio's `Module` / `Op` IR.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

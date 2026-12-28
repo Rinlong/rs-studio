@@ -136,7 +136,7 @@ fn every_byte_of_every_guard_and_edit_is_required() {
 }
 
 #[test]
-#[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+#[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
 fn retail_preflight_rollback_and_install() {
     let laid = super::super::program_tests::lay_out();
     let base = laid.base;

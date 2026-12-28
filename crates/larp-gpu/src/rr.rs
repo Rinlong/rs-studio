@@ -22,7 +22,7 @@ pub const BUILT_IN: &str = "pass:29/28/28/28/34/28,albedo:0,specular:2f0sq,norma
 const FFX_HDR: u32 = 1 << 0;
 const GIVE_UP_AFTER: u64 = 30;
 
-// Tequila 94e3ef8 lets fades reuse guides for up to 600 frames. These
+// R&S Studio 94e3ef8 lets fades reuse guides for up to 600 frames. These
 // caches hold title addresses, not resource identities. Allow a tighter
 // window but never extend the existing four-frame lifetime. Presents without
 // the upscaler are left out of it only under `gbuffer::over_cuts`, which asks

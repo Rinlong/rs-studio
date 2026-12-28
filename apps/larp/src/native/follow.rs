@@ -21,9 +21,9 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// For the game's program: handles of this process and of the event, which it inherits, as does one that it begins anew.
-const TIED: &str = "TEQUILA_STARTER";
-/// For a `tequila.exe` the game's program starts: the player wants the classic version.
-pub(super) const CLASSIC: &str = "TEQUILA_CLASSIC";
+const TIED: &str = "RSSTUDIO_STARTER";
+/// For a `rinphetamin.exe` the game's program starts: the player wants the classic version.
+pub(super) const CLASSIC: &str = "RSSTUDIO_CLASSIC";
 
 pub(super) struct Handle(HANDLE);
 
@@ -219,7 +219,7 @@ mod tests {
     /// The other process of the test below, which asks for the classic version as the game does.
     #[test]
     fn stands_in_for_the_game() {
-        if std::env::var_os("TEQUILA_TEST_ASKS").is_none() {
+        if std::env::var_os("RSSTUDIO_TEST_ASKS").is_none() {
             return;
         }
         let tied = std::env::var(TIED).unwrap();
@@ -234,7 +234,7 @@ mod tests {
         let tether = Tether::new().unwrap();
         assert!(!tether.wants_classic());
         let mut other = Command::new(std::env::current_exe().unwrap());
-        other.args(["--exact", "native::follow::tests::stands_in_for_the_game"]).env("TEQUILA_TEST_ASKS", "1").stdout(Stdio::null());
+        other.args(["--exact", "native::follow::tests::stands_in_for_the_game"]).env("RSSTUDIO_TEST_ASKS", "1").stdout(Stdio::null());
         tether.tie(&mut other);
         assert!(other.status().unwrap().success());
         assert!(tether.wants_classic());

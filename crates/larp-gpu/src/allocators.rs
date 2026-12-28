@@ -170,7 +170,7 @@ impl Drop for Lease {
 
 // GPL-3.0-or-later adaptation from larp-more-better v0.6.1, allocators.rs.
 // Keep affine LIFO reuse and the per-kind limits across all workers, with
-// Tequila's three queues, lazy reset, recording claim and retirement pacing.
+// R&S Studio's three queues, lazy reset, recording claim and retirement pacing.
 fn affine() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| crate::optimization("LARP_ALLOCATOR_AFFINE"))

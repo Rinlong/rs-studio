@@ -106,7 +106,7 @@ fn the_reason_names_what_the_player_can_do() {
 
 #[test]
 fn only_the_file_of_the_right_size_counts_as_darner_s() {
-    let at = std::env::temp_dir().join(format!("tequila-neural-{}", std::process::id()));
+    let at = std::env::temp_dir().join(format!("rsstudio-neural-{}", std::process::id()));
     std::fs::create_dir_all(&at).unwrap();
     std::fs::write(at.join(LIBRARY), b"another").unwrap();
     assert_eq!(beside(&at), None);
@@ -244,7 +244,7 @@ fn the_library_works_on_a_picture() {
     let &(ngx, able) = CORE.get().expect("the driver's part");
     let size = [1280, 720];
     // (Darner's file, past NGX: its whole path.)
-    let direct = std::env::var_os("TEQUILA_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
+    let direct = std::env::var_os("RSSTUDIO_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
     let mut feature = Err(String::new());
     gpu.run(|l| feature = Feature::new(ngx, direct, l, size));
     let feature = feature.map_err(|said| why_not(able, ngx, &said)).expect("the model");
@@ -263,15 +263,15 @@ fn the_library_works_on_a_picture() {
     done.expect("a picture");
 }
 
-/// What more passes take of the card, and that each goes on from the one before. `TEQUILA_NR_DIRECT`: Darner's file; `TEQUILA_NR_PASSES` (10).
+/// What more passes take of the card, and that each goes on from the one before. `RSSTUDIO_NR_DIRECT`: Darner's file; `RSSTUDIO_NR_PASSES` (10).
 #[test]
 #[ignore = "needs a card and a driver that have it, and the file"]
 fn several_passes_work_on_one_picture() {
     let gpu = Gpu::get().expect("a card");
     println!("NGX: {:?}", super::super::dlss::prepare(&gpu.device, &folders()));
     let &(ngx, able) = CORE.get().expect("the driver's part");
-    let direct = std::env::var_os("TEQUILA_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
-    let most = std::env::var("TEQUILA_NR_PASSES").ok().and_then(|n| n.parse().ok()).unwrap_or(MOST_PASSES as usize);
+    let direct = std::env::var_os("RSSTUDIO_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
+    let most = std::env::var("RSSTUDIO_NR_PASSES").ok().and_then(|n| n.parse().ok()).unwrap_or(MOST_PASSES as usize);
     let size = [2560, 1440];
     let picture = filled(&gpu, size, PROXY, |x, y| (x * 5 & 255) | (y * 3 & 255) << 8 | ((x / 64 + y / 64) % 2 * 200) << 16 | 0xff00_0000);
     let [last, aside] = [(); 2].map(|()| written(&gpu.device, size, PROXY).unwrap());
@@ -313,14 +313,14 @@ fn several_passes_work_on_one_picture() {
 }
 
 /// Each value of the menus' rows for the model is taken, and what it does to a picture; for F1's styles and presets it is only said.
-/// `TEQUILA_NR_DIRECT`: Darner's file.
+/// `RSSTUDIO_NR_DIRECT`: Darner's file.
 #[test]
 #[ignore = "needs a card and a driver that have it, and the file"]
 fn every_level_of_the_menu_is_taken() {
     let gpu = Gpu::get().expect("a card");
     println!("NGX: {:?}", super::super::dlss::prepare(&gpu.device, &folders()));
     let &(ngx, able) = CORE.get().expect("the driver's part");
-    let direct = std::env::var_os("TEQUILA_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
+    let direct = std::env::var_os("RSSTUDIO_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
     let size = [1280, 720];
     // Soft shapes in the color of skin, with a grain, light on one side.
     let picture = filled(&gpu, size, PROXY, |x, y| {
@@ -390,18 +390,18 @@ fn every_level_of_the_menu_is_taken() {
     unsafe { gpu.device.GetDeviceRemovedReason() }.expect("the device");
 }
 
-/// Darner's file called past NGX, picture after picture for `TEQUILA_NR_SECONDS` (120): without Streamline Darner's own renderer lost the card's device
-/// with it within half a minute. `TEQUILA_NR_DIRECT`: the file.
+/// Darner's file called past NGX, picture after picture for `RSSTUDIO_NR_SECONDS` (120): without Streamline Darner's own renderer lost the card's device
+/// with it within half a minute. `RSSTUDIO_NR_DIRECT`: the file.
 #[test]
-#[ignore = "needs a card that has it, Tequila's file, and minutes of the card"]
+#[ignore = "needs a card that has it, R&S Studio's file, and minutes of the card"]
 fn darner_s_file_holds_for_a_while() {
     let gpu = Gpu::get().expect("a card");
     println!("NGX: {:?}", super::super::dlss::prepare(&gpu.device, &folders()));
     let &(ngx, _) = CORE.get().expect("the driver's part");
-    let file = std::env::var_os("TEQUILA_NR_DIRECT").expect("the file");
+    let file = std::env::var_os("RSSTUDIO_NR_DIRECT").expect("the file");
     let direct = neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself");
     let of = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
-    let (size, work, seconds) = ([2560u32, 1440], of("TEQUILA_NR_WORK", 1440) as u32, of("TEQUILA_NR_SECONDS", 120));
+    let (size, work, seconds) = ([2560u32, 1440], of("RSSTUDIO_NR_WORK", 1440) as u32, of("RSSTUDIO_NR_SECONDS", 120));
     let work = [work * 16 / 9, work];
     let mut feature = Err(String::new());
     gpu.run(|l| feature = Feature::new(ngx, Some(direct), l, work));
@@ -415,7 +415,7 @@ fn darner_s_file_holds_for_a_while() {
     let vectors = written(&gpu.device, work, DXGI_FORMAT_R16G16_FLOAT).unwrap();
     let said = Said { render: work, vectors_size: work, vectors_scale: [1.0; 2], jitter: [0.0; 2], reset: true, planes: [0.1, 1000.0], fov: 1.0, inverted: true, vectors_jittered: false };
     let mut inputs = Inputs { copies: Arc::new(Copies { depth, vectors, of: Default::default() }), said };
-    let mut shown = std::env::var_os("TEQUILA_NR_WINDOW").map(|_| Shown::new(&gpu, work));
+    let mut shown = std::env::var_os("RSSTUDIO_NR_WINDOW").map(|_| Shown::new(&gpu, work));
     let begun = Instant::now();
     let mut n = 0;
     while begun.elapsed().as_secs() < seconds {

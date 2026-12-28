@@ -232,7 +232,7 @@ fn users_all_shown(store: &Store, g: &Group) -> bool {
     }
 }
 
-/// Tequila (`LARP_MIP_HEAP_INDEX`, default on): rank lookup by binary search over the
+/// R&S Studio (`LARP_MIP_HEAP_INDEX`, default on): rank lookup by binary search over the
 /// sparse heaps instead of a linear scan per texture; the first match wins, as with
 /// `position`.
 pub(super) fn sparse_heap_rank(sparse: &[u64], indexed: bool) -> impl Fn(u64) -> Option<usize> + '_ {
@@ -256,7 +256,7 @@ pub(super) fn sparse_heap_rank(sparse: &[u64], indexed: bool) -> impl Fn(u64) ->
 }
 
 fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Option<Vec<Group>> {
-    // Tequila (`LARP_MIP_HEAP_INDEX`): indexed rank lookup over the sparse heaps.
+    // R&S Studio (`LARP_MIP_HEAP_INDEX`): indexed rank lookup over the sparse heaps.
     static INDEXED: OnceLock<bool> = OnceLock::new();
     let indexed = *INDEXED.get_or_init(|| crate::renderopt::enabled_by_default("LARP_MIP_HEAP_INDEX"));
     let rank = sparse_heap_rank(sparse, indexed);

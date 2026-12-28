@@ -1088,8 +1088,8 @@ fn is_draw_scale_controlled(key: &str) -> bool {
     matches!(key, "lod_scale" | "grass_lod" | "small_cull_threshold")
 }
 
-/// Tequila's default draw distance scale (`1.0` = `100%`, the title's own distances,
-/// matching VODKA v0.7.7, LMB v0.6.3, and Tequila 0.2). Users and presets can still
+/// R&S Studio's default draw distance scale (`1.0` = `100%`, the title's own distances,
+/// matching VODKA v0.7.7, LMB v0.6.3, and R&S Studio 0.2). Users and presets can still
 /// raise it to `125%` or `150%` explicitly via `settings.ini`, F10, or `LARP_DRAW_SCALE`.
 const DEFAULT_DRAW_SCALE: f64 = 1.0;
 

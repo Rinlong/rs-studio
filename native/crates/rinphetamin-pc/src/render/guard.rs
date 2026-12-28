@@ -1,11 +1,11 @@
 //! AMD's compiler of pipelines may read next to nothing and fall, and the game with it. That one fault of its is caught: the pipeline is not there,
 //! what it draws is missing, and the game goes on.
 //!
-//! On an AMD card under Windows; `LARP_COMPILER_GUARD=0` leaves the fault to Windows. From Tequila's `crates/larp-gpu/src/pipeline/compiler_guard.rs`
+//! On an AMD card under Windows; `LARP_COMPILER_GUARD=0` leaves the fault to Windows. From R&S Studio's `crates/larp-gpu/src/pipeline/compiler_guard.rs`
 //! (after iceboerg00/larp-amd fdfe2bd via VGLALALA/vodka-rdna bbd26617, GPL-3.0).
 //!
 //! And one program is not given to it at all: the one that draws the depth of panes of glass that can break, with which it stands still or falls on RDNA 2
-//! and 4. It runs on the cards of RDNA 3 alone; `LARP_AMD_GLASS_PREPASS=1`: on all, `0`: on none. From Tequila's `pipeline/make.rs` (after VGLALALA #1161
+//! and 4. It runs on the cards of RDNA 3 alone; `LARP_AMD_GLASS_PREPASS=1`: on all, `0`: on none. From R&S Studio's `pipeline/make.rs` (after VGLALALA #1161
 //! and vodka-rdna #27, #41 and #47, GPL-3.0).
 use std::ffi::c_void;
 use std::fmt::Display;
@@ -26,7 +26,7 @@ struct Fault {
 }
 
 unsafe extern "C" {
-    fn tequila_guarded_pipeline(device: *mut c_void, desc: *const D3D12_PIPELINE_STATE_STREAM_DESC, iid: *const GUID, out: *mut *mut c_void, fault: *mut Fault) -> HRESULT;
+    fn rsstudio_guarded_pipeline(device: *mut c_void, desc: *const D3D12_PIPELINE_STATE_STREAM_DESC, iid: *const GUID, out: *mut *mut c_void, fault: *mut Fault) -> HRESULT;
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -100,7 +100,7 @@ fn named() -> bool {
 unsafe fn guarded(device: &ID3D12Device2, desc: &D3D12_PIPELINE_STATE_STREAM_DESC, of: &dyn Display) -> Result<ID3D12PipelineState> {
     let (mut fault, mut out) = (Fault::default(), std::ptr::null_mut());
     // SAFETY: the caller's description, and an interface that is asked for by its own number.
-    let said = unsafe { tequila_guarded_pipeline(device.as_raw(), desc, &ID3D12PipelineState::IID, &mut out, &mut fault) };
+    let said = unsafe { rsstudio_guarded_pipeline(device.as_raw(), desc, &ID3D12PipelineState::IID, &mut out, &mut fault) };
     if fault.module != 0 {
         tracing::error!(
             "PC renderer: AMD's compiler fell over {of} (amdxc64.dll+{:#x} reads {:#x}); caught (LARP_COMPILER_GUARD), what this draws is missing",
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn only_a_read_next_to_nothing_in_the_compiler_is_caught() {
         unsafe extern "C" {
-            fn tequila_compiler_filter(record: *const EXCEPTION_RECORD, compiler: HMODULE, fault: *mut Fault) -> i32;
+            fn rsstudio_compiler_filter(record: *const EXCEPTION_RECORD, compiler: HMODULE, fault: *mut Fault) -> i32;
         }
         // (The test's own program stands for the compiler.)
         // SAFETY: plain questions.
@@ -147,7 +147,7 @@ mod tests {
         let caught = |r: &EXCEPTION_RECORD, module| {
             let mut fault = Fault::default();
             // SAFETY: it only looks at the record.
-            let caught = unsafe { tequila_compiler_filter(r, module, &mut fault) } == 1;
+            let caught = unsafe { rsstudio_compiler_filter(r, module, &mut fault) } == 1;
             assert_eq!(caught, fault.module != 0);
             caught
         };

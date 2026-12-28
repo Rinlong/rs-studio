@@ -2038,7 +2038,7 @@ fn status_of(engaged: bool, reason: Reason) -> String {
     }
 }
 
-/// Tequila's switch: `LARP_RR_RAW_TITLE=beer` alone asks for a wanted raw boot; an explicit
+/// R&S Studio's switch: `LARP_RR_RAW_TITLE=beer` alone asks for a wanted raw boot; an explicit
 /// `LARP_RR_RAW` still decides when it is set.
 pub fn mode_from(raw: Option<&str>, title: Option<&str>) -> Mode {
     match (parse_mode(raw), title.map(str::trim)) {
@@ -2047,12 +2047,12 @@ pub fn mode_from(raw: Option<&str>, title: Option<&str>) -> Mode {
     }
 }
 
-/// Tequila's thin lists do not capture the water and glass surfaces of a frame for a deferred
+/// R&S Studio's thin lists do not capture the water and glass surfaces of a frame for a deferred
 /// evaluate, so its Beer boots run without the surface guide layers (`LARP_RR_RAW_GUIDES=none`):
 /// the raw siblings and the raw hit distance only.
-fn tequila_knobs(knobs: Knobs) -> Knobs {
+fn studio_knobs(knobs: Knobs) -> Knobs {
     if knobs.guides && requested() {
-        tracing::info!("LARP_RR_RAW_GUIDES=surfaces is not supported in Tequila; Beer runs with guides=none");
+        tracing::info!("LARP_RR_RAW_GUIDES=surfaces is not supported in R&S Studio; Beer runs with guides=none");
     }
     Knobs { guides: false, ..knobs }
 }
@@ -2071,7 +2071,7 @@ fn boot_knobs() -> Knobs {
         if let Some(why) = refused {
             tracing::warn!("{}", keep_refused_line(keep.as_deref().unwrap_or_default(), why, knobs.keep));
         }
-        tequila_knobs(knobs)
+        studio_knobs(knobs)
     })
 }
 
@@ -2153,7 +2153,7 @@ fn arm_when(asked: bool, report: ArmReport) -> bool {
     if armed {
         say_readiness(&chain());
     }
-    // (larp-more-better turns `LARP_RR_RT_BLEND` off here; Tequila's host never latches
+    // (larp-more-better turns `LARP_RR_RT_BLEND` off here; R&S Studio's host never latches
     // that blend's RR gate, so there is nothing to override.)
     armed
 }

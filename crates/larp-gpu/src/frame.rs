@@ -447,7 +447,7 @@ fn interval_of(fps: u32) -> Duration {
 // SetFrameIntervalX must not restore an interval chosen before an F10 edit.
 #[derive(Default)]
 struct FrameClock {
-    /// One clock per event kind (Tequila: per-kind absolute deadlines).
+    /// One clock per event kind (R&S Studio: per-kind absolute deadlines).
     timer: Option<Clocks>,
     /// The interval the clocks were last restarted with, before the
     /// unfocused cap ([`interval_for_focus`]).

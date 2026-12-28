@@ -97,8 +97,8 @@ fn page(says: Says) -> Page {
     page
 }
 
-/// Whether the player wants to see it, and the bar of the start ([`super::tequila`]). (`LARP_HIDE_PIPELINE_BANNER=1`, the launcher's Hide Pipeline
-/// Banner, or `LARP_PIPELINE_BANNER`: off or 0 for both, startup for the bar alone. The names are Tequila's, for the bar it draws over the picture.)
+/// Whether the player wants to see it, and the bar of the start ([`super::studio`]). (`LARP_HIDE_PIPELINE_BANNER=1`, the launcher's Hide Pipeline
+/// Banner, or `LARP_PIPELINE_BANNER`: off or 0 for both, startup for the bar alone. The names are R&S Studio's, for the bar it draws over the picture.)
 fn wanted(hidden: Option<&str>, banner: Option<&str>) -> [bool; 2] {
     let is = |value: Option<&str>, names: &[&str]| value.is_some_and(|v| names.iter().any(|n| v.trim().eq_ignore_ascii_case(n)));
     let any = !is(hidden, &["1", "on", "true", "yes"]) && !is(banner, &["off", "0"]);
@@ -172,7 +172,7 @@ fn in_front() -> bool {
 }
 
 fn make() -> Option<HWND> {
-    let class: Vec<u16> = "tequila-building".encode_utf16().chain([0]).collect();
+    let class: Vec<u16> = "rs-studio-building".encode_utf16().chain([0]).collect();
     // SAFETY: plain creations, with texts that have an end; the window belongs to this thread.
     unsafe {
         let module = GetModuleHandleW(null());
@@ -204,7 +204,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn who_hides_tequilas_bar_does_not_see_this_either() {
+    fn who_hides_studio_bar_does_not_see_this_either() {
         for [hidden, banner] in [[None, None], [Some("0"), Some("")], [None, Some("on")]] {
             assert_eq!(wanted(hidden, banner), [true; 2]);
         }
@@ -282,7 +282,7 @@ mod tests {
             assert!(text.contains("312") && !text.contains("building."), "{text}");
             let ([w, h], texels) = super::super::paint::paint(&page, 24.0).unwrap();
             // (To be looked at.)
-            if let Ok(path) = std::env::var("TEQUILA_TEST_PICTURE") {
+            if let Ok(path) = std::env::var("RSSTUDIO_TEST_PICTURE") {
                 let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
                 std::fs::write(format!("{path}.{builds}"), [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
             }

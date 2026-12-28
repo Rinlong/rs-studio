@@ -1,5 +1,5 @@
-//! Values Tequila holds back, whatever the file says: levels of the engine's own settings that break the picture on this build, and what of the
-//! engine's own does not fit an upscaler of ours. The same rules, switches and words as in Tequila's `larp-hle` `settings.rs` (there partly adapted
+//! Values R&S Studio holds back, whatever the file says: levels of the engine's own settings that break the picture on this build, and what of the
+//! engine's own does not fit an upscaler of ours. The same rules, switches and words as in R&S Studio's `larp-hle` `settings.rs` (there partly adapted
 //! from larp-more-better v0.6.3, GPL-3.0-or-later), so that one file gives one picture in both ways to run the game.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn broken_levels_are_held_unless_a_switch_lets_them_run() {
         let of = |key, chosen, own| by_rules(key, chosen, own, |_| false);
-        // (The same cases as Tequila's `ultra_safety_clamps_hold_broken_tiers_and_honor_opt_outs` and the two beside it.)
+        // (The same cases as R&S Studio's `ultra_safety_clamps_hold_broken_tiers_and_honor_opt_outs` and the two beside it.)
         assert_eq!(of("rt_directional_shadows", Some(3.0), Some(0.0)), Some(0.0));
         assert_eq!(of("rt_directional_shadows", None, Some(2.0)), Some(0.0));
         assert_eq!(of("rt_directional_shadows", None, Some(0.0)), None);

@@ -2,7 +2,7 @@
 //! drawn, every ray of them, and neither made larger nor smoothed over the screen. Every place is looked at before any is changed; if one is not what
 //! it should be, none is.
 //!
-//! From Tequila's `crates/larp-hle/src/rrtitle.rs`, after larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+//! From R&S Studio's `crates/larp-hle/src/rrtitle.rs`, after larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
 
 struct Site {
     what: &'static str,

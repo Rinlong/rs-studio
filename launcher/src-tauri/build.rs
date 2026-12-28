@@ -92,17 +92,18 @@ fn emit_telemetry_endpoint() {
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // Release identity checked by build scripts (see apps/larp/build.rs).
-    println!("cargo:rerun-if-env-changed=TEQUILA_BUILD_ID");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_BUILD_ID");
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_UPDATE_REPO");
     println!("cargo:rerun-if-env-changed=RS_STUDIO_UPDATE_REPO");
-    println!("cargo:rerun-if-env-changed=TEQUILA_DISCORD_APP_ID");
-    println!("cargo:rerun-if-env-changed=TEQUILA_DISCORD_CONFIG_URL");
-    let id = env::var("TEQUILA_BUILD_ID")
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_DISCORD_APP_ID");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_DISCORD_CONFIG_URL");
+    let id = env::var("RSSTUDIO_BUILD_ID")
         .ok()
         .filter(|v| !v.is_empty())
         .or_else(|| env::var("VODKA_BUILD_ID").ok().filter(|v| !v.is_empty()));
     let fallback = concat!(env!("CARGO_PKG_VERSION"), "-dev");
-    println!("cargo:rustc-env=TEQUILA_BUILD_ID={}", id.as_deref().unwrap_or(fallback));
+    println!("cargo:rustc-env=RSSTUDIO_BUILD_ID={}", id.as_deref().unwrap_or(fallback));
     emit_shipped_shaders();
     emit_telemetry_endpoint();
     limit_imports_to_system32();

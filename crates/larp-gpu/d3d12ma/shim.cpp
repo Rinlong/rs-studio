@@ -644,7 +644,7 @@ static HRESULT relocate(Heaps* heaps, ID3D12Device* device, ID3D12Resource* old,
     in.CustomPool = heaps->pools[pool];
     in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY | D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE;
     D3D12MA::Allocation* allocation = nullptr;
-    // AllocateDenser's lower bound is inclusive. Tequila requires a strictly fuller heap.
+    // AllocateDenser's lower bound is inclusive. R&S Studio requires a strictly fuller heap.
     HRESULT hr = in.CustomPool->AllocateDenser(&in, &info, old_heap, here + 1, &allocation);
     if (FAILED(hr)) {
         if (hr == E_OUTOFMEMORY) refusal = Refusal::NoFit; // NEVER_ALLOCATE

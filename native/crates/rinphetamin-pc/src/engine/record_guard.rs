@@ -121,7 +121,7 @@ const UNLIMITED: u8 = 0x1A;
 /// addresses, and the live bytes left. The oldest of type [`UNLIMITED`], which
 /// are what fills a set, and only if those are not enough the oldest of any
 /// other: another type's record is its key's only value, and one set once and
-/// still in use is the oldest of all. (Tequila, `larp-hle/src/recguard.rs`.)
+/// still in use is the oldest of all. (R&S Studio, `larp-hle/src/recguard.rs`.)
 fn oldest_to_kill(recs: &[(u64, u8, u8)], keep: u32) -> (Vec<u64>, u32) {
     let mut left = live(recs);
     let mut kill = Vec::new();

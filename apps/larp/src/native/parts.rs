@@ -1,5 +1,5 @@
-//! The port's own parts, carried in `tequila.exe` (`build.rs`, `TEQUILA_NATIVE_DIR`) and written to `native\` beside it; the list of the engine's pipelines
-//! it carries ([`GIVEN`], `TEQUILA_NATIVE_LIST`); and the Direct3D runtime there. From Darner's `native/parts.rs` (GPL-3.0-or-later).
+//! The port's own parts, carried in `rinphetamin.exe` (`build.rs`, `RSSTUDIO_NATIVE_DIR`) and written to `native\` beside it; the list of the engine's pipelines
+//! it carries ([`GIVEN`], `RSSTUDIO_NATIVE_LIST`); and the Direct3D runtime there. From Darner's `native/parts.rs` (GPL-3.0-or-later).
 
 use std::path::Path;
 
@@ -62,13 +62,13 @@ pub(super) fn write(folder: &Path, parts: &[Part]) -> Result<Vec<&'static str>> 
     Ok(written)
 }
 
-/// Microsoft's runtime for the game's program, in `native\D3D12`: the one Tequila has for itself (`agility`), or, where that and the one already there
+/// Microsoft's runtime for the game's program, in `native\D3D12`: the one R&S Studio has for itself (`agility`), or, where that and the one already there
 /// are missing or of another version, the one this program carries (`CORE`).
 pub(super) fn runtime(folder: &Path, beside: &Path) -> Result<()> {
     runtime_from(folder, beside, CORE.as_ref())
 }
 
-/// The same for `tequila.exe` itself, in `D3D12` beside it (`agility`). The launcher gets it from Microsoft (Runtimes), and with a new folder somebody
+/// The same for `rinphetamin.exe` itself, in `D3D12` beside it (`agility`). The launcher gets it from Microsoft (Runtimes), and with a new folder somebody
 /// presses Play before that: Windows then makes no device (0x887E0003). The one of the game's program goes there, or the one this program carries.
 /// Whether one was put there. Before the first call of Direct3D in this process.
 pub(super) fn own_runtime(beside: &Path) -> Result<bool> {
@@ -153,7 +153,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_new_tequila_replaces_the_parts_of_the_one_before() {
+    fn a_new_rsstudio_replaces_the_parts_of_the_one_before() {
         let at = Scratch::new("parts");
         let folder = at.0.join("native");
         let [one, two] = [b"one", b"two"].map(|b| [part(LIBRARY, b), part(MAKER, b"maker")]);
@@ -209,7 +209,7 @@ pub(super) mod tests {
         put_runtime(&at.0, None).unwrap();
     }
 
-    /// An update from 0.6.0 brings no `native\`, and a runtime of its own can be missing: `tequila.exe` alone is enough.
+    /// An update from 0.6.0 brings no `native\`, and a runtime of its own can be missing: `rinphetamin.exe` alone is enough.
     #[test]
     fn the_carried_runtime_fills_in_where_there_is_none() {
         let at = Scratch::new("carried-runtime");
@@ -225,7 +225,7 @@ pub(super) mod tests {
         assert!(runtime_from(&folder, &at.0, None).is_err());
         runtime_from(&folder, &at.0, Some(&carried)).unwrap();
         assert_eq!(have(), made(620, b"carried"));
-        // Tequila's own goes first; one of another version counts as none.
+        // R&S Studio's own goes first; one of another version counts as none.
         std::fs::create_dir_all(at.0.join("D3D12")).unwrap();
         std::fs::write(at.0.join("D3D12/D3D12Core.dll"), made(620, b"own")).unwrap();
         runtime_from(&folder, &at.0, Some(&carried)).unwrap();
@@ -243,7 +243,7 @@ pub(super) mod tests {
 
     /// A new folder in which nobody has been to Runtimes yet: Play works all the same.
     #[test]
-    fn tequila_puts_its_own_runtime_there_too() {
+    fn rsstudio_puts_its_own_runtime_there_too() {
         let at = Scratch::new("own-runtime");
         let made = |minor: u32, more: &[u8]| {
             let mut dll = 0xFEEF_04BD_u32.to_le_bytes().to_vec();

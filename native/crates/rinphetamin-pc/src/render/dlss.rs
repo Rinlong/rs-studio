@@ -190,8 +190,8 @@ pub(super) fn prepare(device: &ID3D12Device, models: &[std::path::PathBuf]) -> R
     }
     let map = Map(can);
     // (Whether its table is the one we think it is.)
-    map.u32(c"tequila.try", 0x1234_5678);
-    if map.get(slot::GET_U32, c"tequila.try") != Some(0x1234_5678) {
+    map.u32(c"rsstudio.try", 0x1234_5678);
+    if map.get(slot::GET_U32, c"rsstudio.try") != Some(0x1234_5678) {
         return Err("its parameters are laid out in a way we do not know".into());
     }
     super::neural::core_is(&ngx, able);
@@ -317,7 +317,7 @@ struct Rebuilt {
 
 impl Rebuilt {
     /// `LARP_RR_HOLD_FRAMES`: when Ray Reconstruction's surfaces are missing for a moment, its last picture stays, for so many pictures (`missed`: which
-    /// one it is) and no more than two that are shown: a loading screen can show hundreds without one that is made large. (From Tequila's `dlss.rs`,
+    /// one it is) and no more than two that are shown: a loading screen can show hundreds without one that is made large. (From R&S Studio's `dlss.rs`,
     /// GPL-3.0-or-later.)
     fn stays(self, most: u32, missed: u32, texture: u32, shown: u64) -> bool {
         (1..=most).contains(&missed) && texture == self.texture && shown.checked_sub(self.shown).is_some_and(|gap| gap <= 2)
@@ -607,7 +607,7 @@ fn is_older(name: &str) -> bool {
 }
 
 /// The models to try for DLSS, in turn. Nothing chosen: M, but K on RTX 20 and 30, which M takes a quarter of their frame rate and twice the memory;
-/// and K where the library is older than M (before 310.4). (After Tequila's `dlss.rs`, the choice by card after VODKA v0.9.1.)
+/// and K where the library is older than M (before 310.4). (After R&S Studio's `dlss.rs`, the choice by card after VODKA v0.9.1.)
 /// (`older` is not said of one with the package that brings M for it, [`super::unlock`].)
 fn models(asked: Option<u32>, older: bool) -> Vec<u32> {
     match asked {
@@ -963,7 +963,7 @@ fn plain_miss((brief, menus): (u32, bool), missed: u32, since: Option<u64>, ligh
 /// Ray Reconstruction's feature goes when nobody has wanted it for so many pictures.
 const UNWANTED: u32 = 300;
 
-// Ememas07/tequila (GPL-3.0-or-later). Wait for RR's own pressure debounce before reclaiming it.
+// Ememas07 (GPL-3.0-or-later). Wait for RR's own pressure debounce before reclaiming it.
 fn release_rr(unwanted: u32, short: bool, release_on_pressure: bool) -> bool {
     unwanted >= UNWANTED || (unwanted != 0 && short && release_on_pressure)
 }
@@ -1571,7 +1571,7 @@ mod tests {
         assert_eq!(asked.feature.take().unwrap().handle, 42);
     }
 
-    /// The cases of Tequila's own test.
+    /// The cases of R&S Studio's own test.
     #[test]
     fn a_picture_stays_for_a_moment_only() {
         let last = Rebuilt { texture: 7, shown: 100 };

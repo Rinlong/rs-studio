@@ -150,7 +150,7 @@ Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.10-source
 Requirements: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ & `npm`.
 
 ```powershell
-$env:RS_STUDIO_UPDATE_REPO = "Rinlong/rs-studio"
+$env:RSSTUDIO_UPDATE_REPO = "Rinlong/rs-studio"
 
 # 1. Classic runtime
 cargo build --release --locked --target x86_64-pc-windows-msvc -p larp --bin rinphetamin

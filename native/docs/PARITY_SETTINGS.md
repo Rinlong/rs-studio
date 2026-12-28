@@ -1,13 +1,13 @@
-# Settings parity with Tequila 0.6.0
+# Settings parity with R&S Studio 0.6.0
 
 Source audit of v0.6.0 at `3b303a6a` against native after merging `native/v060` at `3464b3c1` and applying the settings fixes through `87ccb891`. The launcher and documentation inventory retains the v0.6.0 baseline. “Same” means equivalent settings handling for the stated inputs. CPU tests and source inspection cannot establish equal pixels, performance, driver support or a visible response from a title field that may have no reader.
 
-Paths below are relative to the repository. `C/` means `crates/`, `G/` means `crates/larp-gpu/src/`, `H/` means `crates/larp-hle/src/`, `A/` means `apps/larp/src/`, `L/` means `launcher/src-tauri/src/`, `N/` means `native/crates/`, `P/` means `native/crates/tequila-pc/src/` and `I/` means `native/crates/tequila-input/src/`. A dash means there is no corresponding implementation. For absent controls the native reference, where available, points to the alternative path or the place that ignores the value.
+Paths below are relative to the repository. `C/` means `crates/`, `G/` means `crates/larp-gpu/src/`, `H/` means `crates/larp-hle/src/`, `A/` means `apps/larp/src/`, `L/` means `launcher/src-tauri/src/`, `N/` means `native/crates/`, `P/` means `native/crates/rinphetamin-pc/src/` and `I/` means `native/crates/rinphetamin-input/src/`. A dash means there is no corresponding implementation. For absent controls the native reference, where available, points to the alternative path or the place that ignores the value.
 
 ## What changed after the merge
 
-* **Next start.** The choices in P/settings/mod.rs:45,75,250,615 keep the saved choice apart from the one in use. Neither confirming nor rolling back a restart-only choice queues work. Startup, preset loads and subsequent engine applies read the running values. Both menus use the same timing rule, including GI (P/panels/tequila/menu.rs:570,582 and P/panels/f1/base/settings.rs:769). HDR refusal keeps the saved request but withdraws HDR from the title and presents SDR (P/render/hdr.rs:54,93).
-* **During play.** DLSS generation promotes Reflex Off to On for the driver. Tequila's own warp is the default. VSync and the title's sync interval have separate jobs, and scaling mode writes only the title field. Launcher CPU profiles select both worker count and dispatch queue type. Custom mip offsets, DLSS numbers and Warp reach now follow classic parsing.
+* **Next start.** The choices in P/settings/mod.rs:45,75,250,615 keep the saved choice apart from the one in use. Neither confirming nor rolling back a restart-only choice queues work. Startup, preset loads and subsequent engine applies read the running values. Both menus use the same timing rule, including GI (P/panels/rsstudio/menu.rs:570,582 and P/panels/f1/base/settings.rs:769). HDR refusal keeps the saved request but withdraws HDR from the title and presents SDR (P/render/hdr.rs:54,93).
+* **During play.** DLSS generation promotes Reflex Off to On for the driver. R&S Studio's own warp is the default. VSync and the title's sync interval have separate jobs, and scaling mode writes only the title field. Launcher CPU profiles select both worker count and dispatch queue type. Custom mip offsets, DLSS numbers and Warp reach now follow classic parsing.
 * **XeSS stays live.** Classic needs a restart to change swap-chain ownership. Native takes one request per present, finishes the outstanding picture, fences the graphics and presentation queues, then releases and recreates the chain when ownership changes (P/render/screen.rs:272,279,292,691 and P/render/screen_generated.rs:234,239). The proxy can change its interpolation count per frame (P/render/xefg.rs:392). This is a code-level safety argument. No driver transition was run.
 * **F9.** The renderer supplies the VRAM policy threshold and separates active pipeline workers from queued jobs. Both layouts omit copy volume and Warp GPU time where there is no measurement; what card memory is made of comes from the renderer's own counts.
 
@@ -21,8 +21,8 @@ Earlier fixes for Auto recording workers, title async compute, opt-in guards and
 
 ## Reading the settings tables
 
-* Classic's 124 descriptors start at C/larp-game/src/settings.rs:630. Native checks the matching prefix, choices, field targets, defaults and timing at N/larp-game/src/settings.rs:1847. Each reference below gives the actual list of values, including irregular steps. Default for a block field is the title's value for that console, subject to the guards below. Both accept choice text or its numeric value within 0.0001. A valid environment choice wins. See H/settings.rs:243,297,641 and P/settings/mod.rs:45,101,120,211. Resolution is launch-only. The other 123 appear in settings.ini and F10. Page routing is H/settings/menu.rs:263 and P/panels/tequila/menu.rs:86.
-* “Live” means on confirmation, “reset” means at a renderer reset requested during play, and “start” means the next run. At load and on edit follow H/settings.rs:400,602,1486,1814 and H/settings/menu.rs:1303 versus P/settings/mod.rs:328,409,593,615,759,862. Classic writes before applying. Native selects and then writes, with F10 trying to roll back on failure (P/panels/tequila/menu.rs:425). Neither watches settings.ini continuously. Launcher presets write the file for a subsequent launch.
+* Classic's 124 descriptors start at C/larp-game/src/settings.rs:630. Native checks the matching prefix, choices, field targets, defaults and timing at N/larp-game/src/settings.rs:1847. Each reference below gives the actual list of values, including irregular steps. Default for a block field is the title's value for that console, subject to the guards below. Both accept choice text or its numeric value within 0.0001. A valid environment choice wins. See H/settings.rs:243,297,641 and P/settings/mod.rs:45,101,120,211. Resolution is launch-only. The other 123 appear in settings.ini and F10. Page routing is H/settings/menu.rs:263 and P/panels/rsstudio/menu.rs:86.
+* “Live” means on confirmation, “reset” means at a renderer reset requested during play, and “start” means the next run. At load and on edit follow H/settings.rs:400,602,1486,1814 and H/settings/menu.rs:1303 versus P/settings/mod.rs:328,409,593,615,759,862. Classic writes before applying. Native selects and then writes, with F10 trying to roll back on failure (P/panels/rsstudio/menu.rs:425). Neither watches settings.ini continuously. Launcher presets write the file for a subsequent launch.
 * For the PS5 Pro column embedded in Where, **Pro** gives the base recipe, **if unset** protects a player's existing choice, and **reset** removes an unlisted quality override. Hardware adjustments and the two console presets are detailed below. An explicit launch variable still wins. The common launcher only offers choices from the classic definitions. Some untested fields have no known title consumer.
 
 
@@ -49,7 +49,7 @@ Earlier fixes for Auto recording workers, title async compute, opt-in guards and
 | `frame_generation` | F10 Picture · live · Pro off if unset | C/larp-game/src/settings.rs:853, H/settings.rs:412, H/settings.rs:184 | N/larp-game/src/settings.rs:878, P/settings/mod.rs:420, P/render/generate.rs:223,232, P/render/xefg.rs:392 | differs — off or 2–4×, FSR 2×. Both can adjust an existing XeSS multiplier. Native can also create or remove the proxy during play |
 | `frame_generator` | F10 Picture · live · Pro dlss if unset | C/larp-game/src/settings.rs:863, H/settings.rs:428, H/settings.rs:184 | N/larp-game/src/settings.rs:888, P/settings/mod.rs:421, P/render/screen.rs:272,691 | differs — DLSS then FSR by default. Native drains pending work and waits for both queues before a live XeSS ownership change. Classic defers it |
 | `reflex` | F10 Picture · live · Pro on if unset | C/larp-game/src/settings.rs:873, H/settings.rs:403, G/reflex.rs:437 | N/larp-game/src/settings.rs:898, P/settings/mod.rs:430, P/render/reflex.rs:190,201 | same — off, on (default), boost. While DLSS generates frames, Off acts as On without a save. Intel latency takes priority unless overridden |
-| `frame_warp` | F10 Picture · live | C/larp-game/src/settings.rs:883, H/settings.rs:408, G/framewarp.rs:230 | N/larp-game/src/settings.rs:908, P/settings/mod.rs:431, P/render/warp.rs:105 | same — off by default. When enabled uses Tequila’s programs unless LARP_FRAME_WARP_BACKEND=ngx requests NVIDIA’s library with fallback |
+| `frame_warp` | F10 Picture · live | C/larp-game/src/settings.rs:883, H/settings.rs:408, G/framewarp.rs:230 | N/larp-game/src/settings.rs:908, P/settings/mod.rs:431, P/render/warp.rs:105 | same — off by default. When enabled uses R&S Studio’s programs unless LARP_FRAME_WARP_BACKEND=ngx requests NVIDIA’s library with fallback |
 | `frame_warp_reach` | F10 Picture · live | C/larp-game/src/settings.rs:893, H/settings.rs:411 | N/larp-game/src/settings.rs:918, P/settings/mod.rs:432 | same — 1/1.5/1.9/2.5/3/4 degrees, default 1.9. The environment can set any finite value clamped to 0.5–15 |
 | `texture_detail` | F10 Picture · live · Pro reset | C/larp-game/src/settings.rs:903, H/settings.rs:432 | N/larp-game/src/settings.rs:928, P/settings/mod.rs:422 | same — full or drop one or two streamed levels, on subsequent texture requests |
 | `depth_of_field` | F10 HDR & FX · classic start, native live | C/larp-game/src/settings.rs:913, H/settings.rs:437 | N/larp-game/src/settings.rs:938, P/settings/mod.rs:434 | differs — on by default. Native changes the engine effect live, classic uses next start (no production live callback) |
@@ -157,33 +157,33 @@ Earlier fixes for Auto recording workers, title async compute, opt-in guards and
 
 ## F10 conditional rows and controls
 
-The six presentation rows below are **not** classic settings.ini keys. H/settings/menu.rs:547,692 tests for a callback. The only registration found is in tests (H/settings/menu.rs:2100), so the production menu filters these out. Likewise the live vignette and DoF callbacks are optional. Native has real extra rows. The bindings use the same 39 classic action names and defaults, with an additional Walk binding in native. The two menu capture paths are H/settings/menu.rs:1126 and P/panels/tequila/controls.rs:290. These write bindings.ini, separately from the graphics file.
+The six presentation rows below are **not** classic settings.ini keys. H/settings/menu.rs:547,692 tests for a callback. The only registration found is in tests (H/settings/menu.rs:2100), so the production menu filters these out. Likewise the live vignette and DoF callbacks are optional. Native has real extra rows. The bindings use the same 39 classic action names and defaults, with an additional Walk binding in native. The two menu capture paths are H/settings/menu.rs:1126 and P/panels/rsstudio/controls.rs:290. These write bindings.ini, separately from the graphics file.
 
 | Name | Where | Classic | Native | State |
 |---|---|---|---|---|
-| `rr_mode` | F10 conditional | C/larp-game/src/settings.rs:473, H/settings/menu.rs:547 | P/panels/tequila/menu.rs:109 | does not apply natively — classic has no registered control, no scale callback, no independent native RR scale |
-| `rr_preset` | F10 conditional | C/larp-game/src/settings.rs:489, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1277, P/panels/tequila/menu.rs:89 | does not apply natively — classic has no registered control, native offers a live, session-only choice on Picture |
-| `exposure` | F10 conditional | C/larp-game/src/settings.rs:499, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1327, P/panels/tequila/menu.rs:90 | does not apply natively — classic has no registered control, native stores and previews exposure on HDR & FX |
-| `hdr_peak_nits` | F10 conditional | H/settings/menu.rs:483, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1588, P/panels/tequila/menu.rs:90 | does not apply natively — classic has no registered control, native stores a next-start peak override on HDR & FX |
-| `hdr_brightness_multiplier` | F10 conditional | H/settings/menu.rs:476, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1564, P/panels/tequila/menu.rs:90 | does not apply natively — classic has no registered control, native stores a live multiplier on HDR & FX |
-| `hdr_tone_mapper` | F10 conditional | H/settings/menu.rs:490, H/settings/menu.rs:547 | P/panels/tequila/menu.rs:109 | does not apply natively — classic has no registered control, no mapper callback or equivalent row |
-| `AimSensitivity` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1025 | P/panels/tequila/controls.rs:186 | same — live, 0.0015, 13 steps 0.0004–0.0060 |
-| `Sensitivity` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1029 | P/panels/tequila/controls.rs:187 | same — live, 0.135, eight steps 0.045–0.350 |
-| `InvertY` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1033 | P/panels/tequila/controls.rs:188 | same — live, off |
-| `SprintMode` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1037 | P/panels/tequila/controls.rs:189 | same — live, tap, hold A, click or hold LS |
-| `KeyboardDriving` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1044 | P/panels/tequila/controls.rs:190 | same — live, on, F5 |
-| `VehicleAutoCenter` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1050 | P/panels/tequila/controls.rs:191 | same — live, auto, off or on, F8. Requires the vehicle hook |
-| `NativeActions` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1056 | P/panels/tequila/controls.rs:192 | same — live, on |
-| `WheelWeaponSwitch` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1062 | P/panels/tequila/controls.rs:193 | same — live, on |
-| `AutoPadLayout` | F10 Controls · bindings.ini | H/settings/menu.rs:1069 | P/panels/tequila/controls.rs:194 | same — live, on |
-| `Prompts` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1075 | P/panels/tequila/controls.rs:195 | same — auto, keys, Xbox or PlayStation at next start |
+| `rr_mode` | F10 conditional | C/larp-game/src/settings.rs:473, H/settings/menu.rs:547 | P/panels/rsstudio/menu.rs:109 | does not apply natively — classic has no registered control, no scale callback, no independent native RR scale |
+| `rr_preset` | F10 conditional | C/larp-game/src/settings.rs:489, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1277, P/panels/rsstudio/menu.rs:89 | does not apply natively — classic has no registered control, native offers a live, session-only choice on Picture |
+| `exposure` | F10 conditional | C/larp-game/src/settings.rs:499, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1327, P/panels/rsstudio/menu.rs:90 | does not apply natively — classic has no registered control, native stores and previews exposure on HDR & FX |
+| `hdr_peak_nits` | F10 conditional | H/settings/menu.rs:483, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1588, P/panels/rsstudio/menu.rs:90 | does not apply natively — classic has no registered control, native stores a next-start peak override on HDR & FX |
+| `hdr_brightness_multiplier` | F10 conditional | H/settings/menu.rs:476, H/settings/menu.rs:547 | N/larp-game/src/settings.rs:1564, P/panels/rsstudio/menu.rs:90 | does not apply natively — classic has no registered control, native stores a live multiplier on HDR & FX |
+| `hdr_tone_mapper` | F10 conditional | H/settings/menu.rs:490, H/settings/menu.rs:547 | P/panels/rsstudio/menu.rs:109 | does not apply natively — classic has no registered control, no mapper callback or equivalent row |
+| `AimSensitivity` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1025 | P/panels/rsstudio/controls.rs:186 | same — live, 0.0015, 13 steps 0.0004–0.0060 |
+| `Sensitivity` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1029 | P/panels/rsstudio/controls.rs:187 | same — live, 0.135, eight steps 0.045–0.350 |
+| `InvertY` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1033 | P/panels/rsstudio/controls.rs:188 | same — live, off |
+| `SprintMode` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1037 | P/panels/rsstudio/controls.rs:189 | same — live, tap, hold A, click or hold LS |
+| `KeyboardDriving` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1044 | P/panels/rsstudio/controls.rs:190 | same — live, on, F5 |
+| `VehicleAutoCenter` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1050 | P/panels/rsstudio/controls.rs:191 | same — live, auto, off or on, F8. Requires the vehicle hook |
+| `NativeActions` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1056 | P/panels/rsstudio/controls.rs:192 | same — live, on |
+| `WheelWeaponSwitch` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1062 | P/panels/rsstudio/controls.rs:193 | same — live, on |
+| `AutoPadLayout` | F10 Controls · bindings.ini | H/settings/menu.rs:1069 | P/panels/rsstudio/controls.rs:194 | same — live, on |
+| `Prompts` | F10 Controls · bindings.ini · launcher | H/settings/menu.rs:1075 | P/panels/rsstudio/controls.rs:195 | same — auto, keys, Xbox or PlayStation at next start |
 | `Enabled` | bindings.ini | H/modules/gameinput/mnk.rs:488 | I/mnk.rs:392 | same — input at startup |
 | `NativeAim` | bindings.ini · launcher | H/modules/gameinput/mnk.rs:490 | I/mnk.rs:394 | same — native aiming, on |
 | `MenuMouse` | bindings.ini · launcher | H/modules/gameinput/mnk.rs:493 | I/mnk.rs:397 | same — mouse cursor, on |
-| `Other controller LED` | F10 Controls | H/settings/menu.rs:1437, H/modules/gameinput.rs:89 | P/panels/tequila/controls.rs:58, P/panels/tequila/controls.rs:98 | same — session override, auto, dynamic, off or five colors |
-| `PlayStation light bar` | F10 Controls | H/settings/menu.rs:1441, H/modules/gameinput.rs:89 | P/panels/tequila/controls.rs:59, P/panels/tequila/controls.rs:98 | same — session override, dynamic, off or five colors |
-| `Trigger strength` | F10 Controls | H/settings/menu.rs:1445, H/modules/gameinput.rs:89 | P/panels/tequila/controls.rs:60, P/panels/tequila/controls.rs:98 | same — session override, strong, medium, weak or off |
-| `Controller speaker gain` | F10 Controls | H/settings/menu.rs:113 | P/panels/tequila/controls.rs:61 | differs — native adds a live −24 to +24 dB session control. Classic has the launcher setting |
+| `Other controller LED` | F10 Controls | H/settings/menu.rs:1437, H/modules/gameinput.rs:89 | P/panels/rsstudio/controls.rs:58, P/panels/rsstudio/controls.rs:98 | same — session override, auto, dynamic, off or five colors |
+| `PlayStation light bar` | F10 Controls | H/settings/menu.rs:1441, H/modules/gameinput.rs:89 | P/panels/rsstudio/controls.rs:59, P/panels/rsstudio/controls.rs:98 | same — session override, dynamic, off or five colors |
+| `Trigger strength` | F10 Controls | H/settings/menu.rs:1445, H/modules/gameinput.rs:89 | P/panels/rsstudio/controls.rs:60, P/panels/rsstudio/controls.rs:98 | same — session override, strong, medium, weak or off |
+| `Controller speaker gain` | F10 Controls | H/settings/menu.rs:113 | P/panels/rsstudio/controls.rs:61 | differs — native adds a live −24 to +24 dB session control. Classic has the launcher setting |
 | `MoveUp` | F10 Controls · bindings.ini · launcher | H/modules/gameinput/mnk.rs:441 | I/mnk.rs:341 | same — live rebind, default W |
 | `MoveDown` | F10 Controls · bindings.ini · launcher | H/modules/gameinput/mnk.rs:442 | I/mnk.rs:342 | same — live rebind, default S |
 | `MoveLeft` | F10 Controls · bindings.ini · launcher | H/modules/gameinput/mnk.rs:443 | I/mnk.rs:343 | same — live rebind, default A |
@@ -228,40 +228,40 @@ The six presentation rows below are **not** classic settings.ini keys. H/setting
 
 ## F9, F11 and pause
 
-F9 is read-only apart from cycling Off → Mini strip → Simple → Full → Off. Native imports the classic sampler, layout, alert rules and theme by path (N/tequila-overlay/src/overlay.rs:6–21). A shared layout does not guarantee the same counters. P/render/facts.rs feeds N/tequila-overlay/src/lib.rs. Some additional figures only appear in the legacy grid.
+F9 is read-only apart from cycling Off → Mini strip → Simple → Full → Off. Native imports the classic sampler, layout, alert rules and theme by path (N/rinphetamin-overlay/src/overlay.rs:6–21). A shared layout does not guarantee the same counters. P/render/facts.rs feeds N/rinphetamin-overlay/src/lib.rs. Some additional figures only appear in the legacy grid.
 
 | Name | Where | Classic | Native | State |
 |---|---|---|---|---|
-| `Cycle panel` | F9 | G/overlay/perf.rs:83 | P/panels/tequila/mod.rs:44 | same — preserves history when expanding |
-| `FPS and frame time` | F9 | G/overlay/tequila_perf.rs:1176 | N/tequila-overlay/src/lib.rs:71 | same — title frames and generated presents counted separately |
-| `Render and output size` | F9 | G/overlay/tequila_perf.rs:1232 | P/render/facts.rs:20 | same — from current upscaler and output |
-| `Upscaler and model` | F9 | G/overlay/tequila_perf.rs:1232 | P/render/facts.rs:24 | same — model letter or library version of the upscaler that made the last picture |
-| `Frame-time graph` | F9 | G/overlay/tequila_perf.rs:1282 | N/tequila-overlay/src/lib.rs:71 | same — shared frame history |
-| `1% low` | F9 | G/overlay/tequila_perf.rs:1327 | N/tequila-overlay/src/overlay.rs:14 | same — shared tail calculation |
-| `0.1% low` | F9 Full | G/overlay/tequila_perf.rs:1328 | N/tequila-overlay/src/overlay.rs:14 | same — shared tail calculation |
-| `Longest frame` | F9 Full | G/overlay/tequila_perf.rs:1329 | N/tequila-overlay/src/overlay.rs:14 | same — shared samples |
-| `Frame generation rate` | F9 Full | G/overlay/perf.rs:1071 | N/tequila-overlay/src/lib.rs:78 | same — measured presents over game rate, backend from native facts |
-| `GPU utilization` | F9 | G/overlay/tequila_perf.rs:1442 | N/tequila-overlay/src/lib.rs:83 | same — sampled where available |
-| `Copied MB/frame` | F9 legacy | G/overlay/perf.rs:1079 | N/tequila-overlay/src/readings.rs:14 | does not apply natively — no equivalent frame copy count. Legacy keeps GPU utilization alone |
-| `CPU utilization` | F9 Full | G/overlay/tequila_perf.rs:1443 | N/tequila-overlay/src/overlay.rs:14 | same — shared process and system sampling |
-| `Busiest thread` | F9 Full | G/overlay/tequila_perf.rs:1444 | N/tequila-overlay/src/overlay.rs:14 | same — shared thread sample |
-| `RAM` | F9 Full | G/overlay/tequila_perf.rs:1445 | N/tequila-overlay/src/lib.rs:309 | same — private resident memory |
-| `VRAM used and target` | F9 | G/overlay/tequila_perf.rs:1477 | P/render/facts.rs:35, P/render/limit.rs:52,57, N/tequila-overlay/src/lib.rs:252 | same — DXGI usage and budget, with the effective native texture spill threshold or lower user cap when set. No separate target otherwise |
-| `DXGI budget` | F9 Full | G/overlay/perf.rs:803 | N/tequila-overlay/src/lib.rs:272 | same — queried budget |
-| `Memory pools` | F9 Full | G/overlay/tequila_perf.rs:1521 | N/tequila-overlay/src/lib.rs:447, N/tequila-overlay/src/overlay.rs:817, N/tequila-overlay/src/readings.rs:14 | does not apply natively — no equivalent pool ledger. Full HUD shows one measured usage bar without a legend. Legacy keeps the numeric totals |
-| `NoPool hint` | F9 legacy | G/overlay/perf.rs:962 | N/tequila-overlay/src/lib.rs:457 | does not apply natively — no classic pool accounting |
-| `Shared GPU memory` | F9 Full | G/overlay/tequila_perf.rs:1529 | N/tequila-overlay/src/lib.rs:272 | same — nonlocal usage when large enough |
-| `Reclaims` | F9 legacy | G/overlay/perf.rs:1111 | N/tequila-overlay/src/lib.rs:215 | does not apply natively — Windows handles residency |
-| `Pipelines ready` | F9 Full | G/overlay/tequila_perf.rs:1541 | P/render/facts.rs:38 | same — native pipeline count |
-| `Compiling and queued` | F9 Full | G/overlay/tequila_perf.rs:1537 | P/render/pipelines.rs:324,782, P/render/facts.rs:38, N/tequila-overlay/src/lib.rs:225 | same — counts workers making pipelines and subtracts those from outstanding requests to show the queue |
-| `Frame Warp status` | F9 Full | G/overlay/tequila_perf.rs:1548 | P/render/warp.rs:117,210 | same — status, angle and the actual WITH_FG switch distinguish disabled DLSS integration from unsupported generators |
-| `Input age` | F9 Full and legacy | G/overlay/perf.rs:1361 | P/render/facts.rs:33, N/tequila-overlay/src/readings.rs:9 | same — age supplied |
-| `Warp GPU time` | F9 Full and legacy | G/overlay/perf.rs:1363 | N/tequila-overlay/src/readings.rs:9,14, N/tequila-overlay/src/overlay.rs:817 | does not apply natively — no isolated GPU timestamp. Both layouts keep input age and angle and omit elapsed GPU time |
-| `Limiter and alerts` | F9 / F10 | G/overlay/tequila_perf.rs:1377 | P/panels/tequila/mod.rs:33 | same — auto, always or off. Diagnosis limited to supplied measurements |
-| `Dismiss / toggle limiter` | F11 | H/modules/gameinput.rs:559 | P/panels/tequila/mod.rs:49 | same — default panels, optional F1 mode has its own controls |
-| `Settings` | Pause | — | P/achievements/pause.rs:855 | same — original title row retained. No classic Tequila pause injection found |
+| `Cycle panel` | F9 | G/overlay/perf.rs:83 | P/panels/rsstudio/mod.rs:44 | same — preserves history when expanding |
+| `FPS and frame time` | F9 | G/overlay/studio_perf.rs:1176 | N/rinphetamin-overlay/src/lib.rs:71 | same — title frames and generated presents counted separately |
+| `Render and output size` | F9 | G/overlay/studio_perf.rs:1232 | P/render/facts.rs:20 | same — from current upscaler and output |
+| `Upscaler and model` | F9 | G/overlay/studio_perf.rs:1232 | P/render/facts.rs:24 | same — model letter or library version of the upscaler that made the last picture |
+| `Frame-time graph` | F9 | G/overlay/studio_perf.rs:1282 | N/rinphetamin-overlay/src/lib.rs:71 | same — shared frame history |
+| `1% low` | F9 | G/overlay/studio_perf.rs:1327 | N/rinphetamin-overlay/src/overlay.rs:14 | same — shared tail calculation |
+| `0.1% low` | F9 Full | G/overlay/studio_perf.rs:1328 | N/rinphetamin-overlay/src/overlay.rs:14 | same — shared tail calculation |
+| `Longest frame` | F9 Full | G/overlay/studio_perf.rs:1329 | N/rinphetamin-overlay/src/overlay.rs:14 | same — shared samples |
+| `Frame generation rate` | F9 Full | G/overlay/perf.rs:1071 | N/rinphetamin-overlay/src/lib.rs:78 | same — measured presents over game rate, backend from native facts |
+| `GPU utilization` | F9 | G/overlay/studio_perf.rs:1442 | N/rinphetamin-overlay/src/lib.rs:83 | same — sampled where available |
+| `Copied MB/frame` | F9 legacy | G/overlay/perf.rs:1079 | N/rinphetamin-overlay/src/readings.rs:14 | does not apply natively — no equivalent frame copy count. Legacy keeps GPU utilization alone |
+| `CPU utilization` | F9 Full | G/overlay/studio_perf.rs:1443 | N/rinphetamin-overlay/src/overlay.rs:14 | same — shared process and system sampling |
+| `Busiest thread` | F9 Full | G/overlay/studio_perf.rs:1444 | N/rinphetamin-overlay/src/overlay.rs:14 | same — shared thread sample |
+| `RAM` | F9 Full | G/overlay/studio_perf.rs:1445 | N/rinphetamin-overlay/src/lib.rs:309 | same — private resident memory |
+| `VRAM used and target` | F9 | G/overlay/studio_perf.rs:1477 | P/render/facts.rs:35, P/render/limit.rs:52,57, N/rinphetamin-overlay/src/lib.rs:252 | same — DXGI usage and budget, with the effective native texture spill threshold or lower user cap when set. No separate target otherwise |
+| `DXGI budget` | F9 Full | G/overlay/perf.rs:803 | N/rinphetamin-overlay/src/lib.rs:272 | same — queried budget |
+| `Memory pools` | F9 Full | G/overlay/studio_perf.rs:1521 | N/rinphetamin-overlay/src/lib.rs:447, N/rinphetamin-overlay/src/overlay.rs:817, N/rinphetamin-overlay/src/readings.rs:14 | does not apply natively — no equivalent pool ledger. Full HUD shows one measured usage bar without a legend. Legacy keeps the numeric totals |
+| `NoPool hint` | F9 legacy | G/overlay/perf.rs:962 | N/rinphetamin-overlay/src/lib.rs:457 | does not apply natively — no classic pool accounting |
+| `Shared GPU memory` | F9 Full | G/overlay/studio_perf.rs:1529 | N/rinphetamin-overlay/src/lib.rs:272 | same — nonlocal usage when large enough |
+| `Reclaims` | F9 legacy | G/overlay/perf.rs:1111 | N/rinphetamin-overlay/src/lib.rs:215 | does not apply natively — Windows handles residency |
+| `Pipelines ready` | F9 Full | G/overlay/studio_perf.rs:1541 | P/render/facts.rs:38 | same — native pipeline count |
+| `Compiling and queued` | F9 Full | G/overlay/studio_perf.rs:1537 | P/render/pipelines.rs:324,782, P/render/facts.rs:38, N/rinphetamin-overlay/src/lib.rs:225 | same — counts workers making pipelines and subtracts those from outstanding requests to show the queue |
+| `Frame Warp status` | F9 Full | G/overlay/studio_perf.rs:1548 | P/render/warp.rs:117,210 | same — status, angle and the actual WITH_FG switch distinguish disabled DLSS integration from unsupported generators |
+| `Input age` | F9 Full and legacy | G/overlay/perf.rs:1361 | P/render/facts.rs:33, N/rinphetamin-overlay/src/readings.rs:9 | same — age supplied |
+| `Warp GPU time` | F9 Full and legacy | G/overlay/perf.rs:1363 | N/rinphetamin-overlay/src/readings.rs:9,14, N/rinphetamin-overlay/src/overlay.rs:817 | does not apply natively — no isolated GPU timestamp. Both layouts keep input age and angle and omit elapsed GPU time |
+| `Limiter and alerts` | F9 / F10 | G/overlay/studio_perf.rs:1377 | P/panels/rsstudio/mod.rs:33 | same — auto, always or off. Diagnosis limited to supplied measurements |
+| `Dismiss / toggle limiter` | F11 | H/modules/gameinput.rs:559 | P/panels/rsstudio/mod.rs:49 | same — default panels, optional F1 mode has its own controls |
+| `Settings` | Pause | — | P/achievements/pause.rs:855 | same — original title row retained. No classic R&S Studio pause injection found |
 | `Achievements` | Pause | — | P/achievements/pause.rs:574 | differs — native addition, only with tracking on and LARP_PAUSE_ENTRIES=1 (off by default) |
-| `Tequila menu` | Pause | — | P/achievements/pause.rs:1130 | differs — native addition. Only with LARP_PAUSE_ENTRIES=1 (off by default), opens after resuming |
+| `R&S Studio menu` | Pause | — | P/achievements/pause.rs:1130 | differs — native addition. Only with LARP_PAUSE_ENTRIES=1 (off by default), opens after resuming |
 
 ## Presets and profiles
 
@@ -313,7 +313,7 @@ Names use the launcher configuration spelling for search. Paths and launch optio
 | `subrender_workers` | Launcher Launch | L/config.rs:82, L/process.rs:554 | P/engine/threads.rs:832 | same — Auto, 5–8, CPU profile can override. Auto keeps five below 16 logical processors |
 | `cpu_profile` | Launcher Launch | L/config.rs:85, L/process.rs:541 | P/engine/threads.rs:832, P/render/submit.rs:232,247 | same — Custom by default. Profile selects recording workers and the host queue type |
 | `lazy_pipelines` | Launcher Launch | L/config.rs:90, L/process.rs:561 | A/native/prepare.rs:1 | does not apply natively — classic lazy translation/preload policy, native has a separate precompile stage |
-| `perf_overlay` | Launcher Launch | L/config.rs:91, L/process.rs:565 | N/tequila-overlay/src/overlay.rs:14 | same — off, or Full at startup. F9 cycles |
+| `perf_overlay` | Launcher Launch | L/config.rs:91, L/process.rs:565 | N/rinphetamin-overlay/src/overlay.rs:14 | same — off, or Full at startup. F9 cycles |
 | `ultrawide` | Launcher Launch | L/config.rs:92, L/process.rs:521 | P/engine/wide.rs:35 | same — unchecked leaves automatic support for unlisted sizes. Explicit on loads uw-options.ini |
 | `allow_tearing` | Launcher Launch | L/config.rs:93, L/process.rs:569 | P/render/screen.rs:779 | same — allowed by default subject to DXGI, VSync and FG restrictions |
 | `vsync` | Launcher Launch | L/config.rs:94, L/process.rs:572 | P/render/refresh.rs:23, P/render/screen.rs:870,883 | same — off by default. 1/on/true requests Present(1, 0) including generated frames. Classic’s Streamline-specific support check has no native NGX equivalent |
@@ -333,26 +333,26 @@ Names use the launcher configuration spelling for search. Paths and launch optio
 | `dstorage_cache_gb` | Launcher Launch | L/config.rs:117, L/process.rs:637 | P/start.rs:135 | same — 256 GiB unset, zero disables, least recently used first |
 | `use_mfg_unlocker` | Launcher Launch | L/config.rs:118, L/process.rs:485 | P/render/unlock.rs:53 | same — enabled by default when available and compatible, INT8 package takes precedence |
 | `mfg_unlocker` | Launcher Launch | L/config.rs:119, L/process.rs:485 | P/render/unlock.rs:53 | same — optional external unlocker path, subject to checks |
-| `theme.preset` | Launcher Appearance | L/config.rs:238, L/process.rs:242 | N/tequila-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared Tequila overlay theme, additional F1 uses its own style |
-| `theme.colors` | Launcher Appearance | L/config.rs:239, L/process.rs:270 | N/tequila-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared Tequila overlay theme, additional F1 uses its own style |
-| `Palette sunset` | Launcher Appearance | launcher/src/palette.ts:39 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color bg` | Launcher Appearance | launcher/src/palette.ts:45 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color bg-elevated` | Launcher Appearance | launcher/src/palette.ts:46 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color surface` | Launcher Appearance | launcher/src/palette.ts:47 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color surface-hover` | Launcher Appearance | launcher/src/palette.ts:48 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color border` | Launcher Appearance | launcher/src/palette.ts:49 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color border-strong` | Launcher Appearance | launcher/src/palette.ts:50 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color fg` | Launcher Appearance | launcher/src/palette.ts:51 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color fg-muted` | Launcher Appearance | launcher/src/palette.ts:52 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color fg-subtle` | Launcher Appearance | launcher/src/palette.ts:53 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color accent` | Launcher Appearance | launcher/src/palette.ts:54 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color accent-fg` | Launcher Appearance | launcher/src/palette.ts:55 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color ok` | Launcher Appearance | launcher/src/palette.ts:56 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color warn` | Launcher Appearance | launcher/src/palette.ts:57 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Color danger` | Launcher Appearance | launcher/src/palette.ts:58 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Palette obsidian` | Launcher Appearance | launcher/src/palette.ts:62 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Palette paper` | Launcher Appearance | launcher/src/palette.ts:85 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
-| `Palette ink` | Launcher Appearance | launcher/src/palette.ts:108 | N/tequila-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `theme.preset` | Launcher Appearance | L/config.rs:238, L/process.rs:242 | N/rinphetamin-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared R&S Studio overlay theme, additional F1 uses its own style |
+| `theme.colors` | Launcher Appearance | L/config.rs:239, L/process.rs:270 | N/rinphetamin-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared R&S Studio overlay theme, additional F1 uses its own style |
+| `Palette sunset` | Launcher Appearance | launcher/src/palette.ts:39 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color bg` | Launcher Appearance | launcher/src/palette.ts:45 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color bg-elevated` | Launcher Appearance | launcher/src/palette.ts:46 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color surface` | Launcher Appearance | launcher/src/palette.ts:47 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color surface-hover` | Launcher Appearance | launcher/src/palette.ts:48 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color border` | Launcher Appearance | launcher/src/palette.ts:49 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color border-strong` | Launcher Appearance | launcher/src/palette.ts:50 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color fg` | Launcher Appearance | launcher/src/palette.ts:51 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color fg-muted` | Launcher Appearance | launcher/src/palette.ts:52 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color fg-subtle` | Launcher Appearance | launcher/src/palette.ts:53 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color accent` | Launcher Appearance | launcher/src/palette.ts:54 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color accent-fg` | Launcher Appearance | launcher/src/palette.ts:55 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color ok` | Launcher Appearance | launcher/src/palette.ts:56 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color warn` | Launcher Appearance | launcher/src/palette.ts:57 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Color danger` | Launcher Appearance | launcher/src/palette.ts:58 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Palette obsidian` | Launcher Appearance | launcher/src/palette.ts:62 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Palette paper` | Launcher Appearance | launcher/src/palette.ts:85 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
+| `Palette ink` | Launcher Appearance | launcher/src/palette.ts:108 | N/rinphetamin-overlay/src/overlay.rs:20 | same — shared preset and override serialization |
 | `discord.enabled` | Launcher Discord | L/config.rs:254 | L/config.rs:254 | same — launcher service, on and showing activity by default, IDs and URL blank by default |
 | `discord.client_id` | Launcher Discord | L/config.rs:257 | L/config.rs:257 | same — launcher service, on and showing activity by default, IDs and URL blank by default |
 | `discord.config_url` | Launcher Discord | L/config.rs:260 | L/config.rs:260 | same — launcher service, on and showing activity by default, IDs and URL blank by default |
@@ -440,7 +440,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_DS_TRIGGERS` | L/process.rs:591 | H/modules/gameinput/playstation.rs:152 | I/playstation.rs:150 | same — on, applied at startup |
 | `LARP_DS_TRIGGER_STRENGTH` | L/process.rs:615 | H/modules/gameinput/playstation.rs:366 | I/playstation.rs:348 | same — strong, medium, weak or off, applied at startup |
 | `LARP_EARLY_DEPTH_RECOVER` | docs/notes/whiskey-switches.tsv:21 | C/larp-shader/src/emit/shader.rs:1914 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/shader.rs:1914 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_EMIT_DUMP` | docs/TEQUILA_v0.3.0_REPORT.md:610 | A/translate.rs:632 | A/native/prepare.rs:1 | does not apply natively — classic on-demand pipeline or translation step replaced by pack preparation |
+| `LARP_EMIT_DUMP` | docs/RSSTUDIO_v0.3.0_REPORT.md:610 | A/translate.rs:632 | A/native/prepare.rs:1 | does not apply natively — classic on-demand pipeline or translation step replaced by pack preparation |
 | `LARP_ENGINE` | L/process.rs:526 | L/process.rs:526 | A/native.rs:44,169 | same — starter selection, classic/native/auto, consumed before child launch |
 | `LARP_EXACT_REFILLS` | docs/notes/whiskey-switches.tsv:22 | docs/notes/whiskey-switches.tsv:22 | — | does not apply natively — no active classic reader found |
 | `LARP_EXACT_VIEW_ID` | docs/notes/whiskey-switches.tsv:23 | C/larp-shader/src/emit/bitcode/opt.rs:191 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/bitcode/opt.rs:191 | same — shared emitter at pack creation, no runtime toggle |
@@ -459,8 +459,8 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_FRAME_GENERATION_EVEN` | docs/notes/native-larpsandwich.md:12 | docs/notes/native-larpsandwich.md:12 | P/render/generate.rs:681 | differs — native spacing enabled by default, 0 disables. No classic switch found |
 | `LARP_FRAME_GENERATOR` | C/larp-game/src/settings.rs:863 | C/larp-game/src/settings.rs:863, H/settings.rs:297 | P/settings/mod.rs:170,421 | same — DLSS, FSR, XeSS or 1–3. See the live XeSS exception above |
 | `LARP_FRAME_RATE` | C/larp-game/src/settings.rs:741 | C/larp-game/src/settings.rs:741, H/settings.rs:297 | N/larp-game/src/settings.rs:766, P/settings/mod.rs:120 | same — integer 1–1000 |
-| `LARP_FRAME_TIMES` | docs/TEQUILA_v0.3.0_REPORT.md:118 | G/host.rs:21289 | P/render/frames.rs:266 | same — one line for each report in the named file |
-| `LARP_FRAME_WARP_BACKEND` | Environment · G/framewarp.rs:50 | G/framewarp.rs:238 | P/render/warp.rs:105,116 | same — only ngx requests NVIDIA’s library, otherwise Tequila’s programs |
+| `LARP_FRAME_TIMES` | docs/RSSTUDIO_v0.3.0_REPORT.md:118 | G/host.rs:21289 | P/render/frames.rs:266 | same — one line for each report in the named file |
+| `LARP_FRAME_WARP_BACKEND` | Environment · G/framewarp.rs:50 | G/framewarp.rs:238 | P/render/warp.rs:105,116 | same — only ngx requests NVIDIA’s library, otherwise R&S Studio’s programs |
 | `LARP_FRAME_WARP_EDGE_PAD` | docs/frame-warp.md:11 | G/framewarp.rs:475 | P/render/warp.rs:119 | same — 96 pixels, numeric 0–256 rounded down to 8 |
 | `LARP_FRAME_WARP_FG_FIELD` | docs/frame-warp.md:13 | G/framewarp.rs:456 | P/render/warp.rs:118 | same — DLSS-G displacement field on unless disabled |
 | `LARP_FRAME_WARP_KEEP_UI` | docs/notes/native-patch-parity.md:309 | docs/notes/native-patch-parity.md:309 | P/engine/budget.rs:31 | does not apply natively — removed in classic, native separates the UI |
@@ -486,7 +486,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_HDR_PAPER_WHITE` | docs/notes/native-patch-parity.md:294 | C/larp-game/src/settings.rs:731, H/settings.rs:297 | N/larp-game/src/settings.rs:756, P/settings/mod.rs:120 | same — finite, clamped 80–500 |
 | `LARP_HEAP_AHEAD` | CHANGELOG.md:177 | G/heapahead.rs:76 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
 | `LARP_HEAP_DIRECT` | docs/RECOMMENDED_CONFIG.md:17 | G/heapfeed/direct.rs:112 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
-| `LARP_HEAP_FIRST_PUBLISH` | docs/TEQUILA_v0.3.0_REPORT.md:350 | docs/TEQUILA_v0.3.0_REPORT.md:350 | — | does not apply natively — no active classic reader found |
+| `LARP_HEAP_FIRST_PUBLISH` | docs/RSSTUDIO_v0.3.0_REPORT.md:350 | docs/RSSTUDIO_v0.3.0_REPORT.md:350 | — | does not apply natively — no active classic reader found |
 | `LARP_HEAP_PICKS_BULK` | docs/notes/whiskey-switches.tsv:115 | docs/notes/whiskey-switches.tsv:115 | — | does not apply natively — no active classic reader found |
 | `LARP_HEAP_RECOVER` | docs/RECOMMENDED_CONFIG.md:19 | G/heapfeed.rs:504 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
 | `LARP_HEAP_SCAN_FAST` | docs/notes/whiskey-switches.tsv:116 | docs/notes/whiskey-switches.tsv:116 | — | does not apply natively — no active classic reader found |
@@ -505,7 +505,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_KEEP_MIN_FREE_MB` | docs/RECOMMENDED_CONFIG.md:12 | G/pipeline/make.rs:309 | P/system/saves.rs:315 | differs on purpose: unset, the unpacked store leaves 40 GiB, pipelines on disk 4. The part for pipelines in memory is not needed, their number is bounded |
 | `LARP_KEEP_WORLD_LOAD` | CHANGELOG.md:294 | CHANGELOG.md:294 | — | does not apply natively — retired, CHANGELOG.md:294 |
 | `LARP_KEPT_MIPS_MB` | L/process.rs:624 | G/mips.rs:3797 | P/rows.rs:55 | does not apply natively — no classic retained mip pool |
-| `LARP_LATEWARP_PATH` | docs/frame-warp.md:25 | G/dlss.rs:1050 | P/render/nvidia_files.rs:31, P/render/warp.rs:105 | same — search path for the opt-in NGX backend. Supplying a DLL alone leaves Tequila's warp active |
+| `LARP_LATEWARP_PATH` | docs/frame-warp.md:25 | G/dlss.rs:1050 | P/render/nvidia_files.rs:31, P/render/warp.rs:105 | same — search path for the opt-in NGX backend. Supplying a DLL alone leaves R&S Studio's warp active |
 | `LARP_LAZY_DRAWN_REPLAY` | docs/visual-regression.md:58 | G/pipeline/make.rs:2498 | A/native/prepare.rs:1 | does not apply natively — classic on-demand pipeline or translation step replaced by pack preparation |
 | `LARP_LAZY_PIPELINES` | L/process.rs:561 | G/pipeline/make.rs:2354 | A/native/prepare.rs:1 | does not apply natively — classic lazy translation/preload policy, native has a separate precompile stage |
 | `LARP_LEGACY_MUL_FAST` | CHANGELOG.md:331 | C/larp-shader/src/emit/bitcode/opt.rs:11076 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/bitcode/opt.rs:11076 | same — shared emitter at pack creation, no runtime toggle |
@@ -518,7 +518,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_LOG` | L/process.rs:373 | C/larp-core/src/logging.rs:78 | N/larp-core/src/logging.rs:71 | same — log filter, launcher requests info |
 | `LARP_LOG_FILE` | L/native.rs:162 | C/larp-core/src/logging.rs:83 | A/native.rs:347 | differs — separate native and preparation suffixes beside starter log |
 | `LARP_LOOP_LIGHTING_GATES` | docs/notes/whiskey-switches.tsv:41 | C/larp-shader/src/emit/bitcode/opt/guarded.rs:80 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/bitcode/opt/guarded.rs:80 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_LOOP_REPORT` | docs/TEQUILA_v0.3.0_REPORT.md:81 | G/loopreport.rs:42, C/larp-shader/src/emit/mod.rs:217 | — | not needed — only diagnostics builds of classic have it |
+| `LARP_LOOP_REPORT` | docs/RSSTUDIO_v0.3.0_REPORT.md:81 | G/loopreport.rs:42, C/larp-shader/src/emit/mod.rs:217 | — | not needed — only diagnostics builds of classic have it |
 | `LARP_MATERIAL_READS` | docs/notes/whiskey-switches.tsv:42 | C/larp-shader/src/emit/bitcode/opt.rs:2571 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/bitcode/opt.rs:2571 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_MESH_THREAD_BOUNDS` | docs/notes/whiskey-switches.tsv:43 | C/larp-shader/src/emit/lower.rs:10225 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:10225 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_MFG_UNLOCKER` | L/process.rs:485 | G/framewarp/mfg.rs:89 | P/render/unlock.rs:53 | same — external package selector subject to INT8 compatibility |
@@ -535,8 +535,8 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_OBJECT_DEDUP` | docs/RECOMMENDED_CONFIG.md:17 | G/texevents.rs:5541 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
 | `LARP_OBJECT_DELTA` | docs/notes/whiskey-switches.tsv:121 | docs/notes/whiskey-switches.tsv:121 | — | does not apply natively — no active classic reader found |
 | `LARP_OBJECT_REPEAT_AUDIT` | docs/notes/whiskey-switches.tsv:122 | docs/notes/whiskey-switches.tsv:122 | — | does not apply natively — no active classic reader found |
-| `LARP_OBJECT_SLAB` | docs/TEQUILA_v0.3.0_REPORT.md:350 | G/bufobj.rs:82 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
-| `LARP_OVERLAY_THEME` | L/process.rs:433 | G/overlay/theme.rs:542 | N/tequila-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared parser and preparation window. Optional F1 has a separate style |
+| `LARP_OBJECT_SLAB` | docs/RSSTUDIO_v0.3.0_REPORT.md:350 | G/bufobj.rs:82 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
+| `LARP_OVERLAY_THEME` | L/process.rs:433 | G/overlay/theme.rs:542 | N/rinphetamin-overlay/src/overlay.rs:20, A/native/window.rs:458 | same — shared parser and preparation window. Optional F1 has a separate style |
 | `LARP_OWNED` | L/process.rs:535 | H/modules/xstore.rs:154 | P/start.rs:126 | same — comma-separated local product IDs |
 | `LARP_P11_SPLIT` | CHANGELOG.md:80 | A/subrender.rs:4548 | P/engine/split.rs:1847 | same — optional phase split with expanded workers |
 | `LARP_PACKED_SHIFTS` | docs/notes/whiskey-switches.tsv:46 | C/larp-shader/src/emit/lower.rs:15168 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:15168 | same — shared emitter at pack creation, no runtime toggle |
@@ -548,8 +548,8 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_PASS_METADATA` | CHANGELOG.md:332 | C/larp-shader/src/emit/shader.rs:1256 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/shader.rs:1256 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_PATCH_INSERTQ` | CHANGELOG.md:132 | C/larp-loader/src/console_insn/insertq_thunk.rs:31 | N/larp-loader/src/console_insn/insertq_thunk.rs:31 | same — loader instruction compatibility option |
 | `LARP_PC_RENDER_SHARED` | docs/notes/native-larpsandwich.md:16 | docs/notes/native-larpsandwich.md:16 | P/render/cvv.rs:55 | differs — native shared-render diagnostic only |
-| `LARP_PERFORMANCE` | docs/TEQUILA_v0.3.0_REPORT.md:616 | docs/TEQUILA_v0.3.0_REPORT.md:616 | — | does not apply natively — no active classic reader found |
-| `LARP_PERF_OVERLAY` | L/process.rs:565 | G/overlay/perf.rs:58 | N/tequila-overlay/src/overlay.rs:14 | same — Off, mini/small/simple or Full via shared F9 sampler |
+| `LARP_PERFORMANCE` | docs/RSSTUDIO_v0.3.0_REPORT.md:616 | docs/RSSTUDIO_v0.3.0_REPORT.md:616 | — | does not apply natively — no active classic reader found |
+| `LARP_PERF_OVERLAY` | L/process.rs:565 | G/overlay/perf.rs:58 | N/rinphetamin-overlay/src/overlay.rs:14 | same — Off, mini/small/simple or Full via shared F9 sampler |
 | `LARP_PINGPONG_EXCHANGE` | docs/notes/whiskey-switches.tsv:49 | C/larp-shader/src/emit/lower.rs:23714 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:23714 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_PIPELINE_BANNER` | docs/RECOMMENDED_CONFIG.md:31 | G/pipeline/make.rs:3216 | P/panels/building.rs:93 | same — off and startup hide the note in play, `LARP_HIDE_PIPELINE_BANNER=1` too |
 | `LARP_PIPELINE_WAIT_MS` | CHANGELOG.md:294 | G/pipeline/make.rs:1460 | P/render/programs.rs:221 | own way — a draw waits, and none is left out: a state from the disk takes 1 to 4 ms ([PARITY_FIXES.md](PARITY_FIXES.md)) |
@@ -559,7 +559,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_PLANE_RANGES` | docs/notes/whiskey-switches.tsv:52 | G/barriers.rs:4424 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_POOL_COMPACT` | docs/notes/whiskey-switches.tsv:53 | docs/notes/whiskey-switches.tsv:53 | — | does not apply natively — no active classic reader found |
 | `LARP_POOL_PACK` | CHANGELOG.md:328 | G/poolheap.rs:1287 | P/rows.rs:50 | does not apply natively — classic resource translation, paging or pool implementation |
-| `LARP_PRELOAD_GBUFFER` | docs/TEQUILA_v0.3.0_REPORT.md:59 | G/pipeline/make/geometry.rs:42 | A/native/prepare.rs:1 | does not apply natively — classic on-demand pipeline or translation step replaced by pack preparation |
+| `LARP_PRELOAD_GBUFFER` | docs/RSSTUDIO_v0.3.0_REPORT.md:59 | G/pipeline/make/geometry.rs:42 | A/native/prepare.rs:1 | does not apply natively — classic on-demand pipeline or translation step replaced by pack preparation |
 | `LARP_PRELOAD_HISTORY` | docs/notes/whiskey-switches.tsv:124 | docs/notes/whiskey-switches.tsv:124 | — | does not apply natively — no active classic reader found |
 | `LARP_PREP_BURST_OPT` | docs/notes/whiskey-switches.tsv:125 | docs/notes/whiskey-switches.tsv:125 | — | does not apply natively — no active classic reader found |
 | `LARP_PREP_SPLIT` | docs/notes/whiskey-switches.tsv:126 | docs/notes/whiskey-switches.tsv:126 | — | does not apply natively — no active classic reader found |
@@ -569,12 +569,12 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_PRESENT_PLANE_HOLD` | docs/notes/whiskey-switches.tsv:129 | docs/notes/whiskey-switches.tsv:129 | — | does not apply natively — no active classic reader found |
 | `LARP_PRIVATE_UAV_PAGES` | docs/notes/whiskey-switches.tsv:130 | docs/notes/whiskey-switches.tsv:130 | — | does not apply natively — no active classic reader found |
 | `LARP_PROMOTED_CBV_BOUNDS` | CHANGELOG.md:115 | G/pipeline.rs:1101 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
-| `LARP_PROMOTE_BINDINGS` | docs/TEQUILA_v0.3.0_REPORT.md:673 | C/larp-shader/src/emit/lower.rs:360 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:360 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_PROMOTE_CBVS` | docs/TEQUILA_v0.3.0_REPORT.md:697 | C/larp-shader/src/emit/lower.rs:15248 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:15248 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_PROMOTE_SAMPLERS` | docs/TEQUILA_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/abi.rs:569 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/abi.rs:569 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_PROMOTE_SRVS` | docs/TEQUILA_v0.3.0_REPORT.md:697 | C/larp-shader/src/emit/lower.rs:14992 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:14992 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_PROMOTE_TABLE_SRVS` | docs/TEQUILA_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/lower.rs:14685 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:14685 | same — shared emitter at pack creation, no runtime toggle |
-| `LARP_PROMOTE_TABLE_UAVS` | docs/TEQUILA_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/abi.rs:575 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/abi.rs:575 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_BINDINGS` | docs/RSSTUDIO_v0.3.0_REPORT.md:673 | C/larp-shader/src/emit/lower.rs:360 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:360 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_CBVS` | docs/RSSTUDIO_v0.3.0_REPORT.md:697 | C/larp-shader/src/emit/lower.rs:15248 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:15248 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_SAMPLERS` | docs/RSSTUDIO_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/abi.rs:569 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/abi.rs:569 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_SRVS` | docs/RSSTUDIO_v0.3.0_REPORT.md:697 | C/larp-shader/src/emit/lower.rs:14992 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:14992 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_TABLE_SRVS` | docs/RSSTUDIO_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/lower.rs:14685 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/lower.rs:14685 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_PROMOTE_TABLE_UAVS` | docs/RSSTUDIO_v0.3.0_REPORT.md:698 | C/larp-shader/src/emit/abi.rs:575 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/abi.rs:575 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_PSO_BIND_HOLDER` | docs/notes/whiskey-switches.tsv:131 | docs/notes/whiskey-switches.tsv:131 | — | does not apply natively — no active classic reader found |
 | `LARP_PSO_WAKE` | docs/notes/whiskey-switches.tsv:60 | docs/notes/whiskey-switches.tsv:60 | — | does not apply natively — no active classic reader found |
 | `LARP_QUAD_PREWARM` | L/process.rs:630 | G/pipeline.rs:1370 | A/native/prepare.rs:1 | does not apply natively — classic quad variants only, default enabled above 32 GiB |
@@ -583,7 +583,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_RAIN_BARRIERS` | L/process.rs:634 | L/process.rs:634 | P/rows.rs:59 | does not apply natively — off sent, no active classic reader found either |
 | `LARP_RAW_SHADOWS` | CHANGELOG.md:161 | G/raw_shadows.rs:95 | P/render/raw_shadows.rs:45 | same — raw sun and lamp mask selection |
 | `LARP_REBAR_FAST_PATH` | launcher/src/main.ts:683 | launcher/src/main.ts:683 | — | does not apply natively — launcher parses a log label |
-| `LARP_RECORD_PRIORITY` | docs/TEQUILA_v0.3.0_REPORT.md:531 | H/modules/placement.rs:1448 | — | not needed — a trial, off. `LARP_LIGHTING_BOOST` and `LARP_CORES` raise the same threads |
+| `LARP_RECORD_PRIORITY` | docs/RSSTUDIO_v0.3.0_REPORT.md:531 | H/modules/placement.rs:1448 | — | not needed — a trial, off. `LARP_LIGHTING_BOOST` and `LARP_CORES` raise the same threads |
 | `LARP_RECORD_SHOT` | docs/notes/whiskey-switches.tsv:62 | docs/notes/whiskey-switches.tsv:62 | — | does not apply natively — no active classic reader found |
 | `LARP_RECT_GRAPH` | docs/notes/whiskey-switches.tsv:63 | docs/notes/whiskey-switches.tsv:63 | — | does not apply natively — no active classic reader found |
 | `LARP_RECT_VERSIONS` | docs/notes/whiskey-switches.tsv:64 | docs/notes/whiskey-switches.tsv:64 | — | does not apply natively — no active classic reader found |
@@ -595,7 +595,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_REMATERIALIZE` | docs/notes/whiskey-switches.tsv:65 | C/larp-shader/src/emit/bitcode/opt.rs:2646 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/bitcode/opt.rs:2646 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_RENODX` | CHANGELOG.md:161 | G/hdr.rs:72, C/larp-shader/src/emit/hdr_join.rs:67 | — | not needed — without effect in v0.6.0: C/larp-shader/src/emit/hdr_join.rs `HOST_WIRED` is false, no program reads its constants |
 | `LARP_REPLAY_AFTER` | docs/gpu-replay.md:23 | G/sharpen/replay/record.rs:70 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
-| `LARP_REPLAY_CAPTURE` | docs/TEQUILA_v0.3.0_REPORT.md:530 | G/sharpen/replay.rs:141 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
+| `LARP_REPLAY_CAPTURE` | docs/RSSTUDIO_v0.3.0_REPORT.md:530 | G/sharpen/replay.rs:141 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
 | `LARP_REPLAY_FRAME` | docs/notes/whiskey-switches.tsv:67 | docs/notes/whiskey-switches.tsv:67 | — | does not apply natively — no active classic reader found |
 | `LARP_REPLAY_HASH` | docs/notes/whiskey-switches.tsv:68 | docs/notes/whiskey-switches.tsv:68 | — | does not apply natively — no active classic reader found |
 | `LARP_REPLAY_LIVE` | docs/gpu-replay.md:75 | G/sharpen/replay.rs:140 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
@@ -611,7 +611,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_ROUTE_GUIDE` | docs/notes/whiskey-switches.tsv:136 | docs/notes/whiskey-switches.tsv:136 | — | does not apply natively — no active classic reader found |
 | `LARP_ROUTE_WAITS` | docs/notes/whiskey-switches.tsv:137 | docs/notes/whiskey-switches.tsv:137 | — | does not apply natively — no active classic reader found |
 | `LARP_RR` | C/larp-game/src/settings.rs:813 | C/larp-game/src/settings.rs:813, H/settings.rs:297 | N/larp-game/src/settings.rs:838, P/settings/mod.rs:120 | same — startup override for ray_reconstruction |
-| `LARP_RR_FRESH_FRAMES` | docs/TEQUILA_v0.3.0_REPORT.md:43 | G/raw_shadows.rs:176 | P/render/raw_shadows.rs:88 | same for raw shadows — for the other inputs native holds the surfaces themselves, so none can be stale |
+| `LARP_RR_FRESH_FRAMES` | docs/RSSTUDIO_v0.3.0_REPORT.md:43 | G/raw_shadows.rs:176 | P/render/raw_shadows.rs:88 | same for raw shadows — for the other inputs native holds the surfaces themselves, so none can be stale |
 | `LARP_RR_GUIDE_DECODE` | CHANGELOG.md:161 | CHANGELOG.md:161 | P/render/rr.rs:1 | does not apply natively — changelog entry without a current switch reader |
 | `LARP_RR_KEEP_SR` | CHANGELOG.md:294 | CHANGELOG.md:294 | — | does not apply natively — retired, CHANGELOG.md:294 |
 | `LARP_RR_PRESET` | launcher/src/controls.ts:318 | G/rr.rs:210 | A/native.rs:322, A/native/rr.rs:6, P/settings/mod.rs:179,441, P/render/dlss.rs:574 | same — starter forwards A–G, J–M or 1–15. Auto/default/invalid choose 0. Explicit LARP_DLSS_RR_PRESET takes priority. Launching the child directly skips this mapping |
@@ -649,10 +649,10 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_STREAMLINE_DIR` | L/process.rs:457 | G/dlss.rs:1051 | P/render/nvidia_files.rs:30 | differs — native looks here for NGX libraries without using the classic Streamline backend |
 | `LARP_STREAM_BUDGET_MB` | L/native.rs:150 | L/process.rs:646 | P/start.rs:151 | same — automatic or MiB converted to bytes at launch |
 | `LARP_SUBMIT_AHEAD` | docs/RECOMMENDED_CONFIG.md:14 | G/submitahead.rs:159 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
-| `LARP_SUBMIT_AHEAD_SEND_AS_PREPARED` | docs/TEQUILA_v0.3.0_REPORT.md:46 | G/submitahead.rs:227 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
+| `LARP_SUBMIT_AHEAD_SEND_AS_PREPARED` | docs/RSSTUDIO_v0.3.0_REPORT.md:46 | G/submitahead.rs:227 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_SUBRENDER_WORKERS` | L/process.rs:554 | A/subrender.rs:7051 | P/engine/threads.rs:860 | same — 5–8 or auto. Invalid falls back to auto, numeric choices clamp to build limit |
 | `LARP_SUN_CLASSIFIER_UINT` | docs/notes/whiskey-switches.tsv:83 | docs/notes/whiskey-switches.tsv:83 | — | does not apply natively — no active classic reader found |
-| `LARP_SUN_TILE_PACK` | docs/TEQUILA_v0.3.0_REPORT.md:56 | C/larp-shader/src/emit/by_hash.rs:124 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/by_hash.rs:124 | same — shared emitter at pack creation, no runtime toggle |
+| `LARP_SUN_TILE_PACK` | docs/RSSTUDIO_v0.3.0_REPORT.md:56 | C/larp-shader/src/emit/by_hash.rs:124 | C/larp-pack/src/lib.rs:182, C/larp-shader/src/emit/by_hash.rs:124 | same — shared emitter at pack creation, no runtime toggle |
 | `LARP_SUSTAINED` | docs/notes/whiskey-switches.tsv:84 | docs/notes/whiskey-switches.tsv:84 | — | does not apply natively — no active classic reader found |
 | `LARP_TABLE_REPLAY_AFTER` | docs/cpu-replay.md:15 | G/tablefill/replay.rs:35 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
 | `LARP_TABLE_REPLAY_CAPTURE` | docs/cpu-replay.md:14 | G/tablefill/replay.rs:30 | A/native/programs.rs:23 | does not apply natively — classic replay stream and binding tables only |
@@ -661,14 +661,14 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_TEXTURE_CREATION_BATCH` | docs/notes/whiskey-switches.tsv:139 | docs/notes/whiskey-switches.tsv:139 | — | does not apply natively — no active classic reader found |
 | `LARP_TEXTURE_DETAIL` | C/larp-game/src/settings.rs:903 | C/larp-game/src/settings.rs:903, H/settings.rs:297 | N/larp-game/src/settings.rs:928, P/settings/mod.rs:120 | differs — same 0–2, native also accepts boolean words |
 | `LARP_TEXTURE_POLICY` | L/process.rs:627 | G/texture_policy.rs:61 | P/rows.rs:55 | does not apply natively — classic off/vram/full policy runs on translated textures |
-| `LARP_TEX_LAYOUT_CACHE` | docs/TEQUILA_v0.3.0_REPORT.md:350 | docs/TEQUILA_v0.3.0_REPORT.md:350 | — | does not apply natively — no active classic reader found |
+| `LARP_TEX_LAYOUT_CACHE` | docs/RSSTUDIO_v0.3.0_REPORT.md:350 | docs/RSSTUDIO_v0.3.0_REPORT.md:350 | — | does not apply natively — no active classic reader found |
 | `LARP_THIN_CRITICAL` | docs/notes/whiskey-switches.tsv:86 | docs/notes/whiskey-switches.tsv:86 | — | does not apply natively — no active classic reader found |
 | `LARP_THIN_CRITICAL_BOOST` | docs/notes/whiskey-switches.tsv:140 | docs/notes/whiskey-switches.tsv:140 | — | does not apply natively — no active classic reader found |
-| `LARP_THIN_LARGEST_FIRST` | docs/TEQUILA_v0.3.0_REPORT.md:39 | G/list/thin.rs:2734 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
+| `LARP_THIN_LARGEST_FIRST` | docs/RSSTUDIO_v0.3.0_REPORT.md:39 | G/list/thin.rs:2734 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_THIN_LIGHT_ABOVE_RETAIL` | docs/notes/native-patch-parity.md:149 | H/settings.rs:1298 | P/settings/held.rs:40, P/settings/held.rs:58 | same — guard override, literal 1 only |
-| `LARP_THIN_PRIORITY` | docs/TEQUILA_v0.3.0_REPORT.md:748 | G/list/thin.rs:1094 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
+| `LARP_THIN_PRIORITY` | docs/RSSTUDIO_v0.3.0_REPORT.md:748 | G/list/thin.rs:1094 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_THIN_QUANTUM` | CHANGELOG.md:293 | G/list/thin.rs:671 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
-| `LARP_THIN_THREADS` | docs/TEQUILA_v0.3.0_REPORT.md:47 | G/list/thin.rs:2551 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
+| `LARP_THIN_THREADS` | docs/RSSTUDIO_v0.3.0_REPORT.md:47 | G/list/thin.rs:2551 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_THIN_TRACE_MS` | docs/cpu-replay.md:45 | G/list/thin.rs:1647 | P/rows.rs:56 | does not apply natively — classic list translation and submission path absent |
 | `LARP_TITLE_MIP_BIAS` | docs/notes/native-patch-parity.md:156 | G/dlss.rs:159 | P/settings/held.rs:139 | same — 1 keeps the title bias even under external upscaling |
 | `LARP_TOKEN` | L/support.rs:764 | L/support.rs:764 | — | does not apply natively — support redaction test string |
@@ -709,16 +709,16 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_XESS_ALLOW_TEARING` | CHANGELOG.md:124 | G/host.rs:20937 | P/render/screen.rs:866 | same — explicit opt-in under XeSS subject to screen and VSync restrictions |
 | `LARP_XESS_FG` | L/process.rs:480 | G/xefg.rs:182 | P/settings/mod.rs:355, P/render/generate.rs:59,70,100,210 | same — startup multiplier 2–4 with optional x. Other nonempty values disable XeSS. A subsequent live choice supersedes the launch value |
 | `LARP_XESS_PATH` | L/process.rs:455 | G/xefg.rs:462 | P/render/xess.rs:90 | same — XeSS library search root |
-| `TEQUILA_BUILD_ID` | README.md:103 | A/main.rs:231 | A/native.rs:295 | same — build identifier compiled into both paths |
-| `TEQUILA_BUNDLE_SAMPLE` | L/support.rs:732 | L/support.rs:734 | L/support.rs:734 | does not apply natively — launcher test fixture, no player setting |
-| `TEQUILA_DISCORD_APP_ID` | docs/discord-rpc.md:14 | L/discord_rpc.rs:40 | L/discord_rpc.rs:40 | same — launcher build or service configuration, independent of game engine |
-| `TEQUILA_DISCORD_CONFIG_URL` | docs/discord-rpc.md:17 | L/discord_rpc.rs:41 | L/discord_rpc.rs:41 | same — launcher build or service configuration, independent of game engine |
-| `TEQUILA_TEST_ZIP` | L/updater.rs:1380 | L/updater.rs:1384 | L/updater.rs:1384 | does not apply natively — launcher test fixture, no player setting |
-| `TEQUILA_UPDATE_REPO` | docs/discord-rpc.md:18 | L/updater.rs:23 | L/updater.rs:23 | same — launcher build or service configuration, independent of game engine |
+| `RSSTUDIO_BUILD_ID` | README.md:103 | A/main.rs:231 | A/native.rs:295 | same — build identifier compiled into both paths |
+| `RSSTUDIO_BUNDLE_SAMPLE` | L/support.rs:732 | L/support.rs:734 | L/support.rs:734 | does not apply natively — launcher test fixture, no player setting |
+| `RSSTUDIO_DISCORD_APP_ID` | docs/discord-rpc.md:14 | L/discord_rpc.rs:40 | L/discord_rpc.rs:40 | same — launcher build or service configuration, independent of game engine |
+| `RSSTUDIO_DISCORD_CONFIG_URL` | docs/discord-rpc.md:17 | L/discord_rpc.rs:41 | L/discord_rpc.rs:41 | same — launcher build or service configuration, independent of game engine |
+| `RSSTUDIO_TEST_ZIP` | L/updater.rs:1380 | L/updater.rs:1384 | L/updater.rs:1384 | does not apply natively — launcher test fixture, no player setting |
+| `RSSTUDIO_UPDATE_REPO` | docs/discord-rpc.md:18 | L/updater.rs:23 | L/updater.rs:23 | same — launcher build or service configuration, independent of game engine |
 
 ## Optional F1 and native-only rows
 
-Classic does not install this menu. F1 is just a key name in C/larp-game/src/prompts.rs:212. Native P/panels/tequila/mod.rs:23 selects the imported menu with `LARP_F1_MENU=1`. The entries below are additions, not missing classic features. The comparison for a shared value is in its main row above. Quick, Favourites, Recent and search reuse rows. View and input mode can hide them. P/panels/f1/look.rs:1035,1123 adds unplaced Picture options to Other and groups unplaced Untested options. P/panels/f1/base/settings.rs:766 substitutes the native choices, timing and launch variables. Ordinary edits and temporary presets go through P/panels/f1/mod.rs:173, with a separate language path. F1 start options use P/panels/f1/base/ready.rs:44,66 to reject unavailable rows. A visible row is not proof of a backend.
+Classic does not install this menu. F1 is just a key name in C/larp-game/src/prompts.rs:212. Native P/panels/rsstudio/mod.rs:23 selects the imported menu with `LARP_F1_MENU=1`. The entries below are additions, not missing classic features. The comparison for a shared value is in its main row above. Quick, Favourites, Recent and search reuse rows. View and input mode can hide them. P/panels/f1/look.rs:1035,1123 adds unplaced Picture options to Other and groups unplaced Untested options. P/panels/f1/base/settings.rs:766 substitutes the native choices, timing and launch variables. Ordinary edits and temporary presets go through P/panels/f1/mod.rs:173, with a separate language path. F1 start options use P/panels/f1/base/ready.rs:44,66 to reject unavailable rows. A visible row is not proof of a backend.
 
 | Name | Where | Classic | Native | State |
 |---|---|---|---|---|
@@ -913,7 +913,7 @@ Classic does not install this menu. F1 is just a key name in C/larp-game/src/pro
 | `F1 / rain_range` | F1 Advanced | — | P/panels/f1/look.rs:441, P/panels/f1/base/ready.rs:24 | differs — fixed or informational, no local change |
 | `F1 / record_guard` | F1 Advanced | — | P/panels/f1/look.rs:441, P/panels/f1/base/begin.rs:15 | differs — next start via environment unless externally fixed |
 | `F1 / skip_title_asserts` | F1 Advanced | — | P/panels/f1/look.rs:441, P/rows.rs:46 | differs — live native option |
-| `panel_side` | settings.ini | — | N/larp-game/src/settings.rs:1553, P/settings/mod.rs:586 | differs — native descriptor is idle, Tequila figures stay left |
+| `panel_side` | settings.ini | — | N/larp-game/src/settings.rs:1553, P/settings/mod.rs:586 | differs — native descriptor is idle, R&S Studio figures stay left |
 | `Picture preset / ultra` | F1 Picture | — | P/panels/f1/picture.rs:34, P/panels/f1/picture.rs:209 | differs — Series S, performance, RT off, textures low |
 | `Picture preset / low` | F1 Picture | — | P/panels/f1/picture.rs:35, P/panels/f1/picture.rs:209 | differs — Series S, performance, RT off, textures half |
 | `Picture preset / medium` | F1 Picture | — | P/panels/f1/picture.rs:36, P/panels/f1/picture.rs:209 | differs — Series S, quality, RT off, textures half |
@@ -952,7 +952,7 @@ Classic does not install this menu. F1 is just a key name in C/larp-game/src/pro
 | `Preload and restart` | F1 Bar | — | P/panels/f1/look.rs:1515 | differs — native restart action |
 | `Clear shaders and restart` | F1 Bar | — | P/panels/f1/look.rs:1515 | differs — native restart action |
 | `Save and restart` | F1 Bar | — | P/panels/f1/look.rs:1521 | differs — native restart action |
-| `Layout / Tequila` | F1 Controls | — | P/panels/f1/look.rs:950, P/panels/f1/base/mouse.rs:1058 | differs — input layout |
+| `Layout / R&S Studio` | F1 Controls | — | P/panels/f1/look.rs:950, P/panels/f1/base/mouse.rs:1058 | differs — input layout |
 | `Layout / Classic` | F1 Controls | — | P/panels/f1/look.rs:951, P/panels/f1/base/mouse.rs:1058 | differs — input layout |
 | `Layout / Modern` | F1 Controls | — | P/panels/f1/look.rs:952, P/panels/f1/base/mouse.rs:1058 | differs — input layout |
 | `Layout / Custom` | F1 Controls | — | P/panels/f1/look.rs:953, P/panels/f1/base/mouse.rs:1058 | differs — current custom layout, no stock reset |
@@ -1202,4 +1202,4 @@ Extra native actions only. They are not v0.6.0 INI options. P/trainer/rows.rs:15
 
 ## Verification and limits
 
-The inventory covers 124 classic descriptors, 322 distinct literal launcher and documentation switches, 24 more names from descriptors and the explicit Warp backend selector. The prior starter test inspected the command environment without starting a child. After the merge, 44 focused tequila-pc tests, 25 larp-game settings tests and two tequila-overlay tests passed offline. They covered the descriptor comparison, saved versus running choices, preset loads, unrelated block applies, rollback, HDR refusal, generation, Reflex, Warp, queue types, presentation flags, sampler offsets and both F9 layouts’ data adapters. P/settings/mod.rs:1137 uses a temporary INI to test saving, write failure, rollback and reload. No game, launcher, GPU work, driver switch, live frame pacing, in-game hook or end-to-end restart was exercised. Optional F1 entries describe routing and availability.
+The inventory covers 124 classic descriptors, 322 distinct literal launcher and documentation switches, 24 more names from descriptors and the explicit Warp backend selector. The prior starter test inspected the command environment without starting a child. After the merge, 44 focused rinphetamin-pc tests, 25 larp-game settings tests and two rinphetamin-overlay tests passed offline. They covered the descriptor comparison, saved versus running choices, preset loads, unrelated block applies, rollback, HDR refusal, generation, Reflex, Warp, queue types, presentation flags, sampler offsets and both F9 layouts’ data adapters. P/settings/mod.rs:1137 uses a temporary INI to test saving, write failure, rollback and reload. No game, launcher, GPU work, driver switch, live frame pacing, in-game hook or end-to-end restart was exercised. Optional F1 entries describe routing and availability.

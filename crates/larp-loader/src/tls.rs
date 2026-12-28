@@ -502,7 +502,7 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
     let elide_on = elide_enabled();
     let keep_idx_on = keep_index_enabled();
 
-    // Fast path: keep Tequila's direct thunk patching when neither optimization is enabled.
+    // Fast path: keep R&S Studio's direct thunk patching when neither optimization is enabled.
     if !elide_on && !keep_idx_on {
         let mut patched = 0;
         let mut log = Vec::new();
@@ -1272,7 +1272,7 @@ fn are_regs_dead_at(
     true
 }
 
-/// Tequila sends PROCESS_ATTACH on title-main and THREAD_ATTACH on workers.
+/// R&S Studio sends PROCESS_ATTACH on title-main and THREAD_ATTACH on workers.
 /// Verify the CRT's reason check and its early return, and that the body
 /// overwrites flags and EDX before using either. Only this callback may be
 /// changed to initialize on both attach reasons when we remove lazy guards.

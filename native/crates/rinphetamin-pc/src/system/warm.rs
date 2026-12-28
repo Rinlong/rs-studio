@@ -1,5 +1,5 @@
 //! Streams that were unpacked a short time ago, once more: turning the camera often asks for the same ones again (docs/PC_SYSTEM.md, "Files"). The
-//! rules are those of Tequila's `crates/larp-hle/src/modules/dstorage/inflate_cache.rs`, which has them from VODKA v0.7.7 (GPL-3.0-or-later):
+//! rules are those of R&S Studio's `crates/larp-hle/src/modules/dstorage/inflate_cache.rs`, which has them from VODKA v0.7.7 (GPL-3.0-or-later):
 //! sixteen parts, each with its own lock; what was asked for a second time is let go one round later than what was not; and all of it goes when the PC
 //! has no memory for a read. `LARP_INFLATE_CACHE_MB`: how much there is of it (0: none; not said: by the PC's memory).
 use std::collections::hash_map::Entry;

@@ -342,7 +342,7 @@ pub fn shut_down() {
 /// else this makes one for it, with `variables` set, and requires that the test ran there and passed.
 #[cfg(test)]
 pub(crate) fn alone(test: &str, variables: &[(&str, &dyn AsRef<std::ffi::OsStr>)]) -> bool {
-    const ALONE: &str = "TEQUILA_TEST_ALONE";
+    const ALONE: &str = "RSSTUDIO_TEST_ALONE";
     if std::env::var(ALONE).is_ok_and(|alone| alone == test) {
         return true;
     }
@@ -384,7 +384,7 @@ mod tests {
     /// TrueKeys has the keyboard and the mouse: ours are as with `Enabled = 0`, and nothing is written for them.
     #[test]
     fn truekeys_turns_ours_off() {
-        let ini = std::env::temp_dir().join(format!("tequila-truekeys-{}.ini", std::process::id()));
+        let ini = std::env::temp_dir().join(format!("rsstudio-truekeys-{}.ini", std::process::id()));
         if !alone(concat!(module_path!(), "::truekeys_turns_ours_off"), &[("LARP_MNK", &"1"), ("LARP_MNK_BINDINGS", &ini)]) {
             assert!(!ini.exists());
             return;

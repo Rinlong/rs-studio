@@ -1,19 +1,19 @@
-//! Theme palette and Glassmorphism design tokens for Tequila in-game overlays.
+//! Theme palette and Glassmorphism design tokens for R&S Studio in-game overlays.
 //!
-//! Mirrors the Tequila launcher's CSS design tokens (`launcher/src/theme.css`,
-//! `launcher/src/tequila-ui.css`, `launcher/src/shell.css`), defaulting to the
+//! Mirrors the R&S Studio launcher's CSS design tokens (`launcher/src/theme.css`,
+//! `launcher/src/rinphetamin-ui.css`, `launcher/src/shell.css`), defaulting to the
 //! signature **Sunset** theme (deep midnight navy glass, Vice Sunset pink/coral
-//! & warm Tequila amber accents, ice-blue glass borders, and the Chrome-Pink-Cobalt
+//! & warm R&S Studio amber accents, ice-blue glass borders, and the Chrome-Pink-Cobalt
 //! top horizon beam) while preserving 100% compatibility with every
-//! `LARP_OVERLAY_THEME` preset (`sunset`/`tequila`, `ember`, `obsidian`, `paper`,
+//! `LARP_OVERLAY_THEME` preset (`sunset`, `ps5pro`/`rsstudio`, `ember`, `obsidian`, `paper`,
 //! `zinc`, `chalk`, `ink`) and custom `key=#rrggbb` token overrides.
 
 use std::sync::OnceLock;
 
 /// Shared geometry tokens (logical px, multiplied by each overlay's scale)
 /// used by both the F9 performance panel and the F10 settings menu so the two
-/// read as one family. Radii mirror the launcher's `--teq-radius` (14px) and
-/// `--teq-radius-sm` (8px).
+/// read as one family. Radii mirror the launcher's `--studio-radius` (14px) and
+/// `--studio-radius-sm` (8px).
 pub(crate) mod metrics {
     /// Large bento card radius (hero card, settings / inspector cards).
     pub(crate) const RADIUS_CARD: f32 = 12.0;
@@ -26,7 +26,7 @@ pub(crate) mod metrics {
 }
 
 /// Base 13-token palette shared by every in-game overlay (F9 performance HUD,
-/// F10 Tequila settings menu, pipeline progress bar, and advisor alerts).
+/// F10 R&S Studio settings menu, pipeline progress bar, and advisor alerts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OverlayPalette {
     pub(crate) name: &'static str,
@@ -78,7 +78,25 @@ pub(crate) fn luma([r, g, b]: [u8; 3]) -> f32 {
 }
 
 impl OverlayPalette {
-    /// The Tequila launcher's default theme ("sunset").
+    /// R&S Studio signature PS5 Pro palette ("ps5pro").
+    pub(crate) const PS5PRO: Self = Self {
+        name: "PS5PRO",
+        bg: [0x05, 0x08, 0x14],
+        bg_elevated: [0x0a, 0x12, 0x29],
+        surface: [0x10, 0x1d, 0x3d],
+        surface_hover: [0x16, 0x28, 0x52],
+        border: [0x1e, 0x36, 0x6b],
+        border_strong: [0x2e, 0x5c, 0xb8],
+        fg: [0xf5, 0xf8, 0xff],
+        fg_muted: [0x9f, 0xb6, 0xdf],
+        fg_subtle: [0x62, 0x7b, 0xa8],
+        accent: [0x00, 0xa8, 0xff],
+        ok: [0x38, 0xbd, 0xf8],
+        warn: [0xfb, 0xbf, 0x24],
+        danger: [0xfb, 0x71, 0x85],
+    };
+
+    /// The launcher's Sunset palette ("sunset").
     pub(crate) const SUNSET: Self = Self {
         name: "SUNSET",
         bg: [0x07, 0x14, 0x2b],
@@ -200,7 +218,8 @@ impl OverlayPalette {
 
     pub(crate) fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "sunset" | "tequila" => Some(Self::SUNSET),
+            "ps5pro" | "rsstudio" => Some(Self::PS5PRO),
+            "sunset" => Some(Self::SUNSET),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
@@ -291,7 +310,7 @@ pub(crate) struct GlassTheme {
     pub(crate) top_sheen: [u8; 4],
     pub(crate) divider: [u8; 4],
 
-    // Signature gradients & Tequila accents
+    // Signature gradients & R&S Studio accents
     pub(crate) accent_primary: [u8; 3],
     pub(crate) accent_warm: [u8; 3],
     pub(crate) accent_cool: [u8; 3],
@@ -342,8 +361,8 @@ impl GlassTheme {
         let is_sunset = p.is_sunset();
 
         if is_sunset {
-            // Signature Tequila Sunset: deep midnight navy glass, Vice pink/coral,
-            // Tequila warm amber, Cobalt-Sky depth, and soft ice-blue glass borders.
+            // Signature R&S Studio Sunset: deep midnight navy glass, Vice pink/coral,
+            // R&S Studio warm amber, Cobalt-Sky depth, and soft ice-blue glass borders.
             let pink = [0xff, 0x74, 0xbe];
             let amber = [0xff, 0xb3, 0x47];
             let cobalt = [0x25, 0x63, 0xeb];

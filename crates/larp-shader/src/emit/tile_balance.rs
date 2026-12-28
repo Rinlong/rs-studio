@@ -25,7 +25,7 @@
 //! BLAKE3 prefix. Anything else is left byte-identical.
 //!
 //! GPL-3.0-or-later adaptation of larp-more-better v0.6.1 `emit/tile_balance.rs`,
-//! ported to Tequila's `HwStage` / `NativeProgram` / `gfx10` types.
+//! ported to R&S Studio's `HwStage` / `NativeProgram` / `gfx10` types.
 
 use crate::native::{HwStage, NativeProgram};
 

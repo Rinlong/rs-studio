@@ -124,7 +124,7 @@ fn sun_tile_pack() -> bool {
     *ON.get_or_init(|| sun_tile_requested(std::env::var("LARP_SUN_TILE_PACK").ok().as_deref()))
 }
 
-// Tequila keeps this on by default (VODKA 0.7.1 ships it opt-in): it is the confirmed
+// R&S Studio keeps this on by default (VODKA 0.7.1 ships it opt-in): it is the confirmed
 // fix for the 16x16 black squares in sunlight (Whiskey f0df676, ported in 6acd1c6).
 // `LARP_SUN_TILE_PACK=0` (or off/false) turns it off.
 fn sun_tile_requested(value: Option<&str>) -> bool {
@@ -1027,7 +1027,7 @@ const SHADOW_RENDER_TILED_CASCADES: u64 = 0x191e_caed_66ee_a3b1;
 /// `LARP_TILED_SHADOWS_OPEN` (read once).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LoopsOpen {
-    /// Unset (or anything else): the nine tiled shadow programs Tequila has always opened, all
+    /// Unset (or anything else): the nine tiled shadow programs R&S Studio has always opened, all
     /// of [`LOOPS_OPEN`] but [`SHADOW_RENDER_TILED_CASCADES`].
     Default,
     /// `0`, `off` or `false`: none; every stripped form keeps the full stall guard
@@ -1082,7 +1082,7 @@ fn stripped_gone_of(h: u64) -> bool {
 /// lanes a host thread) by default: no LDS, no `s_barrier`, and their 64-lane ballots are the
 /// whole console wave's with no exchange (the 16 x 16 stair-step blocks of the stripped forms
 /// on NVIDIA). Ported from larp-more-better v0.6.3 (GPL-3.0-or-later), where native Windows
-/// NVIDIA hosts pair them; Tequila pairs them on every host (`whole.rs`).
+/// NVIDIA hosts pair them; R&S Studio pairs them on every host (`whole.rs`).
 const TILED_SHADOW_PAIRS: &[u64] = include!("by_hash/tiled_shadow_pairs.rs");
 
 /// The four tiled hair shadow programs (a subset of [`TILED_SHADOW_PAIRS`]), steered on their
@@ -1361,7 +1361,7 @@ fn rule_of(h: u64) -> Option<Rule> {
 }
 
 fn rule_with_tune(h: u64, tune: Option<tune_table::ShaderTuneVec>) -> Option<Rule> {
-    // Tequila's paired and guarded shadow routes take priority over LMB's
+    // R&S Studio's paired and guarded shadow routes take priority over LMB's
     // Blackwell wave default for CascadesAlphaCB.
     if let Some(mode) = tune.and_then(|t| t.wave_mode)
         && !matches!(h, CASCADES_ALPHA_CB | CASCADES_CB | RT_LOCAL_SHADOW_CLASSIFIER | SHADOW_RENDER_TILED_CASCADES)

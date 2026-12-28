@@ -1054,11 +1054,11 @@ mod tests {
         assert!(parse("# only a comment\n").is_err());
     }
 
-    /// A run whose scene cannot be read is a run for nothing: `TEQUILA_TEST_SCENES` is the folder of those to look at.
+    /// A run whose scene cannot be read is a run for nothing: `RSSTUDIO_TEST_SCENES` is the folder of those to look at.
     #[test]
     #[ignore = "needs a folder of scenes"]
     fn the_scenes_of_a_folder_can_be_read() {
-        let folder = std::env::var_os("TEQUILA_TEST_SCENES").expect("TEQUILA_TEST_SCENES");
+        let folder = std::env::var_os("RSSTUDIO_TEST_SCENES").expect("RSSTUDIO_TEST_SCENES");
         let mut wrong = Vec::new();
         for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
             let is = file.file_name().is_some_and(|name| name.to_string_lossy().starts_with("scene-")) && file.extension().is_some_and(|e| e == "txt");

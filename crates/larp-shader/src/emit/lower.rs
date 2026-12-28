@@ -682,7 +682,7 @@ pub(crate) const SOUND_LEGACY_MULS: &[u64] = &[
 
 /// Bloom passes whose image reads are made finite ([`finite_texel`]): a `NaN` read becomes 0
 /// and `±Inf` the largest half (±65504), before the blur and the legacy multiplies spread
-/// one bad texel over the screen (the blue-night and golden-interior blowouts of Tequila
+/// one bad texel over the screen (the blue-night and golden-interior blowouts of R&S Studio
 /// 0.3.0). Their targets are half-float or R11G11B10, so a finite texel is never clamped.
 pub(crate) const FINITE_BLOOM: &[u64] = &[0x7c64_9c42_2f62_08e4, 0x6318_f669_e4f1_7d65];
 

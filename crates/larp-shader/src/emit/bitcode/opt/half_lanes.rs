@@ -16,7 +16,7 @@
 //! w1 = legacyF16ToF32 (lshr p, 16)               w0 = legacyF16ToF32 p0 ; w1 = legacyF16ToF32 p1
 //! ```
 //!
-//! Tequila's IR has no `half` type (16-bit floats are integer bits, widened by
+//! R&S Studio's IR has no `half` type (16-bit floats are integer bits, widened by
 //! `legacyF16ToF32`, which reads the low 16 bits only), so the lanes are kept
 //! as zero-extended `i32` words rather than LMB's native `half` values. Every
 //! rewrite is an exact integer identity: no float is touched, so `-0.0`, NaN
@@ -29,7 +29,7 @@
 //! two lane registers would stay live beside the packed one.
 //!
 //! GPL-3.0-or-later adaptation of larp-more-better v0.6.1
-//! `emit/bitcode/opt/half_lanes.rs`, ported to Tequila's `Module` / `Op` IR.
+//! `emit/bitcode/opt/half_lanes.rs`, ported to R&S Studio's `Module` / `Op` IR.
 
 use super::{Bin, Cast, Const, Inst, Module, Op, Term, V, for_each_operand, map_operands};
 

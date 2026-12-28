@@ -2,14 +2,14 @@
 //!
 //! Adapted from larp-more-better v0.6.3 (`apps/larp/src/title_opt.rs`,
 //! `title_opt/priority_scan.rs`, `title_opt/rt_collector.rs`),
-//! GPL-3.0-or-later. Tequila Wave 9I port.
+//! GPL-3.0-or-later. R&S Studio Wave 9I port.
 //!
 //! Every lever here patches the retail Scarlett title image (`TITLE_IMAGE_BLAKE3`)
 //! and does nothing on any other build. Each one compares the exact bytes it
 //! replaces (prologues, whole instruction spans, full function bodies) before
 //! writing a single byte, and leaves the code as it was on any mismatch.
 //!
-//! In Tequila, the **four proven bit-exact levers default ON** (`1`, each with
+//! In R&S Studio, the **four proven bit-exact levers default ON** (`1`, each with
 //! an independent `=0` opt-out); the remaining levers stay **default OFF** (`0`),
 //! including **`LARP_FAST_TANF`** (not bit-exact):
 //!

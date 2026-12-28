@@ -5,7 +5,7 @@
 //!
 //! Instead of lifting the entire x86-64 PE image to C/IR (the binary is already
 //! native x86-64), this module replaces selected hot graphics/allocator/sync
-//! functions whole with clean-room Rust implementations. In Tequila the loader
+//! functions whole with clean-room Rust implementations. In R&S Studio the loader
 //! owns this crate (`larp_loader::recomp`) and installs it through
 //! `larp_loader::install_recomp` once every host hook is placed; the loader
 //! publishes the title TLS slot here first ([`set_title_tls_index`]):

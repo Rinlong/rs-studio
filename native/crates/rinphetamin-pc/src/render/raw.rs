@@ -13,7 +13,7 @@
 //! In between (a menu, Ray Reconstruction switched off) the engine's programs run as they are, but for the one that writes which surfaces are smooth
 //! enough: that one is in the form that goes beside ours ([`TITLES`]). If something is missing the title stays as it is, and the log says what.
 //!
-//! From Tequila's `crates/larp-gpu/src/rrraw.rs` and `rrraw/` and `crates/larp-hle/src/rrtitle.rs`, after larp-more-better v0.8.1 (Beer) and
+//! From R&S Studio's `crates/larp-gpu/src/rrraw.rs` and `rrraw/` and `crates/larp-hle/src/rrtitle.rs`, after larp-more-better v0.8.1 (Beer) and
 //! Foxhound's beer (GPL-3.0-or-later). (That the engine frees two of its lists twice when nothing is made larger, see `engine/ultra.rs`, and that water
 //! turns to squares if the size changes in play, which it never does here, LarpSandwich Native by MochaMishu has found too.)
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::*};

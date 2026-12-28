@@ -5,9 +5,9 @@
 //! where no pass is open, its parts go into the ring one behind the other, so the card runs them as before, and each waits for what it reads of the
 //! others. It comes with the order of jobs that knows the parts, which then stands in place of `order.rs`: `LARP_SUBRENDER_LPT`,
 //! `LARP_LPT_DYNAMIC_POP`, `LARP_SUBRENDER_FIFO_RESERVE`, `LARP_LIGHTING_SPLIT_3WAY`, `_4WAY`, `LARP_LIGHTING_BOOST`, `LARP_RT_PHASE_BOOST`,
-//! `LARP_SUBRENDER_BOOST_PRIORITY`, `LARP_P11_SPLIT` (off) and the rest work as in Tequila.
+//! `LARP_SUBRENDER_BOOST_PRIORITY`, `LARP_P11_SPLIT` (off) and the rest work as in R&S Studio.
 //!
-//! From Tequila (`apps/larp/src/subrender.rs`), after larp-more-better and cuddlyblanket/larp-frontier (GPL-3.0-or-later).
+//! From R&S Studio (`apps/larp/src/subrender.rs`), after larp-more-better and cuddlyblanket/larp-frontier (GPL-3.0-or-later).
 use std::cell::{Cell, UnsafeCell};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
@@ -2224,7 +2224,7 @@ fn light_wait(role: usize, need: u8, timeout: Option<std::time::Duration>) {
         if let Some(timeout) = timeout {
             // A single deadline covers spurious wakes and every producer.
             (g, _) = wake.wait_timeout_while(g, timeout, waiting).unwrap_or_else(|e| e.into_inner());
-            // Keep Tequila's deadline for missing producers, but never let
+            // Keep R&S Studio's deadline for missing producers, but never let
             // C lock a target while a claimed A1 is still using it. Narrow
             // the wake mask so A1's exit alone suffices after this deadline.
             if g.epoch == epoch && need & PART_A1_DONE != 0 && g.a1_claimed {
@@ -3846,7 +3846,7 @@ pub(super) fn install(blake3_hex: &str, s: &Subrender, base: usize, threads: usi
         }
 
         // The sentinel byte check includes SITE_UNLOCK. Verify before
-        // installing Tequila's unlock hooks, which remain the fallback.
+        // installing R&S Studio's unlock hooks, which remain the fallback.
         if lpt_wave_ok && subrender_defer_wake_enabled() {
             let placed = verify_byte_checks(base, &DEFER_WAKE_CHECKS)
                 .and_then(|()| install_sites(base, &[(SITE_WAVE_WAIT, call(lpt_wave_wait as *const () as usize))]));
@@ -4431,7 +4431,7 @@ mod tests {
         assert_eq!(rel32(entry, 19, 0), wait.rva);
         assert_eq!(entry.rva + entry.expected.len(), SITE_LOCK.rva);
         assert_eq!(push.rva, SITE_LOCK.rva + 5);
-        // Verify that the sentinel check overlaps Tequila's fallback hook.
+        // Verify that the sentinel check overlaps R&S Studio's fallback hook.
         assert_eq!(push.rva + 80, SITE_UNLOCK.rva);
         assert_eq!(&push.expected[80..], &SITE_UNLOCK.expected);
         // The queue words `lpt_wake_wave` reads, and the ring's length.

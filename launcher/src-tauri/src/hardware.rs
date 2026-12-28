@@ -54,7 +54,7 @@ pub(crate) fn output_size(opt: &crate::LaunchOptions, display: Option<(u32, u32)
     if let Some((w @ 640..=7680, h @ 360..=4320)) = display.filter(|_| opt.ultrawide) {
         return format!("{w}x{h}");
     }
-    // Tequila leaves Auto unset on both consoles, without a preset clamp.
+    // R&S Studio leaves Auto unset on both consoles, without a preset clamp.
     if opt.console == "series-x" {
         "3840x2160"
     } else {

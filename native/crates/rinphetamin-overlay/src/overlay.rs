@@ -7,6 +7,8 @@
 pub mod advisor;
 #[path = "../../../../crates/larp-gpu/src/overlay/canvas.rs"]
 mod canvas;
+#[path = "../../../../crates/larp-gpu/src/overlay/i18n_vi.rs"]
+mod i18n_vi;
 #[path = "../../../../crates/larp-gpu/src/overlay/font.rs"]
 mod font;
 #[path = "../../../../crates/larp-gpu/src/overlay/minibar.rs"]
@@ -15,10 +17,10 @@ mod minibar;
 mod pagefile;
 #[path = "../../../../crates/larp-gpu/src/overlay/perf.rs"]
 pub mod perf;
-#[path = "../../../../crates/larp-gpu/src/overlay/tequila_perf.rs"]
-mod tequila_perf;
-#[path = "../../../../crates/larp-gpu/src/overlay/tequila_ui.rs"]
-mod tequila_ui;
+#[path = "../../../../crates/larp-gpu/src/overlay/studio_perf.rs"]
+mod studio_perf;
+#[path = "../../../../crates/larp-gpu/src/overlay/studio_ui.rs"]
+mod studio_ui;
 #[path = "../../../../crates/larp-gpu/src/overlay/theme.rs"]
 mod theme;
 #[path = "../../../../crates/larp-gpu/src/overlay/trophy.rs"]
@@ -168,8 +170,8 @@ pub fn hide() {
 /// picture of the one before.
 static HIDES: AtomicU64 = AtomicU64::new(0);
 
-/// Cached Tequila F10 layout for exact pointer / FOV slider hit-testing.
-static LAST_MENU_LAYOUT: Mutex<Option<((u32, u32), tequila_ui::MenuLayout)>> = Mutex::new(None);
+/// Cached R&S Studio F10 layout for exact pointer / FOV slider hit-testing.
+static LAST_MENU_LAYOUT: Mutex<Option<((u32, u32), studio_ui::MenuLayout)>> = Mutex::new(None);
 
 /// Opt-out switch (`LARP_OVERLAY_LEGACY=1`) to fall back to the classic grid F10 menu.
 fn legacy_menu_forced() -> bool {
@@ -224,7 +226,7 @@ pub fn show_at_top(panel: Panel) {
 
 /// Shows no panel at the top from the next present on.
 pub fn hide_top() {
-    tequila_perf::clear_pipeline_backdrop_cache();
+    studio_perf::clear_pipeline_backdrop_cache();
     take_away(Place::Top);
 }
 
@@ -386,7 +388,7 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
     }
     let guard = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
     let panel = &guard.as_ref()?.1;
-    if !legacy_menu_forced() && tequila_ui::is_settings_menu(panel) {
+    if !legacy_menu_forced() && studio_ui::is_settings_menu(panel) {
         let cached = LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((size, layout)) = cached.as_ref()
             && *size == output
@@ -394,14 +396,14 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
             return layout.slider_column(output.0, output.1, cursor, dragging);
         }
         drop(cached);
-        let model = tequila_ui::MenuModel::from_panel(panel, tequila_ui::TelemetrySnapshot::default())?;
-        let layout = tequila_ui::MenuLayout::compute(&model, output.0, output.1)?;
+        let model = studio_ui::MenuModel::from_panel(panel, studio_ui::TelemetrySnapshot::default())?;
+        let layout = studio_ui::MenuLayout::compute(&model, output.0, output.1)?;
         return layout.slider_column(output.0, output.1, cursor, dragging);
     }
     slider_column(panel, output, cursor, dragging)
 }
 
-/// What a click at `cursor` lands on in the Tequila settings menu.
+/// What a click at `cursor` lands on in the R&S Studio settings menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuHit {
     /// A page tab, by index.
@@ -422,7 +424,7 @@ pub fn menu_hit(output: (u32, u32), cursor: [f32; 2]) -> Option<MenuHit> {
     }
     let guard = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
     let panel = &guard.as_ref()?.1;
-    if legacy_menu_forced() || !tequila_ui::is_settings_menu(panel) {
+    if legacy_menu_forced() || !studio_ui::is_settings_menu(panel) {
         return None;
     }
     let cached = LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
@@ -430,15 +432,15 @@ pub fn menu_hit(output: (u32, u32), cursor: [f32; 2]) -> Option<MenuHit> {
         Some((size, layout)) if *size == output => layout.hit_test(output.0, output.1, cursor),
         _ => {
             drop(cached);
-            let model = tequila_ui::MenuModel::from_panel(panel, tequila_ui::TelemetrySnapshot::default())?;
-            tequila_ui::MenuLayout::compute(&model, output.0, output.1)?.hit_test(output.0, output.1, cursor)
+            let model = studio_ui::MenuModel::from_panel(panel, studio_ui::TelemetrySnapshot::default())?;
+            studio_ui::MenuLayout::compute(&model, output.0, output.1)?.hit_test(output.0, output.1, cursor)
         }
     }?;
     Some(match hit {
-        tequila_ui::HitTarget::Tab(i) => MenuHit::Tab(i),
-        tequila_ui::HitTarget::Row(i) | tequila_ui::HitTarget::Toggle(i) => MenuHit::Row(i),
-        tequila_ui::HitTarget::SliderTrack(i) => MenuHit::SliderTrack(i),
-        tequila_ui::HitTarget::SliderReset(i) => MenuHit::SliderReset(i),
+        studio_ui::HitTarget::Tab(i) => MenuHit::Tab(i),
+        studio_ui::HitTarget::Row(i) | studio_ui::HitTarget::Toggle(i) => MenuHit::Row(i),
+        studio_ui::HitTarget::SliderTrack(i) => MenuHit::SliderTrack(i),
+        studio_ui::HitTarget::SliderReset(i) => MenuHit::SliderReset(i),
     })
 }
 
@@ -833,7 +835,7 @@ fn prepare_corner(panel: &Panel, output: CornerOutput) -> Option<Prepared> {
 
 /// The bar and its legend: by what the memory is for, and one part for what nobody here counts (the driver's, the upscaler's, the pipelines'). If
 /// nothing of that is known, one bar.
-fn pools(vram: &mut tequila_perf::VramInfo, colour: [u8; 3]) {
+fn pools(vram: &mut studio_perf::VramInfo, colour: [u8; 3]) {
     const REST: [u8; 3] = [0x64, 0x7b, 0xa2];
     let known = vram.pools.iter().filter(|pool| pool.name != "Heap Free").map(|pool| pool.bytes).sum::<u64>();
     let free = vram.pools.iter().filter(|pool| pool.name == "Heap Free").map(|pool| pool.bytes).sum::<u64>();
@@ -849,12 +851,12 @@ fn pools(vram: &mut tequila_perf::VramInfo, colour: [u8; 3]) {
     if bytes >= 64 << 20 {
         match vram.pools.iter_mut().find(|pool| pool.name == "Other") {
             Some(other) => other.bytes += bytes,
-            None => vram.pools.push(tequila_perf::VramPoolEntry { name: "Other", bytes, color: REST, is_no_pool: false }),
+            None => vram.pools.push(studio_perf::VramPoolEntry { name: "Other", bytes, color: REST, is_no_pool: false }),
         }
     }
 }
 
-fn prepare_corner_tequila(snapshot: &tequila_perf::PerfSnapshot, output: CornerOutput) -> Option<Prepared> {
+fn prepare_corner_studio(snapshot: &studio_perf::PerfSnapshot, output: CornerOutput) -> Option<Prepared> {
     let (dpi, inside) = dots(output.height);
     let theme = theme::glass_theme();
     let CornerOutput { width, height, panel_percent } = output;
@@ -865,7 +867,7 @@ fn prepare_corner_tequila(snapshot: &tequila_perf::PerfSnapshot, output: CornerO
     if let Some(warp) = snapshot.framewarp.as_mut().filter(|w| w.active) {
         warp.detail = crate::readings::detail(crate::framewarp::overlay_stats());
     }
-    let (canvas, inset) = tequila_perf::render_perf_hud_for_output(&snapshot, width, height, dpi, inside, panel_percent.unwrap_or(100), theme)?;
+    let (canvas, inset) = studio_perf::render_perf_hud_for_output(&snapshot, width, height, dpi, inside, panel_percent.unwrap_or(100), theme)?;
     Some(Image::of(canvas.width, canvas.height, &canvas.pixels, inset))
 }
 
@@ -885,18 +887,18 @@ fn paint(place: Place, panel: &Panel, [width, height]: [u32; 2], room: Room) -> 
     let theme = theme::glass_theme();
     let plain = |look: Look, inset| Image::plain(&raster(panel, look), inset);
     match place {
-        Place::Middle if !legacy_menu_forced() && tequila_ui::is_settings_menu(panel) => {
-            let (w, h, rgba, layout) = tequila_ui::paint_settings_panel_premul(panel, width, height)?;
+        Place::Middle if !legacy_menu_forced() && studio_ui::is_settings_menu(panel) => {
+            let (w, h, rgba, layout) = studio_ui::paint_settings_panel_premul(panel, width, height)?;
             *LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(((width, height), layout));
             Some(Image::of(w, h, &rgba, 0))
         }
         Place::Middle => Some(scale(panel, width, height)).filter(|&s| s > 0).map(|s| plain(Look::menu(s), 0)),
-        Place::Top if !legacy_menu_forced() && tequila_perf::is_pipeline_progress_panel(panel) => {
-            let (canvas, inset) = tequila_perf::render_pipeline_progress_for_output(panel, width, height, dpi, inside, theme)?;
+        Place::Top if !legacy_menu_forced() && studio_perf::is_pipeline_progress_panel(panel) => {
+            let (canvas, inset) = studio_perf::render_pipeline_progress_for_output(panel, width, height, dpi, inside, theme)?;
             Some(Image::of(canvas.width, canvas.height, &canvas.pixels, inset))
         }
         Place::Alert => {
-            let glass = (!legacy_menu_forced()).then(|| tequila_perf::render_alert_for_output(panel, width, height, dpi, inside, theme)).flatten();
+            let glass = (!legacy_menu_forced()).then(|| studio_perf::render_alert_for_output(panel, width, height, dpi, inside, theme)).flatten();
             let glass = glass.map(|(canvas, inset)| Image::of(canvas.width, canvas.height, &canvas.pixels, inset));
             // (Where it does not fit so, the plain one may: that is made smaller for the room there is.)
             glass.filter(|i| alert_at(width, height, room, i.size[0], i.size[1], i.inset).is_some()).or_else(|| {
@@ -931,7 +933,11 @@ pub fn lay(size: [u32; 2]) -> Vec<Laid> {
         } else {
             let mut kept = PAINTED[place as usize].lock().unwrap_or_else(|e| e.into_inner());
             // (The menu's figures once a second, as in the other way.)
-            let tick = if place == Place::Middle { advisor::telemetry_epoch() / 2 } else { 0 };
+            let tick = if place == Place::Middle {
+                (advisor::telemetry_epoch() / 2) | ((i18n_vi::active_lang() as u64) << 48)
+            } else {
+                0
+            };
             let around = if place == Place::Alert { room } else { Room::default() };
             let stands = kept.as_ref().filter(|p| p.size == size && p.tick == tick && p.room == around).map_or(0, |p| p.number);
             if let Some((number, panel)) = changed_panel(place, stands) {

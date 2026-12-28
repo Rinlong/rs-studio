@@ -483,7 +483,7 @@ const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
 /// What an idle sweep leaves in the pool for the next burst. An ADS zoom
-/// asks for a burst of finer levels at once (Tequila 0.3.0 feedback): 16 MiB
+/// asks for a burst of finer levels at once (R&S Studio 0.3.0 feedback): 16 MiB
 /// went back to the allocator between bursts and was allocated again.
 const POOL_WARM_BYTES: usize = 48 << 20;
 const POOL_IDLE_MS: u64 = 10_000;
@@ -3656,7 +3656,7 @@ impl Stored {
 }
 
 // LMB v0.8.0 (GPL-3.0-or-later) gates large-card caching on available
-// RAM and commit. Leave Tequila's smaller-card defaults and overrides alone.
+// RAM and commit. Leave R&S Studio's smaller-card defaults and overrides alone.
 static KEPT_RAM_LIMITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static KEPT_RAM_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3724,7 +3724,7 @@ const KEPT_ROOMY_MOST: u64 = 2 << 30;
 /// at once, so small swings of the card's use do not churn evictions.
 const KEPT_ROOMY_STEP: u64 = 128 << 20;
 
-/// Tequila 0.3.0 feedback (ADS FOV-zoom mip thrashing): the default limit
+/// R&S Studio 0.3.0 feedback (ADS FOV-zoom mip thrashing): the default limit
 /// scales with the card's free room instead of holding at
 /// [`kept_limit`]'s 512 MiB on a 16 GB card. A zoom asks for finer levels
 /// of everything in view and the zoom out drops them again; with 512 MiB the
@@ -6981,7 +6981,7 @@ mod kept_limit_tests {
         assert_eq!(manual.limit(high, 0, 0), 6 * GIB);
     }
 
-    /// Tequila 0.3.0 feedback: ADS zoom thrashed the 512 MiB cache on 16 GB
+    /// R&S Studio 0.3.0 feedback: ADS zoom thrashed the 512 MiB cache on 16 GB
     /// cards with gigabytes free.
     #[test]
     fn the_default_limit_grows_with_free_room_and_falls_at_once() {

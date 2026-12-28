@@ -29,7 +29,7 @@ fn everything_a_mesh_program_reads_is_kept() {
     object.programs[0] = (7, 0x61);
     object.parts.retain(|p| p.0 != 12);
     let Some(mut d) = Desk::new("keeps", &programs, &[object]) else { return };
-    let folder = std::env::temp_dir().join(format!("tequila-keeps-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("rsstudio-keeps-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let asks = folder.join("asks.txt");
     // (Entry 2 has nothing in it, entry 9 is past the table; number 500 is a view nobody made.)

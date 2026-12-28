@@ -421,7 +421,7 @@ mod tests {
         use std::fs::{self, File, FileTimes};
         use std::time::SystemTime;
         let root = std::env::temp_dir().join(format!(
-            "tequila-prune-{}-{}",
+            "rsstudio-prune-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)

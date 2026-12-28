@@ -198,11 +198,11 @@ mod tests {
         assert!(services.iter().all(|service| service.entry.len() >= 5 && service.ours != 0));
     }
 
-    /// `TEQUILA_TEST_PROGRAM=<the game's exe>`: each begins as the table says, and is a function's beginning.
+    /// `RSSTUDIO_TEST_PROGRAM=<the game's exe>`: each begins as the table says, and is a function's beginning.
     #[test]
     #[ignore = "needs the game's program"]
     fn the_table_is_the_programs() {
-        let file = std::fs::read(std::env::var_os("TEQUILA_TEST_PROGRAM").expect("TEQUILA_TEST_PROGRAM")).unwrap();
+        let file = std::fs::read(std::env::var_os("RSSTUDIO_TEST_PROGRAM").expect("RSSTUDIO_TEST_PROGRAM")).unwrap();
         let info = larp_pe::ImageInfo::parse(&file).unwrap();
         for Service { rva, entry, .. } in services() {
             let section = info.sections.iter().find(|s| (s.rva..s.rva + s.virtual_size).contains(&(rva as u32))).unwrap();

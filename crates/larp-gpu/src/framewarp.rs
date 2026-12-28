@@ -125,7 +125,7 @@ const REACH_RANGE: std::ops::RangeInclusive<f32> = 0.5..=15.0;
 static MAX_DEG_BITS: AtomicU32 = AtomicU32::new(DEFAULT_REACH_DEG.to_bits());
 
 /// F10 status line and menu text when `nvngx_latewarp.dll` is not found
-/// (it is not shipped with Tequila): one message for both, at most the
+/// (it is not shipped with R&S Studio): one message for both, at most the
 /// status row's 74 columns.
 const MISSING_DLL: &str = "nvngx_latewarp.dll missing: Launcher -> Get Runtimes (dlss/, streamline/)";
 
@@ -2667,7 +2667,7 @@ mod native {
 
     /// The caller brackets scene for COPY_SOURCE. Depth and an optional
     /// already-composited picture are shader-readable. Output is in UAV.
-    /// Tequila normally draws the HUD planes after this pass, so it has no
+    /// R&S Studio normally draws the HUD planes after this pass, so it has no
     /// HUD delta to extract and needs no coverage allocation.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(

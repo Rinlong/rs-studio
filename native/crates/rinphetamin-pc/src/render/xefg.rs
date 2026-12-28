@@ -6,8 +6,8 @@
 //! ([`super::generate::copied`]), and what the window shows without the interface; the interface it finds by comparing that with the window's buffer.
 //! Its latency library (XeLL) has to be at work beside it, and Reflex is not then: two that hold frames back would be in each other's way.
 //!
-//! From LarpSandwich Native's `render/xess.rs`, which comes from Tequila's `crates/larp-gpu/src/xefg.rs`, a port of MrEikka's jaxe (GPL-3.0). When
-//! the latency library waits, and the time a frame took, are Tequila's.
+//! From LarpSandwich Native's `render/xess.rs`, which comes from R&S Studio's `crates/larp-gpu/src/xefg.rs`, a port of MrEikka's jaxe (GPL-3.0). When
+//! the latency library waits, and the time a frame took, are R&S Studio's.
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
@@ -264,7 +264,7 @@ pub(super) struct Frame<'a> {
     pub(super) reset: bool,
 }
 
-/// Milliseconds a frame takes, smoothed: off Intel's cards its swap chain sets the steps by that. (From Tequila's `crates/larp-gpu/src/pacing.rs`,
+/// Milliseconds a frame takes, smoothed: off Intel's cards its swap chain sets the steps by that. (From R&S Studio's `crates/larp-gpu/src/pacing.rs`,
 /// GPL-3.0-or-later.)
 #[derive(Default)]
 struct Took {

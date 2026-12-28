@@ -38,7 +38,7 @@ impl Gpu {
     pub(crate) fn get() -> Option<Gpu> {
         // SAFETY: plain creations.
         unsafe {
-            if std::env::var("TEQUILA_D3D_DEBUG").is_ok_and(|v| v == "1") {
+            if std::env::var("RSSTUDIO_D3D_DEBUG").is_ok_and(|v| v == "1") {
                 let mut debug: Option<ID3D12Debug1> = None;
                 if D3D12GetDebugInterface(&mut debug).is_ok()
                     && let Some(d) = debug
@@ -50,8 +50,8 @@ impl Gpu {
             D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?;
             let device = device?;
             super::cvv::tried(&device);
-            // (So that all that the tests record has it: `TEQUILA_TRAIL=1`.)
-            if std::env::var("TEQUILA_TRAIL").is_ok_and(|v| v == "1") {
+            // (So that all that the tests record has it: `RSSTUDIO_TRAIL=1`.)
+            if std::env::var("RSSTUDIO_TRAIL").is_ok_and(|v| v == "1") {
                 super::trail::start(&device);
             }
             let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).ok()?;

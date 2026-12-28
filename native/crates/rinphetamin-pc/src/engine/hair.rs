@@ -15,7 +15,7 @@
 //! run past its end. The title's bytes are compared first; another build is left alone.
 //! `LARP_HAIR_TILE_SHADOWS=0` leaves the title as it is.
 //!
-//! From Tequila (`apps/larp/src/hair.rs`), after larp-more-better v0.8.1 (GPL-3.0-or-later).
+//! From R&S Studio (`apps/larp/src/hair.rs`), after larp-more-better v0.8.1 (GPL-3.0-or-later).
 
 /// `cmp byte [rip+...], 0 ; je ; mov cl, [..c29] ; or cl, [..c28] ; mov eax, [rbp-10h] ;
 /// movzx ecx, cl ; and ecx, 1 ; shl ecx, 1Ch ; jmp +5`: bit 28 of the hair's draw flags from

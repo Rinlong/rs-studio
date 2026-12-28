@@ -547,7 +547,7 @@ pub fn run(
     larp_hle::runtime::set_title_dll_loader(Box::new(move |file| {
         late.load(file, show).map_err(|e| format!("{e:#}"))
     }));
-    // Title image mapping, TLS rewrites, import binding, and all Tequila hooks
+    // Title image mapping, TLS rewrites, import binding, and all R&S Studio hooks
     // are complete while no title thread runs yet. Load deferred native mods
     // and plugin hosts now so they see the final image without racing hooks.
     deferred_mods.load();

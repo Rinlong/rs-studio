@@ -1,4 +1,4 @@
-//! `tequila-mods`: manages the `mods` folder beside it from the command line.
+//! `rinphetamin-mods`: manages the `mods` folder beside it from the command line.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-tequila-mods [--dir <mods folder>] <command>
+rinphetamin-mods [--dir <mods folder>] <command>
 
   list                        show the mods and their load order
   enable <name>               move a mod back from disabled\\
@@ -17,7 +17,7 @@ tequila-mods [--dir <mods folder>] <command>
   off                         turn all mods off
   on                          turn mods back on
 
-The default folder is 'mods' beside tequila-mods.exe. Changes apply the next
+The default folder is 'mods' beside rinphetamin-mods.exe. Changes apply the next
 time the game starts.";
 
 const WARNING: &str = "Mods are native code with full access to your PC. \
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn drives_every_command() {
-        let root = std::env::temp_dir().join(format!("tequila-mods-cli-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rinphetamin-mods-cli-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (dir, source) = (root.join("mods"), root.join("menu.dll"));
         fs::create_dir_all(&root).unwrap();

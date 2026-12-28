@@ -5,7 +5,7 @@
 //! 100 at the most, and time spent waiting for the disk does not count. On a processor with 16 threads or fewer the frame's own threads would pay
 //! for it: there only the first one is lifted, by one step, and only for a read that has waited too long already.
 //!
-//! From Tequila's `crates/larp-hle/src/modules/dstorage/shield.rs` (GPL-3.0-or-later), which has it from VODKA v0.9.1.
+//! From R&S Studio's `crates/larp-hle/src/modules/dstorage/shield.rs` (GPL-3.0-or-later), which has it from VODKA v0.9.1.
 //! `LARP_DSTORAGE_SHIELD`: 1 on any processor, 0 on none.
 
 use std::cell::Cell;

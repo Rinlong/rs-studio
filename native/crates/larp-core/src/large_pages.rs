@@ -1,4 +1,4 @@
-//! Large pages for our own allocator (`LARP_LARGE_PAGES`), as Tequila has them (`crates/larp-core/src/large_pages.rs`, adapted there from
+//! Large pages for our own allocator (`LARP_LARGE_PAGES`), as R&S Studio has them (`crates/larp-core/src/large_pages.rs`, adapted there from
 //! larp-more-better v0.6.3, GPL-3.0-or-later): one stretch of 128 MiB that is there as a whole and stays, given to the allocator as its first.
 //!
 //! Windows gives such pages only to an account that may lock memory ("Lock pages in memory", which nobody has by himself), and only while there are
@@ -15,7 +15,7 @@ const SIZE: usize = 128 << 20;
 /// mimalloc's `mi_manage_os_memory`: where, how many bytes, whether they are there, stay and are nought, the processor's node.
 pub type Register = unsafe extern "C" fn(*mut c_void, usize, bool, bool, bool, i32) -> bool;
 
-/// Not said: where the account may. A word nobody knows: off, as in Tequila.
+/// Not said: where the account may. A word nobody knows: off, as in R&S Studio.
 fn wanted(said: Option<&OsStr>) -> bool {
     let Some(said) = said else { return true };
     matches!(said.to_string_lossy().trim().to_ascii_lowercase().as_str(), "auto" | "1" | "on" | "true" | "yes")

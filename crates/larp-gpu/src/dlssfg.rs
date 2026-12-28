@@ -3280,7 +3280,7 @@ fn streamline_frame(
     SL_PRESENTS.store(recent_presents(SL_PRESENTS.load(Relaxed), continuous, state), Relaxed);
     let (status, presented) = if let Some((status, presented, most)) = state {
         // The panel's shown rate (F9) counts only the frames Streamline reports as
-        // presented. Tequila: no estimate from the requested count after a re-arm
+        // presented. R&S Studio: no estimate from the requested count after a re-arm
         // (VODKA 0.7.0 added `active_count` for 5 presents); a window the SDK
         // reports as one frame reads as 1x until it reports more (BuildWatch, item E).
         let extra = presented.saturating_sub(1);

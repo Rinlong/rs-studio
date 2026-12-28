@@ -54,8 +54,8 @@ The thirty that stood here are closed. What is left, and every switch and settin
 | `hooks::mip_counts`, `mips.rs` | streamed mips stay on the card | yes | `engine/textures.rs`, `system/streamed.rs` | - |
 | `hooks::view_pool_free`, `larp-gpu/slotfree.rs` | a view's place goes back when no list can name it | yes | `render/given_back.rs` | - |
 | `hooks::speech` | narration without a voice | own way | `system/absent.rs` | - |
-| `hooks::spatial_audio_init`, `larp-hle/spatial_fallback.rs` | another output if Windows' one has no spatial sound | yes | `tequila-sound/endpoint.rs` | - |
-| `hooks::audio_mix_unlock` | a lock of the mixer that was not given back | yes | `tequila-sound/program.rs` (`UNLOCK`) | - |
+| `hooks::spatial_audio_init`, `larp-hle/spatial_fallback.rs` | another output if Windows' one has no spatial sound | yes | `rinphetamin-sound/endpoint.rs` | - |
+| `hooks::audio_mix_unlock` | a lock of the mixer that was not given back | yes | `rinphetamin-sound/program.rs` (`UNLOCK`) | - |
 | `hooks::constant_uploads`, `constant_alignments` | constants on 256 bytes | yes | `render/on256.rs`, `render/kept.rs` | - |
 | `hooks::fence_wait`, `render_phases`, `render_phases_create`, `descriptor_tables`, `wcheap_final`, `streamed_final`, `stream_pager`, `bvh_memory`, `capacities`, `video_planes` | tell the layer when memory is final, or make room in its emulation | not needed | M, D. Films: `system/movies.rs` | - |
 | `pieces.rs`, `heap_events.rs` | addresses and writes of buffers told to the layer | not needed | M | - |
@@ -91,7 +91,7 @@ The thirty that stood here are closed. What is left, and every switch and settin
 | `rrtitle.rs` | the engine hands out raw reflections for Beer RR | yes | `render/raw_title.rs`: the same seven places, all or none | - |
 | `water_order.rs` | order of the water's disturbances | not needed now | off by default in the classic version too | - |
 | `viewwatch.rs` | a log line when the first-person view drops | yes | `engine/view_watch.rs` | - |
-| `mouselook.rs`, `native_actions.rs`, `vehicle.rs` | mouse aiming, native actions, vehicle camera | yes | `tequila-input` files of the same names | - |
+| `mouselook.rs`, `native_actions.rs`, `vehicle.rs` | mouse aiming, native actions, vehicle camera | yes | `rinphetamin-input` files of the same names | - |
 | `settings*`, `settings/menu*` | F10 and the settings file | own way | `settings/`, `panels/f1/` | menu |
 
 ### `crates/larp-loader/src`
@@ -100,7 +100,7 @@ The thirty that stood here are closed. What is left, and every switch and settin
 | --- | --- | --- | --- | --- |
 | `script_guard.rs` | a script reads or writes a field of no object | yes | `larp-loader/script_guard.rs` in `native/crates` | - |
 | `parachute_guard.rs` | the parachute's object cleared too early | yes | on unless `0` | - |
-| `ps5_rumble.rs`, `vehicle_notch.rs` | the PS5 version's rumble curve and throttle notch | yes | `tequila-input` | - |
+| `ps5_rumble.rs`, `vehicle_notch.rs` | the PS5 version's rumble curve and throttle notch | yes | `rinphetamin-input` | - |
 | `console_insn.rs` | the console processor's instructions | yes | native `larp-loader/console_insn.rs` | - |
 | `console_insn/insertq_thunk.rs` | `insertq` patched into plain code instead of a fault each time | yes | `larp-loader/console_insn/` | - |
 | `crash.rs`, `stacks.rs` | says where it broke | yes | `system/ending.rs`, native `larp-loader` | - |
@@ -133,8 +133,8 @@ holds them by the same rules (`settings/held.rs`, `RULES`), with the same switch
 | Module | What it does | Has it | Where, and what differs | Who |
 | --- | --- | --- | --- | --- |
 | `achievements*` | offline achievements | yes | `achievements/` | - |
-| `apu*`, `dsp.rs`, `larp-opus` | Opus, XMA, reverb | yes | `tequila-sound` | - |
-| `audio.rs`, `audio/scheduling.rs` | the mixer under Windows' "Pro Audio" | yes | `tequila-sound/scheduling.rs` | - |
+| `apu*`, `dsp.rs`, `larp-opus` | Opus, XMA, reverb | yes | `rinphetamin-sound` | - |
+| `audio.rs`, `audio/scheduling.rs` | the mixer under Windows' "Pro Audio" | yes | `rinphetamin-sound/scheduling.rs` | - |
 | `audio/device.rs` | `LARP_AUDIO_DEVICE_MS` | not needed | the variable has no effect in the classic version either: the engine plays through `ISpatialAudioClient`. `LARP_AUDIO_BUFFER_MS` is there | - |
 | `display.rs` | Photo Mode pictures, SDR and HDR10 | yes | `player/photos.rs` | - |
 | `display.rs` | the screen stays on | yes | `system/comfort.rs` | - |
@@ -152,18 +152,18 @@ holds them by the same rules (`settings/held.rs`, `RULES`), with the same switch
 | Module | What it does | Has it | Where, and what differs | Who |
 | --- | --- | --- | --- | --- |
 | `mnk.rs` | keyboard and mouse as a pad | yes | `mnk.rs` | - |
-| `mnk.rs`, wheel (`a8b93338`) | notches stay apart; the other direction counts at once | yes | `tequila-input/mnk.rs` | - |
-| `mnk.rs`, `bindings.ini` | one bad line does no harm; one changed key moves no other | yes | `tequila-input/mnk.rs` | - |
+| `mnk.rs`, wheel (`a8b93338`) | notches stay apart; the other direction counts at once | yes | `rinphetamin-input/mnk.rs` | - |
+| `mnk.rs`, `bindings.ini` | one bad line does no harm; one changed key moves no other | yes | `rinphetamin-input/mnk.rs` | - |
 | `taps.rs`, keys | presses between two frames | yes | `keys.rs` (`Latch`) | - |
-| `taps.rs`, pads (`191058da`) | the same for a pad's buttons and triggers | yes | `tequila-input/taps.rs` | - |
+| `taps.rs`, pads (`191058da`) | the same for a pad's buttons and triggers | yes | `rinphetamin-input/taps.rs` | - |
 | `menumouse.rs`, `touchpad.rs`, `ps5_trigger.rs`, `script.rs`, `sdl.rs` | menus by mouse, touchpad, triggers, scripts, pads | yes | files of the same names | - |
 | `playstation.rs` | PlayStation pads by HID | yes | `playstation.rs`; reading while rumble is sent: to be compared, its writes have an overlapped wait of their own | input |
-| `playstation.rs`, light bar | it no longer goes dark or stays on one colour after a change of windows (`9138a806`, `e0ebb537`) | yes | `tequila-input/playstation.rs` | - |
-| `haptics.rs`, `band.rs` | haptics by USB | yes | `tequila-input/haptics.rs`, `band.rs` | - |
-| `haptics.rs` | haptics by Bluetooth, the controller's speaker (phone, radio, interface) | yes | `tequila-input/haptics.rs` | - |
-| `feel.rs` | the engine feel of the PS5 version | yes | `tequila-input/feel.rs` | - |
+| `playstation.rs`, light bar | it no longer goes dark or stays on one colour after a change of windows (`9138a806`, `e0ebb537`) | yes | `rinphetamin-input/playstation.rs` | - |
+| `haptics.rs`, `band.rs` | haptics by USB | yes | `rinphetamin-input/haptics.rs`, `band.rs` | - |
+| `haptics.rs` | haptics by Bluetooth, the controller's speaker (phone, radio, interface) | yes | `rinphetamin-input/haptics.rs` | - |
+| `feel.rs` | the engine feel of the PS5 version | yes | `rinphetamin-input/feel.rs` | - |
 | `feedback.rs` | strength of rumble, triggers and haptics | yes | `feedback.rs`, `strength.rs` | - |
-| `padlights.rs`, `xbox_led.rs` | lights of other controllers | yes | `tequila-input/padlights.rs`, `xbox_led.rs` | - |
+| `padlights.rs`, `xbox_led.rs` | lights of other controllers | yes | `rinphetamin-input/padlights.rs`, `xbox_led.rs` | - |
 | `mouselook.rs` | the mouse back at full rate after an overlay | yes | `mouselook.rs` asks Windows who has the raw mouse and takes over | - |
 
 ## The renderer: `crates/larp-gpu/src`
@@ -260,7 +260,7 @@ one made before.
 | --- | --- | --- |
 | Discord Rich Presence | yes | the launcher does it for both |
 | Presets for Series S, Series X, PS5 Pro (0.6.0: people's textures, graphics options only) | yes: the launcher writes them for both; F1 has some of its own besides | launcher |
-| F9 alerts that show only what is true, F11 | yes: `tequila-overlay` compiles classic's own files | - |
+| F9 alerts that show only what is true, F11 | yes: `rinphetamin-overlay` compiles classic's own files | - |
 | HDR peak, paper white, black level as settings | yes | rows of the menu |
 | Ultrawide (`larp-ultrawide`) | yes, `engine/shapes.rs` | - |
 | Achievements, save profiles, screenshots | yes | - |
@@ -281,5 +281,5 @@ by one, and where a line is gone, the code that stands there now was read. Nothi
 | `97a50243` | `descriptor/lent.rs`, `descriptor/room.rs` |
 | `fdab381d` | there, but nothing is let go unless `LARP_COLD_PSO_EVICT` asks for it. That is on purpose: lights far away came in late |
 
-The changes in `scratch/tequila-v050` that were never committed are in v0.6.0 too. What is not: `memprobe.rs`, a tool for measuring, and an own way of saving
+The changes in `scratch/rsstudio-v050` that were never committed are in v0.6.0 too. What is not: `memprobe.rs`, a tool for measuring, and an own way of saving
 HDR10 frames as pictures, for which v0.6.0 has a better one (`capture.rs`).

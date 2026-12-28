@@ -244,7 +244,7 @@ pub fn collect(logs: &[(&str, PathBuf)], files: &[(&str, PathBuf)], to: &Path, s
     if entries.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "there are no logs yet"));
     }
-    write_new(to, &format!("tequila-logs-{stamp}"), &zip::write_packed(&entries, when, 9)?)
+    write_new(to, &format!("rsstudio-logs-{stamp}"), &zip::write_packed(&entries, when, 9)?)
 }
 
 #[cfg(test)]
@@ -265,7 +265,7 @@ mod tests {
             collect(&logs, &files, &at, "t", (0, 0)).unwrap()
         };
         let (first, second) = (go(), go());
-        assert_eq!([&first, &second].map(|p| p.file_name().unwrap().to_str().unwrap()), ["tequila-logs-t.zip", "tequila-logs-t-2.zip"]);
+        assert_eq!([&first, &second].map(|p| p.file_name().unwrap().to_str().unwrap()), ["rsstudio-logs-t.zip", "rsstudio-logs-t-2.zip"]);
         let read = zip::read(&fs::read(first).unwrap()).unwrap();
         assert_eq!(read, [("logs/play.log".to_owned(), br"in C:\Users\<user>\x".to_vec()), ("settings.ini".to_owned(), b"hdr = on".to_vec())]);
         fs::remove_dir_all(&at).unwrap();
@@ -322,7 +322,7 @@ mod profile_redaction_tests {
         // only the path Windows gives finds it.
         let profile = r"D:\Profiles\Alice";
         for (input, expected) in [
-            (r"cache D:\Profiles\Alice\AppData\Local\tequila", r"cache D:\Profiles\<user>\AppData\Local\tequila"),
+            (r"cache D:\Profiles\Alice\AppData\Local\rsstudio", r"cache D:\Profiles\<user>\AppData\Local\rsstudio"),
             (r"d:/profiles/ALICE/x", r"d:/profiles/<user>/x"),
             (r#"{"path":"D:\\Profiles\\Alice\\file"}"#, r#"{"path":"D:\\Profiles\\<user>\\file"}"#),
             ("folder=D:\\Profiles\\Alice\r\nnext", "folder=D:\\Profiles\\<user>\r\nnext"),

@@ -63,7 +63,7 @@
 //! do the callers of all three functions, so the walk made here reads the
 //! lists as the title's own will. With neither switch on nothing is placed.
 //!
-//! From Tequila (`apps/larp/src/vehfree.rs`), GPL-3.0-or-later.
+//! From R&S Studio (`apps/larp/src/vehfree.rs`), GPL-3.0-or-later.
 
 use super::image;
 use larp_game::hooks::Function;

@@ -7,7 +7,7 @@
 //! grows from frame to frame as long as the card has room, and shrinks again when nothing was refused for a while. A card without room makes it shrink
 //! at once, down to the engine's own size.
 //!
-//! From Tequila's `crates/larp-gpu/src/pager.rs` and `apps/larp/src/hooks.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3, LarpCity's #5691
+//! From R&S Studio's `crates/larp-gpu/src/pager.rs` and `apps/larp/src/hooks.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3, LarpCity's #5691
 //! and VODKA v0.8.1 and v0.9.1. What is told of the card is not: the textures nobody shows, which stay on it only while there is room, do not count.
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
@@ -92,7 +92,7 @@ pub(super) fn begins(own: u64, asked: Option<u64>, addresses: u64, card: u64) ->
     if !CAN_GROW.load(Relaxed) {
         return own;
     }
-    // (NVIDIA's card under Wine counts its memory otherwise: as in Tequila it keeps the engine's size.)
+    // (NVIDIA's card under Wine counts its memory otherwise: as in R&S Studio it keeps the engine's size.)
     let wine = crate::panels::f1::base::rig::on_wine() && crate::render::is_nvidia();
     let size = (on("LARP_STREAM_POOL_12G") && !wine).then(|| begins_with(asked, own, addresses, card, on("LARP_STREAM_POOL_16G_CAP"))).flatten().unwrap_or(own);
     OWN.store(own, Relaxed);
@@ -180,7 +180,7 @@ mod tests {
     fn a_card_with_room_begins_with_more() {
         let of = |asked: Option<u64>, card: u64, addresses: u64, middle: bool| begins_with(asked, OWN, addresses, card, middle);
         let (addresses, card) = (24 * GIB, 16_048 << 20);
-        // One of 16 GB: 8 GiB (as Tequila says of this very card), or its 60 hundredths.
+        // One of 16 GB: 8 GiB (as R&S Studio says of this very card), or its 60 hundredths.
         assert_eq!(of(None, card, addresses, true), Some(8 * GIB));
         assert_eq!(of(None, card, addresses, false), Some(card / 5 * 3 & !0xffff));
         assert_eq!((of(None, 24 * GIB, addresses, true), of(None, 32 * GIB, addresses, true)), (Some(12 * GIB), Some(12 * GIB)));
@@ -220,7 +220,7 @@ mod tests {
         assert!(((countable(9 * GIB) >> 16) as i16) > 0 && ((countable(9 * GIB) >> 16) as i32) << 16 > 0);
     }
 
-    /// With the game's program: `TEQUILA_TEST_PROGRAM=<its exe>`, which is only read.
+    /// With the game's program: `RSSTUDIO_TEST_PROGRAM=<its exe>`, which is only read.
     #[test]
     #[ignore = "wants the game's program"]
     fn the_engines_job_begins_as_expected() {

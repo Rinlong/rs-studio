@@ -103,7 +103,7 @@ fn selection(what: &str) -> Option<Vec<u64>> {
 pub(crate) fn asked(pack: &Pack) -> Vec<(u64, u8)> {
     let said = |name: &str| std::env::var(name).unwrap_or_default();
     let Some(named) = selection(&said("LARP_PC_RENDER_PROVE")) else { return Vec::new() };
-    let folder = std::env::var_os("LARP_PC_RENDER_PROVE_TO").map_or_else(|| std::env::temp_dir().join("tequila-proofs"), Into::into);
+    let folder = std::env::var_os("LARP_PC_RENDER_PROVE_TO").map_or_else(|| std::env::temp_dir().join("rsstudio-proofs"), Into::into);
     let most = said("LARP_PC_RENDER_PROVE_MOST").trim().parse().unwrap_or(48);
     begin(pack, named, folder, most, hashes(&said("LARP_PC_RENDER_PROVE_WHOLE")), device::described)
 }
@@ -977,7 +977,7 @@ mod tests {
 
     #[test]
     fn swap_beats_titles_but_its_reference_keeps_the_original_code_and_bindings() {
-        let dir = std::env::temp_dir().join(format!("tequila-prove-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-prove-swap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("0000000000000011.compute.dxil");
         // Opaque bytes of the same length, never submitted to the driver.

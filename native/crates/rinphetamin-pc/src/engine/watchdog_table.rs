@@ -2,7 +2,7 @@
 //! After the last distinct group, take the existing not-found branch.
 //! This bounds the lookup only. It cannot restore missing entries.
 //!
-//! From Tequila (`apps/larp/src/hooks/watchdog_table.rs`).
+//! From R&S Studio (`apps/larp/src/hooks/watchdog_table.rs`).
 
 struct Probe {
     rva: usize,

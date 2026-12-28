@@ -612,7 +612,7 @@ impl Recorder {
         let r = self.shared();
         // SAFETY: the caller's.
         let Some(at) = (unsafe { self.structure_named(n, i, entry) }) else { return r.rays.nothing };
-        // Nerr / beef-71 0950df6 (GPL-3.0-or-later). Classify a single snapshot, preserving Tequila's diagnostics.
+        // Nerr / beef-71 0950df6 (GPL-3.0-or-later). Classify a single snapshot, preserving R&S Studio's diagnostics.
         match r.rays.at(at) {
             Some((_, Some(_))) => return at,
             Some(_) if r.rays.on() => {
@@ -1260,11 +1260,11 @@ mod tests {
 
     fn gpu() -> Option<Gpu> {
         let gpu = Gpu::get();
-        if std::env::var("TEQUILA_REQUIRE_TEST_GPU").as_deref() == Ok("1") {
+        if std::env::var("RSSTUDIO_REQUIRE_TEST_GPU").as_deref() == Ok("1") {
             assert!(gpu.is_some(), "D3D12 GPU required");
         }
         let gpu = gpu?;
-        if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+        if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
             gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer required");
         }
         Some(gpu)

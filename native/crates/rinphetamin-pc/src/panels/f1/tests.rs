@@ -41,8 +41,8 @@ pub(in crate::panels) fn png(path: &Path, output: [u32; 2], pane: &crate::panels
 #[test]
 fn the_menu_opens_changes_what_it_shows_and_closes() {
     let _alone = crate::settings::alone();
-    let _theirs = crate::panels::tequila::tests::Theirs::new();
-    let folder = std::env::temp_dir().join(format!("tequila-menu-{}", std::process::id()));
+    let _theirs = crate::panels::studio::tests::Theirs::new();
+    let folder = std::env::temp_dir().join(format!("rsstudio-menu-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("menu_style.ini"), "language = en\n").unwrap();
     let file = folder.join("settings.ini");
@@ -246,7 +246,7 @@ fn a_choice_is_found_by_its_text_and_not_by_its_place() {
 fn a_goal_without_a_cap_takes_the_highest_there_is() {
     use super::look::studio;
     let opts = SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, title: None, env: None, ready: true }).collect();
-    let path = std::env::temp_dir().join(format!("tequila-goals-{}", std::process::id())).join("settings.ini");
+    let path = std::env::temp_dir().join(format!("rsstudio-goals-{}", std::process::id())).join("settings.ini");
     let s = State { path, file: file::File::parse(""), opts, menu: menu::Menu::default(), live: true };
     let rates = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap().choices;
     let (_, at) = studio::option(&s, "frame_rate", "unlimited").unwrap();

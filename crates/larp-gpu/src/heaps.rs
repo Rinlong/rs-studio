@@ -484,7 +484,7 @@ const UPLOAD_LIMIT: usize = 2;
 /// The upload spares kept where RAM and both video memory groups have room
 /// ([`ample`]). An ADS zoom (or a Vice City fly-in) streams a burst of finer
 /// mips whose uploads outran two spares, so heaps were made and released
-/// around every zoom (Tequila 0.3.0 feedback).
+/// around every zoom (R&S Studio 0.3.0 feedback).
 const UPLOAD_AMPLE: usize = 4;
 /// The RAM headroom (commit and physical) [`ample`] needs.
 const UPLOAD_AMPLE_RAM: u64 = 8 << 30;

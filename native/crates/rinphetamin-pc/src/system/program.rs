@@ -11,7 +11,7 @@ use larp_pe::{ImageInfo, ImportEntry, ImportModule, ImportSymbol, SectionInfo};
 
 /// Our library, beside the program, and the function of it the program begins with.
 pub const LIBRARY: &str = "rinphetamin_native.dll";
-pub const START: &str = "tequila_start";
+pub const START: &str = "rsstudio_start";
 
 /// Libraries Windows has too, but which only ours may answer: the network (the game stays on this computer) and the gamepads.
 const OURS: [&str; 3] = ["ws2_32.dll", "winhttp.dll", "gameinput.dll"];
@@ -224,7 +224,7 @@ pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &Imp
     let functions = data.room(4, 4 * exports.len());
     let titles = data.room(4, 4 * exports.len());
     let numbers = data.room(2, 2 * exports.len());
-    let own_name = data.text("tequila.exe");
+    let own_name = data.text("rinphetamin.exe");
     for (i, (name, at)) in exports.iter().enumerate() {
         let text = data.text(name);
         data.set(functions + 4 * i as u32, &at.to_le_bytes());
@@ -344,7 +344,7 @@ unsafe fn read(base: usize) -> Option<Own> {
         })
         .collect();
     let mut sections = sections?;
-    // Ememas07/tequila (GPL-3.0-or-later). A compatibility patch for classic mods may shrink
+    // Ememas07 (GPL-3.0-or-later). A compatibility patch for classic mods may shrink
     // `OptionalHeader.SizeOfImage` back to the original game's size, below `.pcdata`.
     // Cover the actual section table so `read()` still locates `.pcdata` and imports.
     let sections_end = sections
@@ -441,7 +441,7 @@ mod tests {
         let made = make(original, [7; 32], "Seven (d7)", &windows_has).unwrap();
         println!("from Windows {}, from us {}", made.from_windows, made.from_us);
         assert!(made.from_windows > 0);
-        let path = std::env::temp_dir().join(format!("tequila-program-{}-{:?}.exe", std::process::id(), std::thread::current().id()));
+        let path = std::env::temp_dir().join(format!("rsstudio-program-{}-{:?}.exe", std::process::id(), std::thread::current().id()));
         std::fs::write(&path, &made.bytes).unwrap();
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // SAFETY: the flag maps and relocates the image and runs nothing of it.
@@ -568,10 +568,10 @@ mod tests {
         assert!(!windows_has("no-such-library.dll", &name("SetEvent")));
     }
 
-    /// The game's own: `TEQUILA_TEST_PROGRAM=<its exe>`.
+    /// The game's own: `RSSTUDIO_TEST_PROGRAM=<its exe>`.
     #[test]
     #[ignore = "needs the game's exe"]
     fn the_games_exe_becomes_a_program_windows_maps() {
-        check(&std::fs::read(std::env::var("TEQUILA_TEST_PROGRAM").unwrap()).unwrap());
+        check(&std::fs::read(std::env::var("RSSTUDIO_TEST_PROGRAM").unwrap()).unwrap());
     }
 }

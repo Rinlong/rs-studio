@@ -43,7 +43,7 @@ mod over;
 mod through;
 use through::{Record, Through, Turn};
 
-/// Buffers of the window: one is on the screen, one waits for it, one is drawn into (four with frame generation or MFG unlocker). (`LARP_SWAP_BUFFERS`: 2 to 4, as in Tequila.)
+/// Buffers of the window: one is on the screen, one waits for it, one is drawn into (four with frame generation or MFG unlocker). (`LARP_SWAP_BUFFERS`: 2 to 4, as in R&S Studio.)
 fn buffers() -> u32 {
     static COUNT: OnceLock<u32> = OnceLock::new();
     *COUNT.get_or_init(|| {
@@ -114,7 +114,7 @@ struct State {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,
     /// The one the window's buffers belong to, if that is not the engine's: a present waits for all that its queue was given before, and with pictures
-    /// between the engine's that is a good part of the next frame. From Tequila's `crates/larp-gpu/src/present_queue.rs` (GPL-3.0-or-later).
+    /// between the engine's that is a good part of the next frame. From R&S Studio's `crates/larp-gpu/src/present_queue.rs` (GPL-3.0-or-later).
     presents: Option<ID3D12CommandQueue>,
     /// Whether there should be one.
     apart: fn() -> bool,
@@ -1288,7 +1288,7 @@ impl Chain {
     }
 
     /// What a present needs of all this. (Intel's library shows its own pictures the way it is asked for ours: past the refresh each would be torn, so
-    /// they wait for it, the newest first, as in Tequila; `LARP_XESS_ALLOW_TEARING=1`: they do not.)
+    /// they wait for it, the newest first, as in R&S Studio; `LARP_XESS_ALLOW_TEARING=1`: they do not.)
     fn out(&self) -> Out {
         static INTELS: OnceLock<bool> = OnceLock::new();
         let tears = self.tears && (self.intel.is_none() || *INTELS.get_or_init(|| on("LARP_XESS_ALLOW_TEARING")));
@@ -1818,7 +1818,7 @@ fn ordinary(shot: &Shot, bend: bool) -> Option<Vec<u8>> {
     }
 }
 
-/// Light of a picture in HDR, 1 being white, for one that has no more than that: as it is up to half of it, then bent. (Tequila's, `larp-gpu/src/capture.rs`.)
+/// Light of a picture in HDR, 1 being white, for one that has no more than that: as it is up to half of it, then bent. (R&S Studio's, `larp-gpu/src/capture.rs`.)
 fn bent(light: f64) -> f64 {
     const KNEE: f64 = 0.5;
     if light <= KNEE { light } else { KNEE + (1.0 - KNEE) * (light - KNEE) / (1.0 - 2.0 * KNEE + light) }
@@ -1917,7 +1917,7 @@ fn chain_setup_warms_the_first_panel_and_format_changes_before_any_overlay() {
     }
 
     let Some(gpu) = super::testgpu::Gpu::get() else { return };
-    if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+    if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
         gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
     }
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());

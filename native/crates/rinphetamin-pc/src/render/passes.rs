@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn two_programs_fill_and_wrap_their_tables_on_separate_lists() {
-        let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+        let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
         let Some(gpu) = Gpu::get() else {
             assert!(!debug, "the requested D3D12 debug run requires a device");
             return;

@@ -960,7 +960,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Latest raw advisor sample (live FPS, GPU busy %, VRAM usage, feature flags)
-/// for the Tequila F10 header telemetry strip.
+/// for the R&S Studio F10 header telemetry strip.
 pub(super) fn latest_sample() -> Option<AdvisorSample> {
     *LATEST_SAMPLE.lock().unwrap_or_else(|e| e.into_inner())
 }

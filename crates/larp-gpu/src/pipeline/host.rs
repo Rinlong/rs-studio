@@ -1468,7 +1468,7 @@ fn rr_raw_sibling(
     use crate::rrraw::state::Refusal;
     let hash = &stage.shader.hash;
     let stock = stage.translated();
-    // A replaced program (MATERIAL has a Tequila replacement) keeps its
+    // A replaced program (MATERIAL has a R&S Studio replacement) keeps its
     // replacement: the raw variant is the translation's.
     if stage.quad || stage.fallback || stage.lean || stock.replaced {
         return Err(Refusal::BoundOther);

@@ -20,10 +20,10 @@
 //! frames at a load or a cut the layer itself upscales with DLSS SR in its place. `crate::draw::State`
 //! picks or skips them per dispatch with no restart ([`Chains`]).
 //!
-//! Tequila departure (Wave 12B): the second pipelines are not made beside the host pipelines (NEAT's
+//! R&S Studio departure (Wave 12B): the second pipelines are not made beside the host pipelines (NEAT's
 //! `pipeline::host`), but lazily, on a thread of their own, for the host pipelines bound once Ray
 //! Reconstruction has upscaled a frame ([`armed`]): until then `crate::draw` reads one relaxed atomic
-//! per compute bind and does nothing else, so a run without Ray Reconstruction (Tequila's True Native
+//! per compute bind and does nothing else, so a run without Ray Reconstruction (R&S Studio's True Native
 //! 4K, DLSS SR, FSR, XeSS) has not a pipeline, root signature, warm-manifest digest or command more. A
 //! chain goes raw only once the pipelines of its group seen so far are all made ([`Run::allowed`]).
 //!

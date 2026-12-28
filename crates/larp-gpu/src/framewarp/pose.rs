@@ -1,5 +1,5 @@
 // Adapted from larp-more-better v0.6.3 (GPL-3.0-or-later).
-//! Late input and right-handed reprojection for Tequila's real-frame presenter.
+//! Late input and right-handed reprojection for R&S Studio's real-frame presenter.
 //! The DLSS-G path consumes the same target in its analytic distortion field.
 use super::{ConsumedInput, View, axis, dot3};
 
@@ -126,7 +126,7 @@ pub(super) fn translate(view: &mut View, delta: [f64; 3]) {
 }
 
 // At the near-world mask (0.75 m), require half a pixel of motion.
-// Tequila's third axis is the camera BACK vector.
+// R&S Studio's third axis is the camera BACK vector.
 pub(super) fn visible_translation(delta: [f64; 3], view: &View, size: [u32; 2]) -> bool {
     let [x, y, back] = [0, 1, 2].map(|i| dot3(axis(view, i), delta));
     let dx = (view.to_clip[0][0] * x).abs() + back.abs();

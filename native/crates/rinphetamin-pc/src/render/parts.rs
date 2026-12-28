@@ -5,7 +5,7 @@
 //! number of their first group as a word ([`Source::FirstGroupX`]), so such a dispatch runs in parts, each from its own first group on.
 //!
 //! How many groups there are only the card knows, as a rule: a small program of ours cuts the engine's numbers into those of the parts
-//! (`shaders/parts.hlsl`), and leaves out what nobody can have meant. The tables and the bounds are Tequila's (`crates/larp-gpu/src/indirect.rs`, which
+//! (`shaders/parts.hlsl`), and leaves out what nobody can have meant. The tables and the bounds are R&S Studio's (`crates/larp-gpu/src/indirect.rs`, which
 //! has the programs' names and where each number comes from).
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
@@ -53,7 +53,7 @@ const BY_CONTENT: &[u64] = &[
 ];
 
 /// How many parts a program's list may need for a picture so large (none: it is not known). Of every other program no list comes near a part's groups:
-/// it runs as the engine says it, without a dispatch of ours in front and a wait for that (as in Tequila's classic renderer).
+/// it runs as the engine says it, without a dispatch of ours in front and a wait for that (as in R&S Studio's classic renderer).
 fn needed(hash: u64, picture: Option<[u32; 2]>) -> u32 {
     let has = |all: &[u64]| all.binary_search(&hash).is_ok();
     let pixels_each = match () {

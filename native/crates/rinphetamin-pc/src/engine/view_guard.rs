@@ -34,7 +34,7 @@
 //! Only for the one build whose hash is known; refused with a line for any
 //! other.
 //!
-//! From Tequila (`apps/larp/src/heap_events/view_guard.rs`).
+//! From R&S Studio (`apps/larp/src/heap_events/view_guard.rs`).
 
 use std::cell::Cell;
 use std::sync::Mutex;

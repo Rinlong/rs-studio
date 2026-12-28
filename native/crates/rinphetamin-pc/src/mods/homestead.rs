@@ -1,7 +1,7 @@
 //! Homestead goes first. It looks for the game on a thread of its own, so that its DLL is loaded does not say that it has found it, and a mod that
 //! changes the game's program meanwhile can keep it from doing so. So the others wait until its log says that it has, [`LIMIT`] at most.
 //!
-//! Only where Homestead is: without it nothing here waits or changes an order. `TEQUILA_HOMESTEAD_START=0` turns it off with it, too.
+//! Only where Homestead is: without it nothing here waits or changes an order. `RSSTUDIO_HOMESTEAD_START=0` turns it off with it, too.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -120,12 +120,12 @@ impl Start {
                 waited_ms,
                 %log,
                 "mods: Homestead's log does not say that it found the game; the other mods are loaded all the same. If Homestead works and every start says this, \
-                 its log is worded differently by now: TEQUILA_HOMESTEAD_START=0 leaves out the wait"
+                 its log is worded differently by now: RSSTUDIO_HOMESTEAD_START=0 leaves out the wait"
             ),
             Says::Nothing => tracing::warn!(
                 waited_ms,
                 %log,
-                "mods: Homestead's log says nothing of this start; the other mods are loaded all the same (TEQUILA_HOMESTEAD_START=0 leaves out the wait)"
+                "mods: Homestead's log says nothing of this start; the other mods are loaded all the same (RSSTUDIO_HOMESTEAD_START=0 leaves out the wait)"
             ),
         }
     }

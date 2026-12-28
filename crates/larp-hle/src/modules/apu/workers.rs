@@ -31,7 +31,7 @@ pub(crate) enum Pool {
 impl Pool {
     fn count(self, config: &Config) -> usize {
         match self {
-            // Use LMB's logical scaling within Tequila's fast-core placement.
+            // Use LMB's logical scaling within R&S Studio's fast-core placement.
             // Avoid a second convolution worker on small or restricted hosts.
             Self::Apu => (config.logical / 4).clamp(1, 4),
             Self::Dsp if config.physical < 8 => 1,

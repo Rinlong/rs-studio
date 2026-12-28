@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn only_one_at_a_time_and_nothing_stays_behind() {
-        let folder = std::env::temp_dir().join(format!("tequila-alone-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-alone-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let first = taken(&folder).unwrap();
         assert_eq!(taken(&folder).unwrap_err().raw_os_error(), Some(ERROR_SHARING_VIOLATION as i32), "two at a time");

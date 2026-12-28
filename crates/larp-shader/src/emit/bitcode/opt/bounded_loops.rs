@@ -1,6 +1,6 @@
-//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for Tequila DXIL.
+//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for R&S Studio DXIL.
 //! Based on the Native-Runtime-AMD single-latch loop analysis.
-//! Tequila has no guard tags. Match lower::count_iteration structurally,
+//! R&S Studio has no guard tags. Match lower::count_iteration structurally,
 //! then prove the back edge impossible by the limit *without* that test.
 
 use super::pressure::dominates;

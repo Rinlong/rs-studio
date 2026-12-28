@@ -112,7 +112,7 @@ pub fn take_over(darner: &str) -> Result<PathBuf, String> {
 pub(crate) fn first_bindings(usual: &str) -> String {
     let Some((path, darner)) = file() else { return usual.to_owned() };
     let (text, changed) = taken_over(&darner, usual);
-    tracing::info!(file = %path.display(), changed, "mouse and keyboard: Tequila's keys are taken over into the new bindings.ini");
+    tracing::info!(file = %path.display(), changed, "mouse and keyboard: R&S Studio's keys are taken over into the new bindings.ini");
     text
 }
 
@@ -165,9 +165,9 @@ mod tests {
 
     #[test]
     fn darners_own_layout_changes_nothing_but_what_the_player_did() {
-        let (text, changed) = taken_over("profile = tequila\nlook_behind = Mouse3\nfocus = none\nsprint = SHIFT\n", USUAL);
+        let (text, changed) = taken_over("profile = rsstudio\nlook_behind = Mouse3\nfocus = none\nsprint = SHIFT\n", USUAL);
         assert_eq!((text.as_str(), changed), (USUAL, 0));
-        let (text, changed) = taken_over("profile = tequila\ncover = Mouse5\n", USUAL);
+        let (text, changed) = taken_over("profile = rsstudio\ncover = Mouse5\n", USUAL);
         assert_eq!((line(&text, "RB"), line(&text, "AutoPadLayout"), changed), ("Mouse5", "0", 2));
     }
 

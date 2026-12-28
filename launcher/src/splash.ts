@@ -29,7 +29,7 @@ function open(host: HTMLElement, logoUrl: string, backdropUrl?: string): void {
   const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   const splash = document.createElement('div')
   splash.id = 'rs-splash'
-  splash.className = 'teq-splash rs-splash'
+  splash.className = 'studio-splash rs-splash'
   splash.dataset.mode = reduced ? 'still' : 'ps5pro'
   splash.setAttribute('role', 'presentation')
 
@@ -51,7 +51,7 @@ function open(host: HTMLElement, logoUrl: string, backdropUrl?: string): void {
       <div class="rs-splash-bar" aria-hidden="true"><span></span></div>
       <div class="rs-splash-caption" data-no-i18n>R&amp;S STUDIO · ${SPLASH_VER} · BY RINPHETAMIN</div>
     </div>
-    <div class="teq-splash-skip">Click anywhere to skip</div>`
+    <div class="studio-splash-skip">Click anywhere to skip</div>`
 
   let timer = 0
   let leaving = false

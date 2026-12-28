@@ -1,4 +1,4 @@
-//! Against the game's program itself, which is only read: `TEQUILA_TEST_PROGRAM=<the game's exe>`. What this crate replaces and patches is where
+//! Against the game's program itself, which is only read: `RSSTUDIO_TEST_PROGRAM=<the game's exe>`. What this crate replaces and patches is where
 //! it says, nothing it leaves in place comes to the console's library, and the engine's own book gives our pad to a player.
 
 use std::collections::BTreeSet;
@@ -73,7 +73,7 @@ struct Program {
 
 impl Program {
     fn read() -> Self {
-        let file = std::fs::read(std::env::var_os("TEQUILA_TEST_PROGRAM").expect("TEQUILA_TEST_PROGRAM")).unwrap();
+        let file = std::fs::read(std::env::var_os("RSSTUDIO_TEST_PROGRAM").expect("RSSTUDIO_TEST_PROGRAM")).unwrap();
         let info = ImageInfo::parse(&file).unwrap();
         Self { file, info }
     }
@@ -222,7 +222,7 @@ fn changed(program: &Program, base: usize) -> Vec<(usize, usize)> {
 #[test]
 #[ignore = "needs the game's program"]
 fn everything_finds_its_place_in_the_program() {
-    let ini = std::env::temp_dir().join(format!("tequila-program-{}.ini", std::process::id()));
+    let ini = std::env::temp_dir().join(format!("rsstudio-program-{}.ini", std::process::id()));
     let this = concat!(module_path!(), "::everything_finds_its_place_in_the_program");
     let ours = |speaker: &str| {
         let asked: [(&str, &dyn AsRef<std::ffi::OsStr>); 5] =
@@ -287,7 +287,7 @@ const TRUEKEYS: [(usize, usize); 34] = [
 #[test]
 #[ignore = "needs the game's program"]
 fn truekeys_finds_its_places_as_the_program_has_them() {
-    let ini = std::env::temp_dir().join(format!("tequila-program-truekeys-{}.ini", std::process::id()));
+    let ini = std::env::temp_dir().join(format!("rsstudio-program-truekeys-{}.ini", std::process::id()));
     let this = concat!(module_path!(), "::truekeys_finds_its_places_as_the_program_has_them");
     if !alone(this, &[("LARP_MNK", &"1"), ("LARP_MNK_BINDINGS", &ini), ("LARP_DS_TRIGGERS", &"1"), ("LARP_DS_PS5_FEEL", &"1")]) {
         assert!(!ini.exists());

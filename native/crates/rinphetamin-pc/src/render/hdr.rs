@@ -6,7 +6,7 @@
 //! the present's shader. From Darner's `hdr.rs` (GPL-3.0-or-later).
 //!
 //! Windows or the screen may refuse those buffers all the same. Then the window is an ordinary one, what the engine makes for a bright screen is brought
-//! to it by the same shader, and [`status`] says why, as in Tequila (`crates/larp-gpu/src/hdr.rs`, from which the refusal and the title's own white are;
+//! to it by the same shader, and [`status`] says why, as in R&S Studio (`crates/larp-gpu/src/hdr.rs`, from which the refusal and the title's own white are;
 //! the interface laid as light is from its `planes.rs`).
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
@@ -215,7 +215,7 @@ pub(super) fn brightness() -> f32 {
 }
 
 /// Where the engine keeps how bright white in its interface is on a screen in HDR, in nits: it works that out from the brightest, the brightness and the
-/// black level in its settings, within 70 to 1200 (Tequila's `apps/larp/src/hooks.rs`, INTERFACE_WHITE; only this build of the program is started).
+/// black level in its settings, within 70 to 1200 (R&S Studio's `apps/larp/src/hooks.rs`, INTERFACE_WHITE; only this build of the program is started).
 const TITLE_WHITE: usize = 0x916_2C5C;
 
 fn title_white() -> Option<f32> {

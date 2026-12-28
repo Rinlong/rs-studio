@@ -1468,7 +1468,7 @@ impl BindingWatch {
 
 /// Set where a test edits the file itself, and no other reader may come between.
 #[cfg(test)]
-const UNWATCHED: &str = "TEQUILA_TEST_BINDINGS_UNWATCHED";
+const UNWATCHED: &str = "RSSTUDIO_TEST_BINDINGS_UNWATCHED";
 
 fn watch_bindings() {
     #[cfg(test)]
@@ -1931,7 +1931,7 @@ pub fn set_binding_text(control_key: &str, keys: &str) -> Result<PathBuf, String
 /// `text` with these lines in it: one there is already gets the new value, in its place.
 pub(crate) fn with_lines<'a>(text: &str, lines: impl IntoIterator<Item = (&'a str, String)>) -> String {
     lines.into_iter().fold(text.to_owned(), |text, (name, value)| {
-        // (Tequila's file has no line for it, and its launcher knows none: it is written only for a key.)
+        // (R&S Studio's file has no line for it, and its launcher knows none: it is written only for a key.)
         if name == "Walk" && value == "none" && !has_line(&text, name) {
             return text;
         }
@@ -2572,7 +2572,7 @@ pub fn set_key_stick_menu(said: &str) {
     KEY_STICK_MENU.store(menu_push(Some(said)).to_bits(), Relaxed);
 }
 
-/// A full push where nothing is said, as in Tequila.
+/// A full push where nothing is said, as in R&S Studio.
 fn menu_push(said: Option<&str>) -> f32 {
     said.and_then(|s| s.trim().parse::<f32>().ok()).filter(|f| f.is_finite()).map_or(1.0, |f| f.clamp(0.1, 1.0))
 }
@@ -3343,7 +3343,7 @@ mod tests {
 
     #[test]
     fn a_file_is_read_however_it_was_written_down() {
-        let folder = std::env::temp_dir().join(format!("tequila-bindings-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-bindings-{}", std::process::id()));
         let path = folder.join("bindings.ini");
         save_first(&path, "MoveUp = W\n").unwrap();
         // One that is there stays as it is.
@@ -3443,7 +3443,7 @@ mod tests {
     /// Has `test` run alone with a `bindings.ini` of its own that is not there yet: its path there, and nothing anywhere else.
     fn alone_with_bindings(test: &str, watched: bool) -> Option<PathBuf> {
         let (_, name) = test.rsplit_once("::").unwrap();
-        let ini = std::env::temp_dir().join(format!("tequila-{name}-{}.ini", std::process::id()));
+        let ini = std::env::temp_dir().join(format!("rsstudio-{name}-{}.ini", std::process::id()));
         let mut variables: Vec<(&str, &dyn AsRef<std::ffi::OsStr>)> = vec![("LARP_MNK", &"1"), ("LARP_MNK_BINDINGS", &ini)];
         if !watched {
             variables.push((UNWATCHED, &"1"));
@@ -3465,7 +3465,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt as _;
         const MINE: &str = "MoveUp = Z\nHorn = Qx\nLS = C\n";
         let this = concat!(module_path!(), "::a_file_out_of_reach_is_not_written_over");
-        let ini = std::env::temp_dir().join(format!("tequila-reach-{}.ini", std::process::id()));
+        let ini = std::env::temp_dir().join(format!("rsstudio-reach-{}.ini", std::process::id()));
         if !crate::alone(this, &[("LARP_MNK", &"1"), ("LARP_MNK_BINDINGS", &ini)]) {
             for file in [ini.clone(), ini.with_extension("ini.old")] {
                 std::fs::remove_file(file).unwrap();
@@ -3493,7 +3493,7 @@ mod tests {
         assert!(step_aim_sensitivity(1.15).is_ok() && trouble().len() == 1);
         set_binding("Horn", Some(b'Q')).unwrap();
         assert_eq!((trouble().len(), load_bindings().unwrap().horn), (0, b'Q'));
-        // One key changed leaves the others of a file from before `AutoPadLayout` as they were. (Tequila's test.)
+        // One key changed leaves the others of a file from before `AutoPadLayout` as they were. (R&S Studio's test.)
         let kept = std::fs::read_to_string(&ini).unwrap();
         let old = DEFAULT_BINDINGS_INI.replace("\r\n", "\n").replace("AutoPadLayout = 1\n", "");
         assert!(!old.contains("AutoPadLayout = 1") && parse(&old).unwrap().auto_pad_layout);

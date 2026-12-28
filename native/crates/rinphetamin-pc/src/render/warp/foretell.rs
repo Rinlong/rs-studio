@@ -1,4 +1,4 @@
-//! From Darner's `dlss/framewarp/predict.rs`, brought up to Tequila's `crates/larp-gpu/src/framewarp.rs` and `framewarp/pose.rs` of 0.6.0 (after
+//! From Darner's `dlss/framewarp/predict.rs`, brought up to R&S Studio's `crates/larp-gpu/src/framewarp.rs` and `framewarp/pose.rs` of 0.6.0 (after
 //! larp-more-better v0.6.3 and tomk134/vodka-fw Build 21; all GPL-3.0-or-later).
 //!
 //! How far Frame Warp turns a picture: the camera motion that comes after the input the

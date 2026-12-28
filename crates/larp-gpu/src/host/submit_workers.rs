@@ -3,7 +3,7 @@
 //!
 //! Ported from larp-more-better v0.6.3 `crates/larp-gpu/src/host/submit_workers.rs`
 //! (GPL-3.0-or-later). LMB's `Spare` (one upload arena made ahead) is left
-//! out: Tequila's texture events already make their next arena in the
+//! out: R&S Studio's texture events already make their next arena in the
 //! background (`LARP_UPLOAD_ARENA_AHEAD`, `crate::texevents`).
 //!
 //! A lease (`crate::allocators::Lease`) of a list sent ahead of a submission

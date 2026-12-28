@@ -4,7 +4,7 @@
 //! and the loop makes progress. An unchanged, unavailable slot can burn a
 //! whole processor until the watchdog fires. Back off only in that case.
 //! This cannot repair a stale object or replace a missing unlock.
-//! Only with `LARP_TITLE_WATCHDOG=lock-retry`, as in Tequila (`apps/larp/src/hooks.rs`, `watchdog_lock`).
+//! Only with `LARP_TITLE_WATCHDOG=lock-retry`, as in R&S Studio (`apps/larp/src/hooks.rs`, `watchdog_lock`).
 
 use std::cell::Cell;
 use std::sync::OnceLock;

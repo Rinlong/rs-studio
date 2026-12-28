@@ -468,7 +468,7 @@ fn a_vehicle_leaves_no_trail_of_shade_or_light() {
     }
 }
 
-/// (With `TEQUILA_LIGHT_PROGRAMS`: other programs too, a list of files. With `TEQUILA_LIGHT_SPEED` one speed alone.)
+/// (With `RSSTUDIO_LIGHT_PROGRAMS`: other programs too, a list of files. With `RSSTUDIO_LIGHT_SPEED` one speed alone.)
 #[test]
 #[ignore = "needs the pack of the game's programs"]
 fn what_a_vehicle_leaves_beside_the_packs_own() {
@@ -477,10 +477,10 @@ fn what_a_vehicle_leaves_beside_the_packs_own() {
     let new = pack.program(LIGHT, super::Stage::Compute).unwrap().code;
     let old = pack.alternate(LIGHT, super::Stage::Compute, &new).unwrap();
     let mut all = vec![("title".to_owned(), old.to_vec(), 8), ("ours".to_owned(), ours().to_vec(), 4)];
-    for file in std::env::var("TEQUILA_LIGHT_PROGRAMS").unwrap_or_default().split(';').filter(|f| !f.is_empty()) {
+    for file in std::env::var("RSSTUDIO_LIGHT_PROGRAMS").unwrap_or_default().split(';').filter(|f| !f.is_empty()) {
         all.push((file.rsplit(['/', '\\']).next().unwrap().to_owned(), std::fs::read(file).unwrap(), 4));
     }
-    let speed_alone = std::env::var("TEQUILA_LIGHT_SPEED").ok().and_then(|s| s.parse::<f32>().ok());
+    let speed_alone = std::env::var("RSSTUDIO_LIGHT_SPEED").ok().and_then(|s| s.parse::<f32>().ok());
     for (speed, step) in
         [(32.0, 0.0), (32.0, 2.0), (8.0, 0.0), (8.0, 2.0), (3.0, 0.0)].into_iter().filter(|(s, _)| speed_alone.is_none_or(|a| a == *s))
     {

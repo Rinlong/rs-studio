@@ -8,7 +8,7 @@
 //! - `LARP_DIV4_PATCH` (on): a division by what is always 4 is a shift.
 //! - `LARP_RT_COLLECTOR_PREFETCH` (on): hint at the fourth following record within the current RT segment.
 //!
-//! From Tequila (`apps/larp/src/title_opt.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Not here: its cache in front of the pipelines' table
+//! From R&S Studio (`apps/larp/src/title_opt.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Not here: its cache in front of the pipelines' table
 //! (the renderer replaces that table, `render::engine`) and `LARP_FAST_TANF` (not exact).
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -241,9 +241,9 @@ mod priority_scan {
         }
 
         #[test]
-        #[ignore = "requires TEQUILA_TEST_PROGRAM or LARP_PRIORITY_SCAN_TEST_IMAGE pointing at the retail image"]
+        #[ignore = "requires RSSTUDIO_TEST_PROGRAM or LARP_PRIORITY_SCAN_TEST_IMAGE pointing at the retail image"]
         fn priority_scan_matches_retail() {
-            let path = std::env::var_os("LARP_PRIORITY_SCAN_TEST_IMAGE").or_else(|| std::env::var_os("TEQUILA_TEST_PROGRAM")).expect("retail image path");
+            let path = std::env::var_os("LARP_PRIORITY_SCAN_TEST_IMAGE").or_else(|| std::env::var_os("RSSTUDIO_TEST_PROGRAM")).expect("retail image path");
             let image = std::fs::read(path).expect("read retail image");
             assert_eq!(blake3::hash(&image).to_hex().as_str(), crate::title::BUILD);
             let info = larp_pe::ImageInfo::parse(&image).unwrap();
@@ -530,9 +530,9 @@ mod rt_collector {
     core::arch::global_asm!(
         r"
         .text
-        .globl tequila_rt_collector_prefetch_begin
-        .globl tequila_rt_collector_prefetch_end
-    tequila_rt_collector_prefetch_begin:
+        .globl rsstudio_rt_collector_prefetch_begin
+        .globl rsstudio_rt_collector_prefetch_end
+    rsstudio_rt_collector_prefetch_begin:
         mov [rsp + 0xa8], rcx
         mov ecx, r15d
         sub ecx, ebp
@@ -547,20 +547,20 @@ mod rt_collector {
         mov rcx, [rsp + 0xa8]
         test rcx, rcx
         ret
-    tequila_rt_collector_prefetch_end:
+    rsstudio_rt_collector_prefetch_end:
         ",
         lookahead = const LOOKAHEAD,
         lookahead_bytes = const LOOKAHEAD * RECORD_BYTES,
     );
 
     unsafe extern "C" {
-        static tequila_rt_collector_prefetch_begin: u8;
-        static tequila_rt_collector_prefetch_end: u8;
+        static rsstudio_rt_collector_prefetch_begin: u8;
+        static rsstudio_rt_collector_prefetch_end: u8;
     }
 
     fn stub() -> &'static [u8] {
-        let begin = &raw const tequila_rt_collector_prefetch_begin;
-        let end = &raw const tequila_rt_collector_prefetch_end;
+        let begin = &raw const rsstudio_rt_collector_prefetch_begin;
+        let end = &raw const rsstudio_rt_collector_prefetch_end;
         // SAFETY: both symbols delimit the single immutable assembly routine above.
         unsafe { std::slice::from_raw_parts(begin, end.addr() - begin.addr()) }
     }

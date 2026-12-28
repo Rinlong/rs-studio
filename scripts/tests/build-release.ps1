@@ -1,10 +1,9 @@
-# Run with Windows PowerShell and Python 3.10+. No Cargo, DXC, NSIS or network required.
+# Windows packaging test. Use the same Agility SDK as the release build.
+# No Cargo, DXC, NSIS or network required.
 $ErrorActionPreference = 'Stop'
 $temp = [IO.Path]::GetTempPath()
-$fixture = Join-Path $temp ('vodka-package-[local]-' + [guid]::NewGuid().ToString('N'))
+$fixture = Join-Path $temp ('rsstudio-package-[local]-' + [guid]::NewGuid().ToString('N'))
 $packager = Join-Path $fixture 'scripts\build-release.ps1'
-$mirror = Join-Path $PSScriptRoot '..\publish-mirror.ps1'
-$mirrorArgs = @{ Tag = 'v1.2.3'; Dist = Join-Path $fixture 'dist'; CheckAssets = $true }
 $target = Join-Path $fixture 'target'
 
 function Set-FixtureFile([string]$Name, [string]$Content) {
@@ -17,16 +16,6 @@ function Set-FixtureFile([string]$Name, [string]$Content) {
 function git {
     if ($args[2] -eq 'rev-parse') { return 'a' * 40 }
     & git.exe @args
-}
-
-function Assert-MirrorFailure([string]$Pattern) {
-    try {
-        & $mirror @mirrorArgs
-    } catch {
-        if ($_.Exception.Message -notmatch $Pattern) { throw }
-        return
-    }
-    throw "Expected mirror asset validation to fail with '$Pattern'."
 }
 
 function Assert-PackageFailure([string]$Pattern) {
@@ -42,22 +31,24 @@ function Assert-PackageFailure([string]$Pattern) {
 try {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $packager))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-release.ps1') -Destination $packager
-    foreach ($file in @('LICENSE', 'README.md', 'scripts/get-runtimes.ps1', 'crates/larp-ultrawide/CREDITS.txt',
+    foreach ($file in @('LICENSE', 'ATTRIBUTION.md', 'README.md', 'README.vi.md', 'launcher/src-tauri/src/pcsetup.rs',
+        'native/third-party/libdeflate-1.27/COPYING', 'native/third-party/opus-1.5.2/COPYING', 'third-party/renodx/LICENSE', 'scripts/get-runtimes.ps1', 'crates/larp-ultrawide/CREDITS.txt',
         'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt')) {
         Set-FixtureFile $file 'fixture'
     }
-    $package = 'name = "larp-launcher"' + "`n" + 'version = "1.2.3"'
+    $package = 'name = "rinphetamin-launcher"' + "`n" + 'version = "1.2.3"'
     $lock = 'launcher/src-tauri/Cargo.lock'
     Set-FixtureFile 'launcher/src-tauri/Cargo.toml' "[package]`n$package"
     Set-FixtureFile $lock "version = 4`n[[package]]`n$package"
     Set-FixtureFile 'launcher/package.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'launcher/src-tauri/tauri.conf.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.2.3 - Example"
-    $linux = @('linux/setup.sh', 'linux/run.sh', 'linux/common.sh', 'linux/README.md')
-    foreach ($file in $linux) { Set-FixtureFile $file 'fixture' }
-    Set-FixtureFile 'linux/build.sh' 'source only'
-    Set-FixtureFile 'linux/launcher.py' 'print(1)'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\linux\package.py') -Destination (Join-Path $fixture 'linux\package.py')
+    Set-FixtureFile 'Cargo.toml' 'version = "1.2.3"'
+    Set-FixtureFile 'native/crates/rinphetamin-overlay/Cargo.toml' 'version = "1.2.3"'
+    $sdk = $env:RSSTUDIO_D3D12CORE
+    if (-not $sdk) { $sdk = Join-Path $PSScriptRoot '..\..\D3D12\D3D12Core.dll' }
+    Set-FixtureFile 'D3D12/LICENSE.txt' 'fixture'
+    Copy-Item -LiteralPath $sdk -Destination (Join-Path $fixture 'D3D12\D3D12Core.dll')
     $rust = 'crates/larp-gpu/src/retired_shaders.rs'
     $list = 'const RETIRED: &[&str] = &['
     Set-FixtureFile $rust ($list + " // ignored`n" + '"aaaaaaaaaaaaaaaa.pixel",];')
@@ -69,9 +60,11 @@ try {
     }
     Set-FixtureFile "target/$odName" ('2' * 32)
     Set-FixtureFile 'target/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil' 'unrelated'
-    $id = 'VODKA-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
-    Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/vodka.exe' $id
-    Set-FixtureFile 'target/launcher/release/larp-launcher.exe' $id
+    $id = 'RSSTUDIO-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
+    Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/rinphetamin.exe' $id
+    Set-FixtureFile 'target/launcher/release/rinphetamin-launcher.exe' $id
+    Set-FixtureFile 'target/native/x86_64-pc-windows-msvc/release/rinphetamin_native.dll' $id
+    Set-FixtureFile 'target/native/x86_64-pc-windows-msvc/release/rinphetamin-native.exe' 'fixture'
     & git.exe init --quiet $fixture
     if ($LASTEXITCODE) { throw 'Fixture git init failed.' }
     # Ignore only the baseline files and outputs. New inputs must remain visible.
@@ -79,18 +72,17 @@ try {
         ForEach-Object { $_.FullName.Substring($fixture.Length).Replace('\', '/') }
     Set-FixtureFile '.git/info/exclude' (($baseline + '/dist/') -join "`n")
     foreach ($i in 1..7) { Set-FixtureFile "launcher/src-tauri/icons/icon-$i.png" 'draft' }
-    Set-FixtureFile 'dist/VODKA-Setup.exe' 'old installer'
-    Set-FixtureFile 'dist/vodka-win64.zip' 'old zip'
-    Set-FixtureFile 'dist/vodka-win64/README.md' 'old folder'
-    $setup = Join-Path $fixture 'dist\VODKA-Setup.exe'
-    $zip = Join-Path $fixture 'dist\vodka-win64.zip'
-    # A missing installer tool must be diagnosed before checking an absent
-    # binary, even in a checkout whose name contains wildcard characters.
+    Set-FixtureFile 'dist/RS-Studio-Setup.exe' 'old installer'
+    Set-FixtureFile 'dist/rs-studio-win64.zip' 'old zip'
+    Set-FixtureFile 'dist/rs-studio-win64/README.md' 'old folder'
+    $setup = Join-Path $fixture 'dist\RS-Studio-Setup.exe'
+    $zip = Join-Path $fixture 'dist\rs-studio-win64.zip'
+    # A missing installer tool must be diagnosed before publishing.
     $oldNsis = $env:MAKENSIS
     try {
         $env:MAKENSIS = 'missing-' + [guid]::NewGuid().ToString('N') + '.exe'
         try {
-            & $packager -TargetDir (Join-Path $fixture 'missing') -SkipBuild
+            & $packager -TargetDir $target -SkipBuild
             throw 'Expected the installer preflight to fail.'
         } catch {
             if ($_.Exception.Message -notmatch 'MAKENSIS points to') { throw }
@@ -101,16 +93,16 @@ try {
     }
 
     $handle = [IO.File]::Open($setup, 'Open', 'Read', 'None')
-    try { Assert-PackageFailure 'VODKA-Setup\.exe' } finally { $handle.Dispose() }
+    try { Assert-PackageFailure 'RS-Studio-Setup\.exe' } finally { $handle.Dispose() }
     if ([IO.File]::ReadAllText($zip) -ne 'old zip') { throw 'Published zip with locked installer.' }
-    if ([IO.File]::ReadAllText((Join-Path $fixture 'dist\vodka-win64\README.md')) -ne 'old folder') {
+    if ([IO.File]::ReadAllText((Join-Path $fixture 'dist\rs-studio-win64\README.md')) -ne 'old folder') {
         throw 'Did not restore the previous folder with locked installer.'
     }
     & {
         # Dot-source only the fixture copy, in an isolated scope, to exercise
         # the real environment helper without invoking cargo, pnpm or NSIS.
         . $packager -TargetDir $target -SkipBuild -SkipInstaller
-        $key = 'VODKA_FIXTURE_' + [guid]::NewGuid().ToString('N')
+        $key = 'RSSTUDIO_FIXTURE_' + [guid]::NewGuid().ToString('N')
         try {
             Invoke-Build $fixture @{ $key = '1' } {
                 if ([Environment]::GetEnvironmentVariable($key) -ne '1') { throw 'Variable not set.' }
@@ -134,11 +126,13 @@ try {
     }
     if (Test-Path -LiteralPath $setup) { throw 'Stale installer survived.' }
     $sums = [IO.File]::ReadAllText((Join-Path $fixture 'dist\SHA256SUMS.txt')).Trim()
-    if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  vodka-win64.zip") { throw 'Incorrect sums.' }
+    if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  rs-studio-win64.zip") { throw 'Incorrect sums.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        $scripts = @($archive.Entries.FullName -like 'linux/*')
-        if (Compare-Object $linux $scripts) { throw "Unexpected Linux files: $scripts" }
+        foreach ($name in 'rinphetamin.exe', 'rinphetamin-launcher.exe', 'native/rinphetamin_native.dll',
+            'native/rinphetamin-native.exe', 'native/D3D12/D3D12Core.dll', 'ATTRIBUTION.md') {
+            if (-not $archive.GetEntry($name)) { throw "Missing release file: $name" }
+        }
         $shaders = @($archive.Entries.FullName -like 'shader-replace/*')
         $expected = @('shader-replace/bbbbbbbbbbbbbbbb.compute.dxil', "shader-replace/$shadow.dxil", $odName)
         if (Compare-Object $expected $shaders) {
@@ -150,32 +144,10 @@ try {
         } finally { $reader.Dispose() }
     } finally { $archive.Dispose() }
 
-    # An old archive on disk must not join a Windows-only mirror upload.
-    $linuxName = 'vodka-linux-x86_64.tar.gz'
-    $linuxArchive = Join-Path $fixture "dist\$linuxName"
-    Set-FixtureFile "dist/$linuxName" 'old archive'
-    $assets = @(& $mirror @mirrorArgs)
-    if (Compare-Object @('vodka-win64.zip', 'SHA256SUMS.txt') $assets) { throw "Unexpected Windows assets: $assets" }
-
-    & $packager -TargetDir $target -SkipBuild -SkipInstaller -WithLinux
-    $sums = @(Get-Content -LiteralPath (Join-Path $fixture 'dist\SHA256SUMS.txt'))
-    $expectedSums = @(
-        "$((Get-FileHash -LiteralPath $zip).Hash)  vodka-win64.zip"
-        "$((Get-FileHash -LiteralPath $linuxArchive).Hash)  $linuxName"
-    )
-    if (Compare-Object $expectedSums $sums) { throw "Incorrect combined sums: $sums" }
-    $assets = @(& $mirror @mirrorArgs)
-    if (Compare-Object @('vodka-win64.zip', $linuxName, 'SHA256SUMS.txt') $assets) { throw "Unexpected combined assets: $assets" }
-    $entries = @(python -B -c "import sys, tarfile; print(*tarfile.open(sys.argv[1]).getnames(), sep='\n')" $linuxArchive)
-    if ($LASTEXITCODE -or 'vodka/vodka-launcher' -notin $entries -or "vodka/$odName" -notin $entries -or
-        'vodka/linux/launcher.py' -notin $entries -or 'vodka/vodka-launcher.exe' -in $entries) {
-        throw "Incorrect Linux archive: $entries"
-    }
-    [IO.File]::Delete($linuxArchive)
-    Assert-MirrorFailure 'Missing .*vodka-linux-x86_64\.tar\.gz'
-    # A valid ZIP digest elsewhere in SHA256SUMS.txt must not validate this archive.
-    Copy-Item -LiteralPath $zip -Destination $linuxArchive
-    Assert-MirrorFailure 'does not match vodka-linux-x86_64\.tar\.gz'
+    # A launcher from another build must not be published with this core.
+    Set-FixtureFile 'target/launcher/release/rinphetamin-launcher.exe' ($id.Replace('20260101', '20260102'))
+    Assert-PackageFailure 'rinphetamin-launcher.exe has build ID'
+    Set-FixtureFile 'target/launcher/release/rinphetamin-launcher.exe' $id
 
     $odPath = Join-Path $fixture "target/$odName"
     Remove-Item -LiteralPath $odPath
@@ -188,17 +160,16 @@ try {
     [IO.File]::SetLastWriteTimeUtc($odPath, [DateTime]::UtcNow.AddDays(-1))
     Assert-PackageFailure 'nvidia-od.*incomplete or stale'
     Set-FixtureFile "target/$odName" ('2' * 32)
-    $extra = 'dist/vodka-win64/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil'
+    $extra = 'dist/rs-studio-win64/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil'
     Set-FixtureFile $extra 'user file'
     Assert-PackageFailure 'Move .*nvidia-od.*bbbbbbbbbbbbbbbb'
     Remove-Item -LiteralPath (Join-Path $fixture $extra)
     & $packager -TargetDir $target -SkipBuild -SkipInstaller
-    if (Test-Path -LiteralPath $linuxArchive) { throw 'Stale Linux package survived.' }
 
     Set-FixtureFile $lock ("[[package]]`n$package" -replace '1\.2\.3', '1.2.4')
     Assert-PackageFailure 'Versions disagree: .*Cargo\.lock=1\.2\.4'
-    Set-FixtureFile $lock ("[[package]]`n$package" -replace 'larp-launcher', 'other')
-    Assert-PackageFailure 'Expected one larp-launcher package'
+    Set-FixtureFile $lock ("[[package]]`n$package" -replace 'rinphetamin-launcher', 'other')
+    Assert-PackageFailure 'Expected one rinphetamin-launcher package'
     Set-FixtureFile $lock "[[package]]`n$package"
     Set-FixtureFile 'launcher/package.json' '{}'
     Assert-PackageFailure 'Versions disagree'

@@ -825,7 +825,7 @@ impl Profile {
 
     pub(crate) fn as_str(self) -> &'static str {
         match self {
-            Profile::Darner => "tequila",
+            Profile::Darner => "rsstudio",
             Profile::Modern => "modern",
             Profile::Classic => "classic",
             Profile::Custom => "custom",
@@ -844,7 +844,7 @@ impl Profile {
     pub(crate) fn parse(text: &str) -> Option<Profile> {
         match text.trim().to_ascii_lowercase().as_str() {
             "modern" | "default" => Some(Profile::Modern),
-            "tequila" => Some(Profile::Darner),
+            "rsstudio" => Some(Profile::Darner),
             "classic" => Some(Profile::Classic),
             "custom" => Some(Profile::Custom),
             _ => None,

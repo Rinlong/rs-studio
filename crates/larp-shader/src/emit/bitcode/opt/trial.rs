@@ -1,9 +1,9 @@
 ﻿//! Rollback-safe trial rewrites. Ported from larp-more-better v0.6.3
-//! `opt/trial.rs` (GPL-3.0-or-later) for Tequila DXIL.
+//! `opt/trial.rs` (GPL-3.0-or-later) for R&S Studio DXIL.
 //!
 //! A speculative rewrite runs on the module itself after a [`Mark`] of what
 //! it may change; a rewrite that reports no change, or that leaves SSA the
-//! writer would reject ([`Module::ssa_check`]), is undone in full. Tequila's
+//! writer would reject ([`Module::ssa_check`]), is undone in full. R&S Studio's
 //! `pairs.rs` keeps its own checker private, so this module carries one that
 //! checks exactly what these passes can break: placement, terminators, phi
 //! predecessors and dominance of every read.

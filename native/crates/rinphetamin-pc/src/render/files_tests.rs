@@ -745,7 +745,7 @@ fn a_texture_nothing_names_is_let_go_of_outside_the_books() {
 #[test]
 fn who_needs_a_texture_does_not_wait_for_threads_that_spin() {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadAffinityMask};
-    const ALONE: &str = "TEQUILA_TEST_SPINS";
+    const ALONE: &str = "RSSTUDIO_TEST_SPINS";
     if std::env::var_os(ALONE).is_none() {
         // (In a process of its own: the threads go on until it ends, as in the game, and would beside the other tests.)
         let of_this = ["--exact", "render::files::tests::who_needs_a_texture_does_not_wait_for_threads_that_spin", "--test-threads=1", "--nocapture"];

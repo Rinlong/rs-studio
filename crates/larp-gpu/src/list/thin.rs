@@ -72,7 +72,7 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| {
         let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
         let auto = asked.as_deref() == Some("auto");
-        // Default OFF in Tequila 0.5: a warm-cache A/B on a 5800X3D + RTX 4070
+        // Default OFF in R&S Studio 0.5: a warm-cache A/B on a 5800X3D + RTX 4070
         // (2026-12-19) went from 29.8 to 11.9 hitches/min (141 thin_wait to 0),
         // pacing d95 27.1 to 15.7 ms, CPU prep 9.34 to 7.47 ms, peak VRAM -512 MB,
         // average FPS 25.85 to 26.00 (light scenes lose ~13%). Opt in with
@@ -910,7 +910,7 @@ impl Drop for DetileQueued {
 }
 
 /// `LARP_THIN_EARLY_PRIORITY` (default on; `0`/`off`/`false`/`no` turns it
-/// off). Off since "Restore Tequila 0.2 smoothness defaults" (7a6c7134); back
+/// off). Off since "Restore R&S Studio 0.2 smoothness defaults" (7a6c7134); back
 /// on with [`largest_first`]: a fast drive in 0.5 test5 went from 52 hitches
 /// over 65 ms in ~1 min 45 s to 2 in ~55 s, 99th percentile from 84-133 ms
 /// to 30-40 ms (2026-12-19, i5-14600KF; RAM headroom also differed).
@@ -1393,7 +1393,7 @@ fn tail_boost() -> Option<&'static TailBoost> {
     }).as_ref()
 }
 
-/// Tequila rechecks takeovers every 2 ms. Accumulate only uninterrupted
+/// R&S Studio rechecks takeovers every 2 ms. Accumulate only uninterrupted
 /// timed-out waits on the same owner before granting the 5 ms tail boost.
 #[derive(Default)]
 struct TailWait {
@@ -2732,7 +2732,7 @@ pub(crate) fn submitted_as(this: This) -> This {
     }
 }
 
-/// `LARP_THIN_LARGEST_FIRST` (default on, as in Tequila 0.2/0.3; `0`/`off`/
+/// `LARP_THIN_LARGEST_FIRST` (default on, as in R&S Studio 0.2/0.3; `0`/`off`/
 /// `false`/`no` turns it off). See [`early_priority`].
 fn largest_first() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -2757,7 +2757,7 @@ fn burst_promote() -> bool {
 /// list is as quick as building the ranks.
 const BURST_MIN: usize = 16;
 
-// Adapted from Tequila v0.2.0. Only reorder translation work, never the
+// Adapted from R&S Studio v0.2.0. Only reorder translation work, never the
 // submission slots. Cache each key once as workers advance during the sort.
 fn promote_pending(
     pending: &mut [Arc<Recording>],

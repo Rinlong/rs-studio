@@ -13,7 +13,7 @@
 //! the preferred base `0x140000000`; the image's BLAKE3 hash and the call's
 //! bytes are checked before the hook goes in.
 //!
-//! From Tequila (`crates/larp-hle/src/viewwatch.rs`).
+//! From R&S Studio (`crates/larp-hle/src/viewwatch.rs`).
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};

@@ -69,7 +69,7 @@ The native scene waits for 60 consecutive player ticks and counts the 60th towar
 ## What to compare on the next run
 
 Compare the same phase and settings over several launches. Estimates below overlap and are unverified in play.
-Paths below are relative to `native/crates/tequila-pc/src`.
+Paths below are relative to `native/crates/rinphetamin-pc/src`.
 
 | Change | Estimated saving | Log evidence |
 |---|---|---|

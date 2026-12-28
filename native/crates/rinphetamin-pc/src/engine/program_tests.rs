@@ -1,4 +1,4 @@
-//! Against the game's program itself, which is only read: `TEQUILA_TEST_PROGRAM=<its exe>`. It is laid out in memory as Windows would, and every
+//! Against the game's program itself, which is only read: `RSSTUDIO_TEST_PROGRAM=<its exe>`. It is laid out in memory as Windows would, and every
 //! change of [`super::install`] goes in, in its order: so the bytes at each place are those the change expects, and no two of them want the same.
 //! None of its code runs.
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc};
@@ -10,7 +10,7 @@ pub(crate) struct Laid {
 }
 
 pub(crate) fn lay_out() -> Laid {
-    let file = std::fs::read(std::env::var_os("TEQUILA_TEST_PROGRAM").expect("TEQUILA_TEST_PROGRAM")).unwrap();
+    let file = std::fs::read(std::env::var_os("RSSTUDIO_TEST_PROGRAM").expect("RSSTUDIO_TEST_PROGRAM")).unwrap();
     assert_eq!(blake3::hash(&file).to_hex().as_str(), crate::title::BUILD, "another build of the game");
     laid_out(&file)
 }
@@ -53,7 +53,7 @@ fn relocate(file: &[u8], info: &larp_pe::ImageInfo, base: usize) {
     }
 }
 
-/// What the changes say of themselves (`TEQUILA_TEST_LOG=1`, `--nocapture`).
+/// What the changes say of themselves (`RSSTUDIO_TEST_LOG=1`, `--nocapture`).
 struct Print;
 
 impl tracing::Subscriber for Print {
@@ -123,10 +123,10 @@ const CHANGED: &[(usize, &str)] = &[
 ];
 
 #[test]
-#[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+#[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
 fn every_change_of_the_engine_fits_the_program_and_the_others() {
     // (Only if it is asked for: without a log the changes must go in as well.)
-    if std::env::var_os("TEQUILA_TEST_LOG").is_some() {
+    if std::env::var_os("RSSTUDIO_TEST_LOG").is_some() {
         let _ = tracing::subscriber::set_global_default(Print);
     }
     let laid = lay_out();

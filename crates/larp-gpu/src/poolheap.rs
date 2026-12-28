@@ -858,7 +858,7 @@ impl AliasPolicy {
 
     /// [`Self::sharing`] with `kept` members (RR guide targets) given memory
     /// of their own as well as [`Self::own`]'s formats. Adapted from
-    /// tequila-smooth Wave 13F, GPL-3.0-or-later.
+    /// the smooth branch Wave 13F, GPL-3.0-or-later.
     fn sharing_kept(
         &self,
         formats: &[i32],
@@ -950,7 +950,7 @@ impl AliasPolicy {
     /// [`Self::fits`] for automatic isolation's `protected_bytes`, crediting
     /// `draining_bytes` of superseded alias-pool heaps that WDDM's `used`
     /// still counts on a replacement ([`draining_alias_pool_bytes`]).
-    /// Adapted from tequila-smooth Wave 12E, after NEAT v0.2.0 0b50429,
+    /// Adapted from the smooth branch Wave 12E, after NEAT v0.2.0 0b50429,
     /// GPL-3.0-or-later.
     fn fits_isolation(&self, memory: Option<crate::cardmem::Figures>, protected_bytes: u64, draining_bytes: u64) -> bool {
         let adjusted = memory.map(|f| crate::cardmem::Figures { used: f.used.saturating_sub(draining_bytes), ..f });
@@ -963,7 +963,7 @@ impl AliasPolicy {
 /// back into WDDM headroom so the switch does not strip automatic
 /// `R11G11B10_FLOAT` isolation (the old pool's heaps go once the new layout
 /// replaces them). The first placement has nothing to drain. Adapted from
-/// tequila-smooth Wave 12E, after NEAT v0.2.0 0b50429, GPL-3.0-or-later.
+/// the smooth branch Wave 12E, after NEAT v0.2.0 0b50429, GPL-3.0-or-later.
 fn draining_alias_pool_bytes(placement: u64, live_pool_bytes: u64, last_held_bytes: u64) -> u64 {
     if placement > 1 { live_pool_bytes.max(last_held_bytes) } else { 0 }
 }
@@ -1001,7 +1001,7 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
             // a committed allocation for *every* member on an 8 GiB card,
             // and never drop the protection altogether either: the retry
             // with `own: Vec::new()` let the scene colour be partly
-            // overwritten again (Tequila 0.3.0 feedback, vs LMB v0.6.1).
+            // overwritten again (R&S Studio 0.3.0 feedback, vs LMB v0.6.1).
             let fallback = policy.degraded();
             tracing::warn!(
                 whole_formats = ?fallback.whole,
@@ -1178,7 +1178,7 @@ fn try_layout(
                 // cross-format HDR float pairs apart as well: RDNA 2's opaque
                 // layouts fringe the same way through a partial overlap
                 // (`LARP_ALIAS_HDR_PAIRS=0` restores 0.4.3). Adapted from
-                // tequila-smooth Wave 13F, after NEAT c2e2353, GPL-3.0-or-later.
+                // the smooth branch Wave 13F, after NEAT c2e2353, GPL-3.0-or-later.
                 (is_shoreline_float_pair(&a.desc, &b.desc)
                     && incompatible_float_alias((&a.desc, a.bytes), (&b.desc, b.bytes), common_bytes(a, b)))
                     || (placed_hdr_pairs()
@@ -1578,7 +1578,7 @@ impl TileHeap {
 /// W5A (kept): a texture's tiles over pages it does not share (and the
 /// host's extra tiles, which stand for none) never land on the live tiles
 /// of another texture because the two shared one unrelated page. Adapted
-/// from larp-more-better v0.6.1 (`1ba3715`, GPL-3.0-or-later): Tequila's
+/// from larp-more-better v0.6.1 (`1ba3715`, GPL-3.0-or-later): R&S Studio's
 /// tiled packer had dropped both the covered-page check and the pair
 /// budget, so members on disjoint halves of one page shared its tile.
 fn tile_layout(sizes: &[(u64, u64)], rules: &Tiles) -> (Vec<u64>, Vec<Option<Vec<u32>>>, u64) {
@@ -2055,7 +2055,7 @@ fn placed_hdr_pairs() -> bool {
 /// `LARP_ALIAS_RR_GUIDES=0`. Aliased by a later transient target, a guide
 /// read back UNDEFINED and RR fell back to SR every other frame on 16 GB
 /// cards ("dirty face", RR<->SR flapping). Adapted from larp-more-better
-/// v0.7.0 Hotfix 1 via tequila-smooth Wave 13F, GPL-3.0-or-later.
+/// v0.7.0 Hotfix 1 via the smooth branch Wave 13F, GPL-3.0-or-later.
 fn rr_guides_isolated() -> bool {
     static OFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
         std::env::var("LARP_ALIAS_RR_GUIDES").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"))
@@ -2159,7 +2159,7 @@ fn whole_in_tiles(desc: &D3D12_RESOURCE_DESC, tier: i32) -> bool {
 
 /// [`incompatible_tiled_2d_pair`], and two more writable texture pairs whose
 /// opaque host layouts differ, so a partial overlap rewrites bytes the title
-/// still reads (Tequila 0.3.0 feedback): two `R16G16B16A16_FLOAT` render
+/// still reads (R&S Studio 0.3.0 feedback): two `R16G16B16A16_FLOAT` render
 /// targets or UAVs of different shapes, and any writable volume (3D)
 /// against another writable texture. Identical shapes over the very same
 /// bytes still alias whole.
@@ -2596,7 +2596,7 @@ mod overlap_tests {
         assert_eq!(top, 3);
     }
 
-    /// Tequila 0.3.0 feedback vs LMB v0.6.1: two members on disjoint bytes
+    /// R&S Studio 0.3.0 feedback vs LMB v0.6.1: two members on disjoint bytes
     /// of one page share that page but must never share its host tile.
     #[test]
     fn members_on_disjoint_bytes_of_one_page_never_share_its_tile() {

@@ -11,7 +11,7 @@ pub(crate) fn enabled(var: &str) -> bool {
 }
 
 pub(crate) fn enabled_by_default(var: &str) -> bool {
-    // Opt-out render options validated on Tequila v0.2.0.
+    // Opt-out render options validated on R&S Studio v0.2.0.
     !std::env::var(var).is_ok_and(|v| opts_out(&v))
 }
 
@@ -386,7 +386,7 @@ impl Limits {
     /// Before `LARP_HOST_BOUNDED_REAP`.
     const WIDE: Self = Self { slice: 256, objects: 16_384, bytes: 64 << 20 };
     /// 64-object passes, 12288 objects or 64 MiB waiting (larp-more-better's
-    /// completion reaper watermarks, the object count tripled for Tequila
+    /// completion reaper watermarks, the object count tripled for R&S Studio
     /// 0.3.0: an ADS zoom or a Vice City fly-in retires thousands of small
     /// mip textures at once, and past 4096 the rest went to WDDM `Release`
     /// inline on the render thread).

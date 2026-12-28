@@ -1,5 +1,5 @@
 //! What is added to the level at which surfaces are read (`LARP_MIP_BIAS`): the scene has fewer pixels than the screen under an upscaler, and textures
-//! would be read a level too coarse for it. From Tequila's `mip_bias.rs` and `sampler.rs`, in part after larp-more-better v0.7.0 (GPL-3.0-or-later).
+//! would be read a level too coarse for it. From R&S Studio's `mip_bias.rs` and `sampler.rs`, in part after larp-more-better v0.7.0 (GPL-3.0-or-later).
 //!
 //! The engine has marked some of its samplers for its own upscaler with a second number below nought. That is made softer, whatever the mode, and
 //! nothing comes on top of it but a number the player chose.
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(added(STABLE, None, 0.25, 0.5), 0.5);
     }
 
-    /// The numbers of Tequila's own test.
+    /// The numbers of R&S Studio's own test.
     #[test]
     fn what_the_engine_marked_is_made_softer() {
         for (part, second, plain, guide) in

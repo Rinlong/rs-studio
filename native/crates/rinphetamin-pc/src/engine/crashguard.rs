@@ -1,6 +1,6 @@
 //! A guard for the supported build against a child entity that no longer exists.
 //!
-//! From Tequila (`crates/larp-hle/src/crashguard.rs`), adapted from larp-more-better v0.6.3 (`af6892c`, GPL-3.0-or-later).
+//! From R&S Studio (`crates/larp-hle/src/crashguard.rs`), adapted from larp-more-better v0.6.3 (`af6892c`, GPL-3.0-or-later).
 //!
 //! The title's composite entity (children in an array at `+0x170`, their
 //! count at `+0x16c`) passes its state on to each child with a virtual call

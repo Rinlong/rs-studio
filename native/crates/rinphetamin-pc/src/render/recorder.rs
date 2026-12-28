@@ -171,7 +171,7 @@ const EXPOSURE_SUMS: u64 = 0x214c_ae4f_6e1e_f745;
 
 /// Whether that is this program. The one in front of it (`d511f57ab09c0a90`) empties the histogram, and the engine says no wait between them: a card that
 /// runs both at once empties it behind the sums, and with nothing in it the exposure rises to its end. The picture is white all over then (tried with
-/// the sums left out). Whether that is the glare some players have in Series S is not known. As in Tequila (`EXPOSURE_HISTOGRAM_SUMS` in
+/// the sums left out). Whether that is the glare some players have in Series S is not known. As in R&S Studio (`EXPOSURE_HISTOGRAM_SUMS` in
 /// `crates/larp-gpu/src/draw.rs`, after larp-more-better v0.6.1); the switch is the same (`LARP_EXPOSURE_UAV_BARRIER=0`: as the engine has it).
 pub(super) fn sums_exposure(program: Option<u64>) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -3306,7 +3306,7 @@ impl Recorder {
     }
 
     /// The card's address of a copy of an entry's constants with noughts behind them up to byte `end`, made once a list, for a program that reads so
-    /// far: the console gives noughts there, and a root view of a PC's card whatever lies there. 0: only the card has them. (From Tequila's
+    /// far: the console gives noughts there, and a root view of a PC's card whatever lies there. 0: only the card has them. (From R&S Studio's
     /// `crates/larp-gpu/src/draw.rs`, GPL-3.0-or-later.) `LARP_CBV_PAD=0`: they are read as they lie.
     #[cold]
     unsafe fn longer(&mut self, n: usize, i: usize, entry: u32, end: u32) -> u64 {

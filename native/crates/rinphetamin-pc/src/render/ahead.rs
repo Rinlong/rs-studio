@@ -36,7 +36,7 @@ const LISTS: usize = 256 << 10;
 const WAITING: usize = 1024;
 type Set<T> = HashSet<T, BuildHasherDefault<Sum>>;
 
-/// What was drawn with on Tequila's own long drives through the map, by the classic version and this one: names ([`name_of`]) and nothing else, sixteen
+/// What was drawn with on R&S Studio's own long drives through the map, by the classic version and this one: names ([`name_of`]) and nothing else, sixteen
 /// bytes each, what was drawn with in the most runs in front. Whoever goes somewhere new, and fast, would wait for the disk at every other street
 /// without it. (Written by the test `what_was_drawn_with_is_written_down_for_others`. The idea is LarpSandwich Native's `often.bin`, by MochaMishu,
 /// GPL-3.0-or-later; the names are our own.)
@@ -434,12 +434,12 @@ mod tests {
         }
     }
 
-    /// The pipelines, and what a run drew with. `TEQUILA_TEST_KEPT`: the folder of a run's kept pipelines. Only the list of what it drew with is read
+    /// The pipelines, and what a run drew with. `RSSTUDIO_TEST_KEPT`: the folder of a run's kept pipelines. Only the list of what it drew with is read
     /// there. The compiled ones are the tests' own, in a folder that stays: a process with another build of Direct3D than the game's would empty the
     /// game's ([`super::super::compiled`]). The first run compiles them, the next has them from disk.
     fn of_a_run(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> (Pipelines, Vec<Wanted>) {
-        let of_run = std::path::PathBuf::from(std::env::var("TEQUILA_TEST_KEPT").unwrap_or_else(|_| r"WORK\Larp\cache-h5g\pipelines\pc".into()));
-        let folder = std::env::temp_dir().join("tequila-kept-alive");
+        let of_run = std::path::PathBuf::from(std::env::var("RSSTUDIO_TEST_KEPT").unwrap_or_else(|_| r"WORK\Larp\cache-h5g\pipelines\pc".into()));
+        let folder = std::env::temp_dir().join("rsstudio-kept-alive");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::copy(of_run.join(FILE), folder.join(FILE)).expect("the list of a run");
         let head = crate::render::compiled::card(device).unwrap();
@@ -449,18 +449,18 @@ mod tests {
         (Pipelines::with(device, pack, 8, Some(compiled)).unwrap(), drawn)
     }
 
-    /// `TEQUILA_TEST_MOST`: so many pipelines, 500 after the other; `TEQUILA_TEST_ALIVE`: so many states stay. (See [`of_a_run`].)
+    /// `RSSTUDIO_TEST_MOST`: so many pipelines, 500 after the other; `RSSTUDIO_TEST_ALIVE`: so many states stay. (See [`of_a_run`].)
     #[test]
     #[ignore = "needs the pack and the list a run of the game kept"]
     fn what_a_pipeline_costs_that_is_kept_alive() {
         let number = |name: &str, or: usize| std::env::var(name).map_or(or, |v| v.parse().expect("a number"));
         let gpu = crate::render::testgpu::Gpu::get().expect("a card");
         let (pipelines, drawn) = of_a_run(&gpu.device);
-        let pipelines = pipelines.at_most(number("TEQUILA_TEST_ALIVE", KEPT));
+        let pipelines = pipelines.at_most(number("RSSTUDIO_TEST_ALIVE", KEPT));
         let before = memory(&gpu.device);
         println!("{} drawn with, {} may stay; before: {:.0} MiB of ordinary memory, {:.0} on the card", drawn.len(), pipelines.most(), before.0, before.1);
         let mut count = 0;
-        for some in drawn[..drawn.len().min(number("TEQUILA_TEST_MOST", 500))].chunks(500) {
+        for some in drawn[..drawn.len().min(number("RSSTUDIO_TEST_MOST", 500))].chunks(500) {
             let began = Instant::now();
             let made: Vec<_> = some.iter().map(|(p, quad)| pipelines.get(p, *quad)).collect();
             made.iter().for_each(|m| {
@@ -494,14 +494,14 @@ mod tests {
     }
 
     /// What the first set of a state costs whoever records a draw, and whether it is less when somebody has set it before in a list that is never sent.
-    /// `TEQUILA_TEST_MOST`: of so many pipelines. (See [`of_a_run`]: the second run says it, with all of them from disk.)
+    /// `RSSTUDIO_TEST_MOST`: of so many pipelines. (See [`of_a_run`]: the second run says it, with all of them from disk.)
     #[test]
     #[ignore = "needs the pack and the list a run of the game kept"]
     fn what_the_first_set_of_a_state_costs() {
         use windows::Win32::Graphics::Direct3D12::*;
         let gpu = crate::render::testgpu::Gpu::get().expect("a card");
         let (pipelines, drawn) = of_a_run(&gpu.device);
-        let most = std::env::var("TEQUILA_TEST_MOST").map_or(900, |v| v.parse().expect("a number"));
+        let most = std::env::var("RSSTUDIO_TEST_MOST").map_or(900, |v| v.parse().expect("a number"));
         let pipelines = pipelines.at_most(4 * KEPT);
         let made: Vec<_> = drawn.iter().take(most).map(|(p, quad)| pipelines.get(p, *quad)).collect();
         made.iter().for_each(|m| _ = m.wait(Duration::from_secs(120)));
@@ -554,7 +554,7 @@ mod tests {
     }
 
     /// Whether a set waits for what another thread does with the driver: sets others for the first time, or makes pipelines (a run that has them on disk,
-    /// and one that compiles them). `TEQUILA_TEST_MOST`: so many are made beside it, twice. The first 900 of the list are there already.
+    /// and one that compiles them). `RSSTUDIO_TEST_MOST`: so many are made beside it, twice. The first 900 of the list are there already.
     #[test]
     #[ignore = "needs the pack and the list a run of the game kept"]
     fn what_holds_up_a_set_on_another_thread() {
@@ -564,7 +564,7 @@ mod tests {
         const AT_ONCE: usize = 300;
         let gpu = crate::render::testgpu::Gpu::get().expect("a card");
         let (pipelines, drawn) = of_a_run(&gpu.device);
-        let beside = std::env::var("TEQUILA_TEST_MOST").map_or(150, |v| v.parse().expect("a number"));
+        let beside = std::env::var("RSSTUDIO_TEST_MOST").map_or(150, |v| v.parse().expect("a number"));
         let pipelines = pipelines.at_most(4 * KEPT);
         let made: Vec<_> = drawn.iter().take(900).map(|(p, quad)| pipelines.get(p, *quad)).collect();
         made.iter().for_each(|m| _ = m.wait(Duration::from_secs(120)));
@@ -647,19 +647,19 @@ mod tests {
         println!("{}", pipelines.kept());
     }
 
-    /// How well [`in_order`] knows beforehand what a run will draw with: of all that was ever met (`TEQUILA_TEST_KEPT`: the folder of a run) it is told
-    /// the first `TEQUILA_TEST_MET`, and has to have the others early.
+    /// How well [`in_order`] knows beforehand what a run will draw with: of all that was ever met (`RSSTUDIO_TEST_KEPT`: the folder of a run) it is told
+    /// the first `RSSTUDIO_TEST_MET`, and has to have the others early.
     #[test]
     #[ignore = "needs the lists a run of the game kept"]
     fn what_is_drawn_with_next_stands_early_in_the_order() {
-        let folder = std::path::PathBuf::from(std::env::var("TEQUILA_TEST_KEPT").unwrap_or_else(|_| r"WORK\Larp\cache-h5g\pipelines\pc".into()));
+        let folder = std::path::PathBuf::from(std::env::var("RSSTUDIO_TEST_KEPT").unwrap_or_else(|_| r"WORK\Larp\cache-h5g\pipelines\pc".into()));
         let file = std::fs::read(folder.join(FILE)).expect("the list of a run");
         let met: Vec<Wanted> = Said::of(&file).met.into_iter().map(|(of, _)| of).collect();
         let mut all = Vec::new();
         for list in [crate::render::pack::tests::real().with_extension("pipelines"), folder.join("created.bin"), folder.join("../created-pipelines.bin")] {
             all.extend(created::pipelines(&list).unwrap_or_default());
         }
-        let known = std::env::var("TEQUILA_TEST_MET").map_or(met.len() * 9 / 10, |n| n.parse().expect("a number")).min(met.len());
+        let known = std::env::var("RSSTUDIO_TEST_MET").map_or(met.len() * 9 / 10, |n| n.parse().expect("a number")).min(met.len());
         let order = in_order(all, met[..known].to_vec());
         let mut kinds = [0usize; 5];
         order.iter().for_each(|(kind, _)| kinds[usize::from(*kind)] += 1);
@@ -682,13 +682,13 @@ mod tests {
         }
     }
 
-    /// What [`super::super::preload`] costs: `TEQUILA_TEST_MOST` states, what lists name first. (See [`of_a_run`]: the second run says it.)
+    /// What [`super::super::preload`] costs: `RSSTUDIO_TEST_MOST` states, what lists name first. (See [`of_a_run`]: the second run says it.)
     #[test]
     #[ignore = "needs the pack and the list a run of the game kept"]
     fn what_a_fuller_start_costs() {
         let gpu = crate::render::testgpu::Gpu::get().expect("a card");
         let (pipelines, drawn) = of_a_run(&gpu.device);
-        let most = std::env::var("TEQUILA_TEST_MOST").map_or(4 * KEPT, |v| v.parse().expect("a number"));
+        let most = std::env::var("RSSTUDIO_TEST_MOST").map_or(4 * KEPT, |v| v.parse().expect("a number"));
         let pipelines = pipelines.at_most(most);
         let all = created::pipelines(&crate::render::pack::tests::real().with_extension("pipelines")).unwrap();
         let mut named = drawn;
@@ -707,17 +707,17 @@ mod tests {
         println!("{}", pipelines.kept());
     }
 
-    /// What another player's or day's run (`TEQUILA_TEST_NEXT`: its folder) drew with that a start with the lists of `TEQUILA_TEST_KEPT` and [`OFTEN`]
+    /// What another player's or day's run (`RSSTUDIO_TEST_NEXT`: its folder) drew with that a start with the lists of `RSSTUDIO_TEST_KEPT` and [`OFTEN`]
     /// does not make ahead by those alone, and how early in [`in_order`] it stands: how much more a start has to make to have it.
     #[test]
     #[ignore = "needs the lists two runs of the game kept"]
     fn what_a_fuller_start_would_have_had() {
         let folder = |name: &str| std::path::PathBuf::from(std::env::var(name).expect("the folder of a run"));
         let met = |of: &std::path::Path| met_in(&std::fs::read(of.join(FILE)).expect("the list of a run"));
-        let (own, next) = (folder("TEQUILA_TEST_KEPT"), folder("TEQUILA_TEST_NEXT"));
+        let (own, next) = (folder("RSSTUDIO_TEST_KEPT"), folder("RSSTUDIO_TEST_NEXT"));
         let mut all = created::pipelines(&crate::render::pack::tests::real().with_extension("pipelines")).unwrap();
         all.extend(created::pipelines(&own.join("created.bin")).unwrap_or_default());
-        let mut drawn = if std::env::var("TEQUILA_TEST_NEW").is_ok() { Vec::new() } else { met(&own) };
+        let mut drawn = if std::env::var("RSSTUDIO_TEST_NEW").is_ok() { Vec::new() } else { met(&own) };
         drawn.extend(often(OFTEN, &all, &drawn));
         let known = drawn.len();
         let order = in_order(all, drawn);
@@ -744,11 +744,11 @@ mod tests {
         }
     }
 
-    /// The kinds of pipelines ([`kind`]) in the game's list, and how many of each were drawn with, whole and with the quad mask (`TEQUILA_TEST_KEPT`).
+    /// The kinds of pipelines ([`kind`]) in the game's list, and how many of each were drawn with, whole and with the quad mask (`RSSTUDIO_TEST_KEPT`).
     #[test]
     #[ignore = "needs the lists a run of the game kept"]
     fn what_fades_by_kind() {
-        let folder = std::path::PathBuf::from(std::env::var("TEQUILA_TEST_KEPT").expect("the folder of a run"));
+        let folder = std::path::PathBuf::from(std::env::var("RSSTUDIO_TEST_KEPT").expect("the folder of a run"));
         let file = std::fs::read(folder.join(FILE)).expect("the list of a run");
         let real = crate::render::pack::tests::real();
         let pack = crate::render::pack::Pack::open(&real).unwrap();
@@ -824,14 +824,14 @@ mod tests {
         sum.finalize().to_hex()[..32].to_owned()
     }
 
-    /// `TEQUILA_TEST_CLASSIC`: a folder of the classic version's lists (`created-pipelines.bin`, `drawn-pipelines.txt`, `drawn-runs.txt`), `TEQUILA_TEST_KEPT`:
+    /// `RSSTUDIO_TEST_CLASSIC`: a folder of the classic version's lists (`created-pipelines.bin`, `drawn-pipelines.txt`, `drawn-runs.txt`), `RSSTUDIO_TEST_KEPT`:
     /// one of this renderer's (`drawn.bin`); several of either with `;` between. What they and the list so far have goes into the list.
     #[test]
     #[ignore = "writes a file of the source, from the lists runs of the game kept"]
     fn what_was_drawn_with_is_written_down_for_others() {
         let folders = |name: &str| std::env::var(name).unwrap_or_default().split(';').filter(|f| !f.is_empty()).map(std::path::PathBuf::from).collect::<Vec<_>>();
         let mut times = HashMap::<Name, (usize, usize)>::new();
-        for folder in folders("TEQUILA_TEST_CLASSIC") {
+        for folder in folders("RSSTUDIO_TEST_CLASSIC") {
             let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap_or_default();
             // (In how many runs each was drawn with; the older list says only that it was.)
             let mut drawn = HashMap::<String, usize>::new();
@@ -850,7 +850,7 @@ mod tests {
             }
             println!("{found} of {all} that {} names are found", folder.display());
         }
-        for folder in folders("TEQUILA_TEST_KEPT") {
+        for folder in folders("RSSTUDIO_TEST_KEPT") {
             let have = std::fs::read(folder.join(FILE)).expect("the list of a run");
             let said = Said::of(&have);
             println!("{} in {}", said.met.len(), folder.display());

@@ -13,7 +13,7 @@
 //!
 //! `LARP_SHORT_SLEEP_HIRES=0` leaves all other sleeps and waits of one or two milliseconds to Windows. Longer ones are never touched.
 //!
-//! From Tequila's `crates/larp-hle/src/modules/waits.rs` (GPL-3.0-or-later), there in part after larp-more-better v0.7.0.
+//! From R&S Studio's `crates/larp-hle/src/modules/waits.rs` (GPL-3.0-or-later), there in part after larp-more-better v0.7.0.
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::null;
 use std::sync::OnceLock;

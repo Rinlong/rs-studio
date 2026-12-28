@@ -6,7 +6,7 @@
 //! happens once a tick, so no two waits for the same one end on one tick.
 //!
 //! After a picture that came late, though, the next one is not due at the old tick, which may be a moment away: a long frame would have a very short one
-//! behind it, and that is a second jolt. Its ticks are counted from the late one on (`LARP_FLIP_REBASE`; 0: from the start for good). From Tequila's
+//! behind it, and that is a second jolt. Its ticks are counted from the late one on (`LARP_FLIP_REBASE`; 0: from the start for good). From R&S Studio's
 //! `crates/larp-gpu/src/frame.rs` (GPL-3.0-or-later), as is how long a thread stays awake at the end of a wait (`LARP_ADAPTIVE_SPIN`).
 //!
 //! `LARP_PC_PACE_OPT2=0` takes back what keeps the waits even beyond that: a picture only a little late keeps the ticks as they are ([`grace`]), another
@@ -95,7 +95,7 @@ fn grace(every: Duration) -> Duration {
     (every / 8).min(MOST)
 }
 
-/// `LARP_SMOOTH_FRAME_PACING=1`: a picture behind a late one keeps three quarters of a frame's distance from it. (Off by itself, as in Tequila: it
+/// `LARP_SMOOTH_FRAME_PACING=1`: a picture behind a late one keeps three quarters of a frame's distance from it. (Off by itself, as in R&S Studio: it
 /// made the times of frames worse.)
 fn smooth() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

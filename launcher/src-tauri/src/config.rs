@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::settings::{self, DEFAULT, SETTINGS};
 
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
-/// The game as a Windows program of its own (`native.rs`), or the console's program run by `tequila.exe`.
+/// The game as a Windows program of its own (`native.rs`), or the console's program run by `rinphetamin.exe`.
 /// The words `LARP_ENGINE` takes.
 pub const ENGINE_NATIVE: &str = "native";
 pub const ENGINE_CLASSIC: &str = "classic";
@@ -160,7 +160,7 @@ pub struct LaunchOptions {
     /// Native: include moving objects in far ray-traced reflections (`LARP_RT_FAR_OBJECTS`). Opt-in (off by default).
     #[serde(default)]
     pub rt_far_objects: bool,
-    /// Native: Steady Indirect Light (`LARP_STEADY_INDIRECT_LIGHT`). Opt-in (off by default in v1.0.0 / Tequila v0.8.1).
+    /// Native: Steady Indirect Light (`LARP_STEADY_INDIRECT_LIGHT`). Opt-in (off by default in v1.0.0 / R&S Studio v0.8.1).
     #[serde(default)]
     pub steady_light: bool,
     /// Tracks one-time migration resetting `steady_light` to off on upgrade from older profiles.
@@ -351,7 +351,7 @@ pub struct DiscordRpc {
     /// build-time or server-provided ID).
     pub client_id: String,
     /// Optional HTTPS URL returning `{ "clientId": "...", "largeImage": "...", "largeText": "..." }`.
-    /// When blank, uses `TEQUILA_DISCORD_CONFIG_URL` or the repository's `discord-rpc.json`.
+    /// When blank, uses `RSSTUDIO_DISCORD_CONFIG_URL` or the repository's `discord-rpc.json`.
     pub config_url: String,
     pub show_activity: bool,
 }
@@ -562,8 +562,6 @@ impl Config {
                 [
                     dir.join("rinphetamin.exe"),
                     dir.join("bin").join("rinphetamin.exe"),
-                    dir.join("tequila.exe"),
-                    dir.join("bin").join("tequila.exe"),
                     dir.join("vodka.exe"),
                     dir.join("bin").join("vodka.exe"),
                     dir.join("larp.exe"),
@@ -615,12 +613,12 @@ impl Config {
                     && follow_matching_engine(
                         &mut config.paths,
                         dir,
-                        env!("TEQUILA_BUILD_ID"),
+                        env!("RSSTUDIO_BUILD_ID"),
                         crate::updater::installed_build_id,
                     )
                 {
                     eprintln!(
-                        "launcher: the saved tequila.exe is from another release; using the one beside this launcher ({})",
+                        "launcher: the saved rinphetamin.exe is from another release; using the one beside this launcher ({})",
                         config.paths.larp_exe.display()
                     );
                     dirty = true;
@@ -1069,7 +1067,6 @@ pub fn is_launcher_exe(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .is_some_and(|n| {
             n.eq_ignore_ascii_case("rinphetamin-launcher.exe")
-                || n.eq_ignore_ascii_case("tequila-launcher.exe")
                 || n.eq_ignore_ascii_case("vodka-launcher.exe")
                 || n.eq_ignore_ascii_case("larp-launcher.exe")
         });
@@ -1147,7 +1144,6 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
         .is_some_and(|n| {
             n.eq_ignore_ascii_case("larp.exe")
                 || n.eq_ignore_ascii_case("vodka.exe")
-                || n.eq_ignore_ascii_case("tequila.exe")
         });
     if is_legacy_name
         && let Some(parent) = paths.larp_exe.parent()
@@ -1196,9 +1192,9 @@ pub fn follow_matching_engine(
 }
 
 /// Profiles imported from VODKA before 0.5 adopted VODKA's cache folder
-/// (`%APPDATA%\app.skuza.vodka\cache`), so Tequila wrote its shaders into
+/// (`%APPDATA%\app.skuza.vodka\cache`), so R&S Studio wrote its shaders into
 /// VODKA's profile and clearing one cache cleared the other. Such a path goes
-/// back to Tequila's own `<base>\cache`. Returns whether the path changed.
+/// back to R&S Studio's own `<base>\cache`. Returns whether the path changed.
 pub fn migrate_vodka_cache_dir(paths: &mut Paths, base: &Path) -> bool {
     let in_vodka_profile = paths.cache_dir.components().any(|c| {
         c.as_os_str()
@@ -1214,7 +1210,7 @@ pub fn migrate_vodka_cache_dir(paths: &mut Paths, base: &Path) -> bool {
 
 pub const VODKA_PROFILE_DIR: &str = "app.skuza.vodka";
 
-/// One-time check of profiles written before 0.3.0. Tequila 0.2.0 saved 8
+/// One-time check of profiles written before 0.3.0. R&S Studio 0.2.0 saved 8
 /// subrender workers by default, indistinguishable from a choice; with async
 /// compute requested, 1 render + 8x2 contexts exceed the title's 12 and its
 /// async compute queue is switched off without a word. Such a profile goes to
@@ -1651,7 +1647,10 @@ mod tests {
         std::fs::write(&path, corrupt).unwrap();
         assert!(Config::load(dir.path()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), corrupt, "a load alone changes nothing");
-        let config = Config::default();
+        // Keep engine discovery in the shared Cargo target out of this backup test.
+        let mut config = Config::default();
+        config.paths.larp_exe = dir.path().join("rinphetamin.exe");
+        fs::write(&config.paths.larp_exe, b"fixture").unwrap();
         config.save(dir.path()).unwrap();
         assert_eq!(std::fs::read(&backup).unwrap(), corrupt);
         assert_eq!(Config::load(dir.path()).unwrap(), config);
@@ -1719,26 +1718,26 @@ mod tests {
         assert_eq!(Config::load(dir.path()).unwrap().paths.cache_dir, dir.path().join("cache"));
 
         let mut own = Paths {
-            cache_dir: PathBuf::from(r"D:\shaders\tequila-cache"),
+            cache_dir: PathBuf::from(r"D:\shaders\rsstudio-cache"),
             ..Paths::default()
         };
         assert!(!migrate_vodka_cache_dir(&mut own, dir.path()));
-        assert_eq!(own.cache_dir, PathBuf::from(r"D:\shaders\tequila-cache"));
+        assert_eq!(own.cache_dir, PathBuf::from(r"D:\shaders\rsstudio-cache"));
     }
 
     #[test]
-    fn migrates_legacy_larp_exe_to_tequila_exe() {
+    fn migrates_legacy_larp_exe_to_rinphetamin_exe() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("larp.exe");
-        let tequila = dir.path().join("rinphetamin.exe");
+        let core = dir.path().join("rinphetamin.exe");
         fs::write(&legacy, b"old").unwrap();
-        fs::write(&tequila, b"new").unwrap();
+        fs::write(&core, b"new").unwrap();
         let mut paths = Paths {
             larp_exe: legacy,
             ..Paths::default()
         };
         assert!(migrate_core_exe(&mut paths, None));
-        assert_eq!(paths.larp_exe, tequila);
+        assert_eq!(paths.larp_exe, core);
     }
 
     #[test]

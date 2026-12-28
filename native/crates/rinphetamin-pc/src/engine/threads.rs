@@ -318,7 +318,7 @@ mod tests {
 
     /// The original file is hashed and mapped into test memory. No title code runs.
     #[test]
-    #[ignore = "requires TEQUILA_TEST_PROGRAM and LARP_PC_BESIDE=0x5c43"]
+    #[ignore = "requires RSSTUDIO_TEST_PROGRAM and LARP_PC_BESIDE=0x5c43"]
     fn retail_lending_and_order_hooks_fit_together() {
         let hooks = super::super::places().unwrap();
         let s = hooks.subrender.unwrap();
@@ -930,7 +930,7 @@ fn tag_stub(s: &Subrender) -> Vec<u8> {
 
 /// Default recording-thread count when `LARP_SUBRENDER_WORKERS` is unset.
 ///
-/// From Tequila 0.6.0's apps/larp/src/subrender.rs: keep the title's five
+/// From R&S Studio 0.6.0's apps/larp/src/subrender.rs: keep the title's five
 /// below 16 logical processors. An explicit count still takes precedence.
 fn default_workers(most: usize, logical_frame_threads: usize) -> Option<usize> {
     (most > BUILT && logical_frame_threads >= 16).then_some(most)

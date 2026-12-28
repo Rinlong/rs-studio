@@ -32,7 +32,7 @@ pub(crate) fn most() -> Option<u32> {
     [said, caps::shown(), caps::behind()].into_iter().flatten().min()
 }
 
-/// Limits from Tequila's `crates/larp-gpu/src/pacing.rs` (GPL-3.0-or-later). Both are off unless somebody asks.
+/// Limits from R&S Studio's `crates/larp-gpu/src/pacing.rs` (GPL-3.0-or-later). Both are off unless somebody asks.
 mod caps {
     use super::*;
     use std::sync::OnceLock;
@@ -342,7 +342,7 @@ pub(super) fn shown() {
 }
 
 /// `LARP_FRAME_TIMES=<file>`: how long each frame took goes there, in microseconds and in their order, a line for the frames of some seconds, behind the
-/// time of day in milliseconds. (For benchmarks, as in Tequila's `crates/larp-gpu/src/host.rs`.)
+/// time of day in milliseconds. (For benchmarks, as in R&S Studio's `crates/larp-gpu/src/host.rs`.)
 fn times_out(frames: usize) {
     use std::io::Write;
     static TO: std::sync::OnceLock<Option<Mutex<std::fs::File>>> = std::sync::OnceLock::new();

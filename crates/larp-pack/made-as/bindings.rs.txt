@@ -1,4 +1,4 @@
-//! What a program reads, written as the renderer reads it (`tequila-pc`, `render/bindings.rs`: tag `VSH5`).
+//! What a program reads, written as the renderer reads it (`rinphetamin-pc`, `render/bindings.rs`: tag `VSH5`).
 //!
 //! It is the entry of the classic version's shader cache (`larp-gpu`, `shader_cache.rs`, `encode`) without the code: the same lists in the
 //! same order with the same numbers. What differs is what the two renderers serve, and stands at each list below.

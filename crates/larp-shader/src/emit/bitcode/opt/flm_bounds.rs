@@ -2,7 +2,7 @@
 //!
 //! GPL-3.0-or-later adaptation of `larp-more-better` v0.6.1
 //! (`crates/larp-shader/src/emit/bitcode/opt/flm_bounds.rs`), ported onto
-//! Tequila's `bitcode::Module` IR (three-operand `Op::Bin`, `Bin::ExactAdd` /
+//! R&S Studio's `bitcode::Module` IR (three-operand `Op::Bin`, `Bin::ExactAdd` /
 //! `Bin::ExactMul`, no native `half`).
 //!
 //! Each f32 value (and each i32 holding f32 bits) gets an [`ExpBound`]: an

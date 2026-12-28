@@ -806,7 +806,7 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
     }
 }
 
-// LMB v0.6.3 (GPL-3.0-or-later). Tequila has per-table write counters
+// LMB v0.6.3 (GPL-3.0-or-later). R&S Studio has per-table write counters
 // and per-stage readiness, so only skip stages whose non-constant arguments
 // are known steady. Dynamic roots, UAVs, RT and per-use reads always walk.
 #[inline]
@@ -8446,7 +8446,7 @@ impl State {
         }
         let list_id = list.id();
         self.begin_raw_list(list_id);
-        // (VODKA v0.7.7 also tracks a per-list RTAS write epoch; Tequila's
+        // (VODKA v0.7.7 also tracks a per-list RTAS write epoch; R&S Studio's
         // HostList has none, so RTAS root SRVs keep being elided as before.)
         let epochs = || (list_id, list.indirect_epoch(), list.texture_writes());
         if compute || crate::cardzones::draws_by_pipeline() {

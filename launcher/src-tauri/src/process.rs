@@ -55,7 +55,7 @@ struct Status {
 
 /// Progress emitted by the native preparation steps (`apps/larp/src/native/window.rs` and
 /// `native/crates/rinphetamin-pc/src/panels/waiting.rs`) when embedded in the launcher.
-pub const NATIVE_EMBED_ENV: &str = "TEQUILA_NATIVE_EMBED_DIR";
+pub const NATIVE_EMBED_ENV: &str = "RSSTUDIO_NATIVE_EMBED_DIR";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -118,12 +118,12 @@ impl Held {
 struct Active {
     kind: Option<Kind>,
     child: Option<Child>,
-    /// The native game, which goes on after `tequila.exe` has started it.
+    /// The native game, which goes on after `rinphetamin.exe` has started it.
     native: Option<native::Game>,
     /// Folder used for embedded native preparation progress and Play-now/Cancel commands.
     embed_dir: Option<PathBuf>,
     cancelled: bool,
-    /// When Stop ended `tequila.exe`.
+    /// When Stop ended `rinphetamin.exe`.
     stopped: Option<Instant>,
 }
 
@@ -1494,7 +1494,7 @@ impl Tail {
     }
 }
 
-/// A Play of the native version: `tequila.exe` makes and starts the game's program, and may be gone before it.
+/// A Play of the native version: `rinphetamin.exe` makes and starts the game's program, and may be gone before it.
 struct Follow {
     folder: PathBuf,
     tail: Tail,
@@ -1504,9 +1504,9 @@ struct Follow {
     classic: bool,
     /// The player asked for that.
     chosen: bool,
-    /// Why, in `tequila.exe`'s words.
+    /// Why, in `rinphetamin.exe`'s words.
     why: Option<String>,
-    /// How the last native game ended, while `tequila.exe` was still there.
+    /// How the last native game ended, while `rinphetamin.exe` was still there.
     ended: Option<ExitStatus>,
 }
 
@@ -1522,7 +1522,7 @@ impl Follow {
         Some(Self { folder, tail: Tail::of(&log), findings: Findings::default(), looked: None, classic: false, chosen: false, why: None, ended: None })
     }
 
-    /// A line of `tequila.exe`'s own.
+    /// A line of `rinphetamin.exe`'s own.
     fn read_starter(&mut self, line: &str) {
         self.chosen |= line.trim() == native::CLASSIC_CHOSEN;
         if let Some(why) = line.trim().strip_prefix("engine").and_then(|rest| rest.trim_start().strip_prefix(native::NOT_USED)) {
@@ -1622,7 +1622,7 @@ impl Runner {
             if was_play {
                 let _ = clear_nr_session_lock();
             }
-            // (The native game sees that `tequila.exe` is gone, saves and ends: `Runner::follow` waits for that.)
+            // (The native game sees that `rinphetamin.exe` is gone, saves and ends: `Runner::follow` waits for that.)
         }
         Ok(())
     }
@@ -1966,7 +1966,7 @@ impl Runner {
         let mut active = self.active.lock().unwrap();
         if let Some(game) = &active.native {
             let Ok(Some(ended)) = game.ended() else { return };
-            // `tequila.exe` ends now too, or goes on without it: with the classic version, or with the game that this
+            // `rinphetamin.exe` ends now too, or goes on without it: with the classic version, or with the game that this
             // one began anew as.
             follow.ended = Some(ended);
             active.native = None;
@@ -1999,7 +1999,7 @@ impl Runner {
         output.game_runs(&follow.message());
     }
 
-    /// Goes on with the native game once `tequila.exe` (which ended with `exit`) is gone, until that ends too.
+    /// Goes on with the native game once `rinphetamin.exe` (which ended with `exit`) is gone, until that ends too.
     fn follow(&self, mut follow: Follow, starter: u32, exit: ExitStatus, output: &mut Output) -> Result<Option<RunReport>> {
         let mut last = follow.ended.map(|_| exit);
         loop {
@@ -2474,7 +2474,7 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_reaches_tequila_only_for_play_and_keeps_the_classic_arguments() {
+    fn the_engine_reaches_rsstudio_only_for_play_and_keeps_the_classic_arguments() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         fs::write(root.join(GAME_EXE), b"exe").unwrap();
@@ -2482,7 +2482,7 @@ mod tests {
         fs::write(root.join("shader-replace/0123456789abcdef.compute.dxil"), b"x").unwrap();
         let mut cfg = Config::default();
         cfg.paths.game_dir = root.into();
-        cfg.paths.larp_exe = root.join("tequila.exe");
+        cfg.paths.larp_exe = root.join("rinphetamin.exe");
         cfg.paths.cache_dir = root.join("cache");
         cfg.paths.data_dir = root.join("data");
         cfg.launch.core_lock = false;
@@ -2501,10 +2501,10 @@ mod tests {
         cfg.launch.engine = config::ENGINE_NATIVE.into();
         let mut native = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert!(native.get_args().eq(classic.get_args()));
-        native.env("LARP_LOG_FILE", root.join("tequila.log"));
+        native.env("LARP_LOG_FILE", root.join("rinphetamin.log"));
         let follow = Follow::of(&cfg, &native).unwrap();
         assert_eq!(follow.folder, root.join("native"));
-        assert_eq!(follow.tail.first, root.join("tequila-native.log"));
+        assert_eq!(follow.tail.first, root.join("rinphetamin-native.log"));
     }
 
     #[test]
@@ -2584,7 +2584,7 @@ mod tests {
     #[test]
     fn the_native_log_is_read_as_it_grows_and_over_a_restart() {
         let temp = tempfile::tempdir().unwrap();
-        let first = temp.path().join("tequila-native.log");
+        let first = temp.path().join("rinphetamin-native.log");
         let mut tail = Tail::of(&first);
         let text = |lines: Vec<Line>| lines.into_iter().map(|l| l.text).collect::<Vec<_>>();
         assert!(tail.lines().is_empty());
@@ -2593,7 +2593,7 @@ mod tests {
         assert_eq!(text(tail.lines()), ["one"]);
         log.write_all(b"o\nthree\n").unwrap();
         assert_eq!(text(tail.lines()), ["two", "three"]);
-        let again = temp.path().join("tequila-native-again2.log");
+        let again = temp.path().join("rinphetamin-native-again2.log");
         fs::write(&again, "four\n").unwrap();
         let later = std::time::SystemTime::now() + Duration::from_secs(5);
         File::options().write(true).open(&again).unwrap().set_modified(later).unwrap();
@@ -2634,7 +2634,7 @@ mod tests {
         let oom_msg = diagnose_exit(Kind::Play, &oom_lost.report(exit), Path::new("x"), Path::new(""));
         assert!(oom_msg.contains("Out of VRAM") && oom_msg.contains("VODKA-CarPacks") && oom_msg.contains("0x887A0006"), "{oom_msg}");
         let mut cannot = Findings::default();
-        cannot.read_native("ERROR tequila: the game cannot start: no render.pack ");
+        cannot.read_native("ERROR rsstudio: the game cannot start: no render.pack ");
         let message = diagnose_exit(Kind::Play, &cannot.report(exit), Path::new("x"), Path::new(""));
         assert_eq!(message, "The native version cannot start: no render.pack");
     }
@@ -2646,11 +2646,11 @@ mod tests {
         assert!(!lost_device(None, Some(0xC000_0005u32 as i32)));
         assert!(!lost_device(None, None));
         for (lost, off, chosen) in [(false, false, false), (true, true, false), (true, false, true)] {
-            let mut child = Command::new("tequila.exe");
+            let mut child = Command::new("rinphetamin.exe");
             assert!(!crash_details(&mut child, lost, off, chosen));
             assert_eq!(child.get_envs().count(), 0);
         }
-        let mut child = Command::new("tequila.exe");
+        let mut child = Command::new("rinphetamin.exe");
         assert!(crash_details(&mut child, true, false, false));
         assert!(child.get_envs().any(|(k, v)| k == "LARP_D3D12_DRED" && v == Some("hw".as_ref())));
     }
@@ -2727,7 +2727,7 @@ mod tests {
         fs::write(root.join(GAME_EXE), b"exe").unwrap();
         let mut cfg = Config::default();
         cfg.paths.game_dir = root.into();
-        cfg.paths.larp_exe = root.join("tequila.exe");
+        cfg.paths.larp_exe = root.join("rinphetamin.exe");
         cfg.paths.cache_dir = root.join("cache");
         cfg.paths.data_dir = root.join("custom profile");
         cfg.paths.bindings = root.join("stale.ini");
@@ -2771,7 +2771,7 @@ mod tests {
         let mut config = Config {
             paths: config::Paths {
                 game_dir: root.to_owned(),
-                larp_exe: root.join("tequila.exe"),
+                larp_exe: root.join("rinphetamin.exe"),
                 data_dir: root.join("data"),
                 cache_dir: root.join("cache"),
                 ..Default::default()
@@ -2801,7 +2801,7 @@ mod tests {
         let mut config = Config {
             paths: config::Paths {
                 game_dir: root.to_owned(),
-                larp_exe: root.join("tequila.exe"),
+                larp_exe: root.join("rinphetamin.exe"),
                 data_dir: root.join("data"),
                 cache_dir: root.join("cache"),
                 ..Default::default()
@@ -2995,7 +2995,7 @@ mod tests {
         let mut config = Config::default();
         config.paths.game_dir = game.clone();
         assert_eq!(mfg_status(&config), MfgStatus::default());
-        config.paths.larp_exe = root.join("tequila.exe");
+        config.paths.larp_exe = root.join("rinphetamin.exe");
         fs::write(&config.paths.larp_exe, b"exe").unwrap();
         assert_eq!(mfg_status(&config), MfgStatus::default());
 
@@ -3023,7 +3023,7 @@ mod tests {
         fs::write(root.join("shader-replace/0123456789abcdef.compute.dxil"), b"x").unwrap();
         let mut cfg = Config::default();
         cfg.paths.game_dir = root.into();
-        cfg.paths.larp_exe = root.join("tequila.exe");
+        cfg.paths.larp_exe = root.join("rinphetamin.exe");
         cfg.paths.cache_dir = root.join("cache");
         cfg.paths.data_dir = root.join("data");
         // (Balanced preparation is given the options of Play: this is none that changes a shader.)

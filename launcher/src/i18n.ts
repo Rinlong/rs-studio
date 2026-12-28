@@ -138,7 +138,7 @@ export async function setLanguage(value: string): Promise<void> {
   missCache = new Set()
   language = next
   document.documentElement.lang = next
-  // The Tequila layout is not mirrored for right-to-left; Arabic text still
+  // The R&S Studio layout is not mirrored for right-to-left; Arabic text still
   // reads correctly inside each element.
   document.documentElement.dir = 'ltr'
   translateDom(document.body)

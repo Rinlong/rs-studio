@@ -1,8 +1,8 @@
 # Changelog — R&S Studio by rinphetamin
 
-## v1.0.0 (2026-12-28) — Tequila v0.8.1 Native Core, Path Tracing, 124 Optimized Shaders, RenoDX HDR, DLSS 5 Fix & TrueKeys
+## v1.0.0 (2026-12-28) — Native Core v0.8.1, Path Tracing, 124 Optimized Shaders, RenoDX HDR, DLSS 5 Fix & TrueKeys
 
-- **Synced Engine / Native / Shader Core to Upstream Tequila `v0.8.1` (GPL-3.0-or-later):**
+- **Synced Engine / Native / Shader Core to Upstream `v0.8.1` (GPL-3.0-or-later):**
   - **Experimental Path Tracing (`Off` / `Lite` / `Full`):** native ReSTIR reservoir, temporal/spatial reuse, radiance cache (`Sun`/`Indirect`/`Guide` lanes; requires Native PC + DLSS Ray Reconstruction + DXR 1.1).
   - **Standalone RTAO & Sharper Textures:** opt-in ray-traced ambient occlusion when Path Tracing is off, and screen-resolution texture loading for Native PC.
   - **124 Optimized Native GPU Shaders (`native_overrides` + 135 new shader sources):** shorter DXIL programs drawing the exact same picture with lower GPU cost, plus 659 additional precompiled pipelines in `.github/native-pipelines.gz`.
@@ -29,18 +29,18 @@
 ## v0.9.12 (2026-12-28) — Embedded Full Pipeline List (~116k Shaders) & Game-Folder Guard Diagnostics
 
 - **Embedded Full Pipeline List (`rinphetamin.exe` via `-PipelineList`):** bundles the carried `render.pipelines` list (`VICPSOS1`, ~113.4k graphics pipelines alongside the 2,699 compute pipelines) directly inside `rinphetamin.exe` so fresh installs pre-compile the full ~116,000 pipeline set before play instead of stalling 10–83s compiling live in-game (fixing severe first-run hitches and `0xCFFFFFFF` hangs observed on fresh RTX 4050 / RTX 2060 installs).
-- **Release Safeguard (`scripts/build-release.ps1`):** refuses Fat-LTO release builds without `-PipelineList` (or `TEQUILA_NATIVE_LIST`) unless `-AllowNoPipelineList` is explicitly passed.
+- **Release Safeguard (`scripts/build-release.ps1`):** refuses Fat-LTO release builds without `-PipelineList` (or `RSSTUDIO_NATIVE_LIST`) unless `-AllowNoPipelineList` is explicitly passed.
 - **Actionable Game-Folder Guard Errors (`launcher/src-tauri/src/viethoa.rs`, `mods.rs`):** includes the detected game folder path and instructs users to move the entire `rs-studio-win64` folder outside (never move `game_scarlett_master.exe` alone).
 
-## v0.9.11 (2026-12-28) — EPYC/VM 2 FPS Fix, DLSS 5 12 GB & F10 Persistence, Home Transfer Modal (VODKA/Tequila/LMB), VISF `mods.ini` Zip Installer & Controller Prompt Fix
+## v0.9.11 (2026-12-28) — EPYC/VM 2 FPS Fix, DLSS 5 12 GB & F10 Persistence, Home Transfer Modal (VODKA/LMB), VISF `mods.ini` Zip Installer & Controller Prompt Fix
 
 - **EPYC / VM & Multi-CCX 2 FPS Fix (`native/crates/rinphetamin-pc/src/engine/placement.rs`):** requires the first L3 cache domain to contain at least 12 fast logical processors before enabling split placement, preventing VM/EPYC topologies (1-thread or 4-thread L3 domains) from pinning the entire game (`game="0"`) to a single CPU core (`2.4 FPS` → full multi-core speed).
 - **DLSS 5 (Neural Rendering) on 12 GB & F10 Read-Only Persistence (`launcher/src-tauri/src/settings.rs`, `native/crates/rinphetamin-pc/src/settings/mod.rs`, `menu.rs`):** stops `core_lock` from forcing `neural_rendering = off` on `VramTier::Gb12` GPUs (e.g., RTX 4070 / 4070 SUPER / 3080 Ti); clears Read-Only attributes and falls back to direct write on `PermissionDenied` (`os error 5`) when saving `settings.ini`; stops `Menu::keep()` from rolling back live RAM settings when only disk persistence fails.
 - **Controller Prompt Flicker Fix (`rinphetamin-input`, `larp-hle`):** edge-triggers prompt switching with a real-keyboard VK allowlist (`is_prompt_keyboard_vk`) and `focused()` guard so releasing a controller button no longer snaps button icons back to KB/M.
 - **Road Material Normal Gradients Default-ON (`crates/larp-shader/src/emit/by_hash.rs`):** enables `LARP_ROAD_GRADIENTS` by default (`env_switch_on`; `=0`/`off`/`false` opts out) to fix dark/blocky asphalt normal artifacts under divergent branches.
 - **`VISF-VISE-Port` & Root `mods.ini` Zip Installer (`launcher/src-tauri/src/mods.rs`, `migrate.rs`):** installs root-level runtime configs (`mods.ini`, `intimacy-keys.ini`, `intimacy-positions.ini`, `vise.ini`) directly to `<root>\` (merging existing `mods.ini` keys instead of overwriting) and mirrors `mods.ini` into `native\mods.ini` for Native PC runs.
-- **Home-Screen Transfer Data & Mods Modal (`migrate.rs`, `main.rs`, `main.ts`, `rinphetamin-ui.css`, `vi.ts`):** adds a prominent **Transfer Data & Mods** button right on the Home screen (visible in both **Simple** and **Advanced** modes) opening a centered modal supporting **VODKA**, **Tequila**, and **LMB (`larp-more-better`)**.
-- **F12 Screenshot Branding (`native/crates/rinphetamin-pc/src/screenshot.rs`):** saves F12 screenshots as `RSStudio_<timestamp>.png` and routes `"pictures"` to `Pictures\R&S Studio` (keeping backward compatibility for legacy `screenshot_folder = tequila`).
+- **Home-Screen Transfer Data & Mods Modal (`migrate.rs`, `main.rs`, `main.ts`, `rinphetamin-ui.css`, `vi.ts`):** adds a prominent **Transfer Data & Mods** button right on the Home screen (visible in both **Simple** and **Advanced** modes) opening a centered modal supporting **VODKA** and **LMB (`larp-more-better`)**.
+- **F12 Screenshot Branding (`native/crates/rinphetamin-pc/src/screenshot.rs`):** saves F12 screenshots as `RSStudio_<timestamp>.png` and routes `"pictures"` to `Pictures\R&SStudio` (keeping backward compatibility for legacy `screenshot_folder = rsstudio`).
 - **PC Name in Telemetry Reports (`launcher/src-tauri/src/telemetry.rs`):** includes the machine hostname (`COMPUTERNAME`/`HOSTNAME`) in the Discord embed title, `Tên PC` field, ZIP filename, and `support-bundle.txt` while continuing to redact user profile paths (`<USER>`) and secrets.
 
 ## v0.9.10 (2026-12-28) — 4–6 GB QHD+ Resolution Guards, GTX Legacy Routing, Settings Reset Fix & Accurate Crash Diagnostics
@@ -183,7 +183,7 @@
 
 ## v0.8.0 (2026-12-26) — PS5 Pro Game Hub UI, 3D Flip-Zoom-Spin Intro, Multi-Language F10 & 1-Click Việt hóa
 
-Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is preserved below.
+Forked from **R&S Studio v0.7.1** (GPL-3.0-or-later). Full upstream history is preserved below.
 
 ### Launcher (R&S Studio Redesign — Phương án E)
 - **PS5 Pro Game Hub + Activity Cards layout:** completely redesigned desktop launcher featuring read-only artwork loading from the player's own game directory (`xbs_splash.png` / `xbs_logo_480.png`) with bundled PS5 Pro fallback art, 4 live Activity Cards, and a clean bottom quick-settings drawer.
@@ -192,7 +192,7 @@ Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is pres
 - **6 Launcher Languages + Synchronized In-Game F10 Overlay:** full translations (`vi`, `en`, `zh`, `ru`, `es`, `fr`) synchronized directly between the launcher and the F10 in-game settings overlay (no mixed bilingual labels).
 - **1-Click Community Việt hóa Manager (`viethoa-dll/`):** toggle, install, or uninstall the optional `RSStudio-VietHoa` v2.1 localization pack directly from the **Mods** tab without modifying the game folder.
 - **Mod Loader Compatibility:** clean VODKA-compatible VISE/ASI/VFS loader core (`xinput1_4.dll`, `vise_core.dll`, `vise-luau.asi`, `vise-textures.asi`, `vise-vfs.asi`) with zero bundled personal gameplay mods.
-- **Data Migration & Rich Presence:** migrate saves and settings from VODKA or Tequila, plus native Discord Rich Presence showing *Grand Theft Auto VI* activity.
+- **Data Migration & Rich Presence:** migrate saves and settings from VODKA or LMB, plus native Discord Rich Presence showing *Grand Theft Auto VI* activity.
 
 ### Packaging & Hygiene
 - **Clean portable release:** `rs-studio-win64.zip` includes only clean distributable binaries, shader replacements, licenses, and documentation—never game-derived files (`render.pack`, `render.pipelines`, `native\rinphetamin.exe`), personal saves/configs/logs, or proprietary NVIDIA/AMD/Intel runtime DLLs.
@@ -200,7 +200,7 @@ Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is pres
 
 ---
 
-# Upstream Changelog — Tequila
+# Upstream Changelog — R&S Studio
 
 ## v0.7.1 (2026-12-26) — Native PC version: the update brings all its files
 
@@ -208,7 +208,7 @@ Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is pres
 
 ### Fixed
 - **Native version: the automatic exposure waits for its measurement to be reset**, as the classic version already did. This may help with the white glare some players get in Series S mode, but that is not confirmed.
-- **The native version's files now come with the update.** The updater of 0.6.0 left the `native` folder out, and the launcher then said **Files missing**. `tequila.exe` now carries every file the native version needs, its Direct3D 12 component included, and puts them in place when you turn it on.
+- **The native version's files now come with the update.** The updater of 0.6.0 left the `native` folder out, and the launcher then said **Files missing**. `rinphetamin.exe` now carries every file the native version needs, its Direct3D 12 component included, and puts them in place when you turn it on.
 - **The native version showed "v0.6.0"** in the performance overlay and in the F1 menu. It was only the label.
 - **Native version: the Ray Reconstruction preset (D, E, F) is now saved** and used again at the next start. The PS5 Pro and Series S/X presets put it back to Auto.
 - **DualSense: the phone and menu sounds play on your main output again** (#44, by SPIN0ZAi). They went to the controller's speaker by default. **DualSense Speaker** in Settings → Keybinds sends them there again; it is off once for everybody.
@@ -218,8 +218,8 @@ Forked from **Tequila v0.7.1** (GPL-3.0-or-later). Full upstream history is pres
 - **Aspect ratio**, in Settings → Graphics (after VODKA): 16:9, 16:10, 21:9, 32:9, 3:2 or 4:3. It sets Resolution to the largest size of that shape that fits your screen. With **Window mode** on Windowed you get an ultrawide window on a 16:9 screen.
 - **14 more resolutions**, 1920x800, 2560x1080, 3840x1600 and 5120x1440 among them, grouped by shape in the list.
 - **Hide Pipeline Banner** (#4), in Settings → Graphics: hides the "Compiling pipelines" bar. The pipelines are still made in the background.
-- **When the native version does not start, the launcher says why** next to "playing the classic one", instead of leaving the reason in `tequila.log`.
-- **PC Setup** no longer reports files as missing when Tequila makes them itself at the first start.
+- **When the native version does not start, the launcher says why** next to "playing the classic one", instead of leaving the reason in `rinphetamin.log`.
+- **PC Setup** no longer reports files as missing when R&S Studio makes them itself at the first start.
 
 ## v0.7.0 (2026-12-26) — Native PC version (experimental), faster textures, new launcher
 
@@ -230,7 +230,7 @@ Figures below were measured on one PC (RTX 4080 SUPER, Core i5-14600KF, 32 GB, 3
 ### Experimental: Native PC renderer (off by default)
 - **A native Windows version of the game, made on your PC from your own copy.** Turn it on with **Experimental: Native PC renderer**, in Play or in Settings → Game & Paths. If it cannot start, the classic version starts instead and says why.
 - **More FPS in the city:** 42.1 FPS against 30.0 for the classic version over about 35 minutes of laps (26 of 26 laps each), P99 frame time 28.8 ms against 39.8 ms, and no hitch over 100 ms in either.
-- **The first start prepares it once.** It can take half an hour or more. The progress is shown in the Play tab, with **Play now** as soon as the game can start and **Cancel**. Tequila comes with a list of 83,596 pipelines, so they are built before you play instead of during the game.
+- **The first start prepares it once.** It can take half an hour or more. The progress is shown in the Play tab, with **Play now** as soon as the game can start and **Cancel**. R&S Studio comes with a list of 83,596 pipelines, so they are built before you play instead of during the game.
 - **Works with** DLSS, Ray Reconstruction, Frame Generation 2× (and 3×/4× on RTX 40 with `MFGUnlocker.dll`), 4K HDR, ultrawide, screen effect switches and `.asi` mods.
 - **Same saves, settings, keys and mods** as the classic version. Options that have no effect there are dimmed and explained.
 
@@ -361,7 +361,7 @@ Thanks to **Ememas07** for the DualSense, light, photo and Discord work, to **la
 - **Stutters in gunfights and busy streets:** the per-frame GPU heap pass now runs on several CPU threads, repeated copies are skipped and streaming work is spread more evenly (by recompdev). In our gunfight test the worst frames went from about 280 ms to 45-55 ms, with less VRAM used.
 - **Black photos from the in-game phone:** the photo was read back with the wrong row layout. Photos you take and send now show the picture.
 - **PS5 Pro preset turned HDR off:** it now keeps your HDR, HDR calibration, gamma and display mode as they are.
-- **"Unsupported shader pack entry" when updating from 0.4.3:** the 0.4.3 updater refused the new `shader-replace/raw/` folder, so the whole update. The raw Ray Reconstruction shadow programs are now built into `tequila.exe`, and the updater skips a shader folder it does not know instead of failing.
+- **"Unsupported shader pack entry" when updating from 0.4.3:** the 0.4.3 updater refused the new `shader-replace/raw/` folder, so the whole update. The raw Ray Reconstruction shadow programs are now built into `rinphetamin.exe`, and the updater skips a shader folder it does not know instead of failing.
 - **Series S, Series X and PS5 Pro presets rebalanced:** switching console now adjusts the graphics to match (your previous `settings.ini` is backed up; ↺ restores it).
 - **Blurry or blocky car liveries and faces up close:** profiles started on Series S, whose texture pool is 3977 MiB instead of 6236. PCs with a 12 GB or larger card now start on Series X, and older profiles on Series S move to Series X once on such cards. 8-10 GB cards keep Series S.
 - **Freezes on PCs short of RAM:** the driver shader cache is trimmed once when RAM runs short again, not every 30 s (each trim made the next pipeline compilations reload it).
@@ -421,8 +421,8 @@ Built on v0.4.3, with VODKA v0.8.0/v0.8.1 and larp-more-better v0.7.0 work adapt
 - **PS5 Pro preset** now sits beside Series S / Series X on the Play page, lights up while it is applied, and has a one-click restore.
 - **Languages:** a Language option in Appearance with 14 languages plus Auto (system language). In-game F9/F10 stays in English for now.
 - **Updates:** the version check survives GitHub rate limits, and downloads are verified.
-- **Portable mode** (`tequila-portable.txt` beside the launcher, VODKA portable markers recognised too), safer DLL loading, hardened PS5 Pro preset.
-- **Shader cache:** profiles imported from VODKA no longer write Tequila's shaders into VODKA's own cache folder, and the cache identity follows the effective settings (VODKA v0.8.1).
+- **Portable mode** (`rsstudio-portable.txt` beside the launcher, VODKA portable markers recognised too), safer DLL loading, hardened PS5 Pro preset.
+- **Shader cache:** profiles imported from VODKA no longer write R&S Studio's shaders into VODKA's own cache folder, and the cache identity follows the effective settings (VODKA v0.8.1).
 
 ### Controllers
 - **DualSense:** speaker peak limiter and live controller lighting.
@@ -452,7 +452,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 
 ### Improved
 - **Support Bundle:** it now describes the last game session instead of the last 300 lines of the log, which often covered only a menu. It lists the session's key lines (version, GPU, settings and setting changes, how the game ended), every warning and error once with its count, then the last 300 lines without the periodic counters. It is still anonymized.
-- **Launcher picks the right engine:** extracting a new release into a new folder and starting its launcher kept running the `tequila.exe` of the old folder. When the engine beside the launcher is from the same release and the saved one is not, the launcher now switches to it.
+- **Launcher picks the right engine:** extracting a new release into a new folder and starting its launcher kept running the `rinphetamin.exe` of the old folder. When the engine beside the launcher is from the same release and the saved one is not, the launcher now switches to it.
 - **CPU Profile Auto on large Intel P+E CPUs (24+ threads, e.g. Core Ultra 9 275HX, i9-13900K):** Auto now picks 8 Subrender Workers with Async Compute Off, as for AMD X3D. A tester gained 3-4 base FPS with it. Smaller Intel hybrids keep 5 workers with Async Compute On. Custom settings are not touched.
 
 ### Credits
@@ -460,7 +460,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 
 ## v0.4.2 (2026-12-19) — NPC flicker fix, calmer CPU after an update
 
-**Updating from 0.4.1 or 0.4.0: your shaders and pipelines do NOT need to be rebuilt.** The first start after updating takes a little longer on the loading screen while Tequila re-indexes the pipelines already on disk. That happens once.
+**Updating from 0.4.1 or 0.4.0: your shaders and pipelines do NOT need to be rebuilt.** The first start after updating takes a little longer on the loading screen while R&S Studio re-indexes the pipelines already on disk. That happens once.
 
 ### Fixed
 - **NPC flicker and see-through A-pose characters:** 0.4.1 stopped building most quad-mask pipeline variants at startup (about 560 instead of about 13,700). Those variants draw the game's dithered fades, such as people spawning in. Without them, a fading-in NPC, still in its bind pose and meant to be almost invisible, was drawn fully opaque for a frame, and DLSS / frame generation smeared it into a ghost. Startup builds them again as in 0.4.0. A fade that is nearly invisible is also no longer drawn whole while its variant is still being made: it draws no pixel, and its animated vertices are still computed.
@@ -468,7 +468,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 
 ## v0.4.1 (2026-12-19) — ragdoll A-pose fix, lighter pipeline loading, two experimental launcher tools
 
-**Updating from 0.4.0: your shaders and pipelines do NOT need to be rebuilt.** Existing caches stay valid and nothing is recompiled. The first start after updating takes a little longer on the loading screen (a few minutes) while Tequila re-indexes the pipelines already on disk. That is expected and happens once; later starts are as fast as before.
+**Updating from 0.4.0: your shaders and pipelines do NOT need to be rebuilt.** Existing caches stay valid and nothing is recompiled. The first start after updating takes a little longer on the loading screen (a few minutes) while R&S Studio re-indexes the pipelines already on disk. That is expected and happens once; later starts are as fast as before.
 
 ### Fixed
 - **One-frame A-pose on ragdolls and skinned characters:** the sharded global-table lock (on by default in 0.4.0) could let a table rewrite land while a draw was reading it, so a draw bound an empty entry for one frame and the body snapped to its bind pose. Rewrites are fully serialized again; sharding is opt-in with `LARP_LOCK_SHARD=1`.
@@ -481,7 +481,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 - **F9 / F10 overlays restyled:** cleaner cards, one accent colour for metrics, a smaller compact F9 view (FPS, GPU, VRAM, 1 % low; a warning line only under memory pressure) with the other stats and the VRAM pool breakdown in the Full view.
 - **CPU Profile (experimental):** Auto / AMD X3D / Intel P+E cores / Safe / Custom. A profile sets Subrender Workers and Async Compute at launch (X3D: 8 workers, async off; Intel P+E and Safe: 5 workers, async on). Auto detects hybrid cores and X3D parts and says what it found. Custom, the default, keeps your manual values. Values are still being tuned with tester feedback.
 - **Copy Support Bundle (experimental):** a button in the Console tab copies an anonymized report (version and build id, CPU, GPU, VRAM, RAM, OS, launcher settings, `LARP_*` values, last 300 lines of the launcher log) and saves it to `logs\support-bundle.txt`. Your user folder and user name become `<USER>`, personal paths are cut down to file names, and tokens, passwords and webhook URLs are removed.
-- `tequila-portable.txt` next to the launcher marks a portable install.
+- `rsstudio-portable.txt` next to the launcher marks a portable install.
 
 ### Credits
 - The CPU Profile and Support Bundle ideas come from a friend of the project. Thank you!
@@ -490,7 +490,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 
 ### Launcher & in-game overlay
 - **Redesigned desktop launcher (`1280×720` centered 16:9):** unified dark interface with custom artwork backdrop, sliding segmented controls, uppercase display headings, Fluxer + Buy Me a Coffee links, and a skippable 2-second signature intro on startup.
-- **New Tequila F9 performance HUD & pipeline progress card:** off-present glassmorphism F9 telemetry overlay and matching top pipeline compilation card.
+- **New R&S Studio F9 performance HUD & pipeline progress card:** off-present glassmorphism F9 telemetry overlay and matching top pipeline compilation card.
 - **F10 settings menu polish:** fixed 4K FPS drop and 2 Hz synchronous redraws while the menu is open, and paused DLSS Frame Generation while the F10 menu is visible to prevent UI smearing under FG 2×/3×.
 
 ### Visual & shadow fixes
@@ -500,7 +500,7 @@ Thanks to **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & *
 - **Shadow & visual safety defaults:** added built-in clamps against broken `[untested]` toggles (screen-space shadow clipping, VRS 2×2 coarse shading artifacts, flickering tree tessellation, unclamped volumetric raymarch under DLSS, and RT shadow/foliage bounds) and cleaned up the **PS5 Pro preset** (including automatic medium texture streaming under 14 GiB VRAM).
 
 ### Performance, smoothness & multi-CPU threading
-- **Restored Tequila 0.2 smoothness defaults:** hybrid P/E-core thread scheduling (`HybridAuto`), spin-then-yield lock contention handling, tuned thin command-list workers, and `LARP_SUBMIT_AHEAD` opt-in.
+- **Restored R&S Studio 0.2 smoothness defaults:** hybrid P/E-core thread scheduling (`HybridAuto`), spin-then-yield lock contention handling, tuned thin command-list workers, and `LARP_SUBMIT_AHEAD` opt-in.
 - **Smarter CPU scaling:** automatically expands recording workers to 8 on 16+ logical thread CPUs (with synchronized async-compute safety) while keeping 5 workers on 6-core CPUs, unified DirectStorage/mip pool sizing, and LP-E core exclusion.
 - **Lower CPU overhead:** lock-free 64 KiB radix page table for shadow buffer lookups, fast-path skip in `card_before` when no card work is pending, one-shot post-warmup NVIDIA DXCache trim, and measured NVIDIA Wave32 native-f16 shader pairs.
 - **Frame pacing & VSync:** fixed double frame-capping under Reflex, unified FSR FG / XeFG frame-cap handling, wired unfocused window FPS limiting, and added whole-refresh VSync support.
@@ -549,11 +549,11 @@ One machine: RTX 4080 16 GB, i9-12900K, native 4K, hardware RT, 150 % draw dista
 
 ## v0.3.0-pre (pre-0.3.0, 2026-12-15) — 150% draw distance, pipelines kept in RAM, recovered 0.2 fixes
 
-**Pre-release.** Some issues are expected on this build; the next patches are already in progress. Details: `docs/TEQUILA_v0.3.0_REPORT.md`.
-Many fixes first shipped in Tequila 0.2 have since been adopted by VODKA upstream; this version brings them back in through the upstream engine work, alongside Tequila's own changes.
-No A/B comparison against Tequila 0.2.0 has been run on this exact build yet.
+**Pre-release.** Some issues are expected on this build; the next patches are already in progress.
+Many fixes first shipped in R&S Studio 0.2 have since been adopted by VODKA upstream; this version brings them back in through the upstream engine work, alongside R&S Studio's own changes.
+No A/B comparison against R&S Studio 0.2.0 has been run on this exact build yet.
 
-### New Tequila defaults
+### New R&S Studio defaults
 All of these were opt-in switches before; they are now on unless you turn them off.
 - **Draw distance 150%** (`draw_scale`): the launcher and the engine default to 150%; `100%` is the title's own distance.
 - **Compiled pipelines kept in RAM** (`LARP_KEEP_GRAPHICS_PIPELINES=all`), behind a free-RAM guard: retention pauses below **4 GiB** free (`LARP_KEEP_MIN_FREE_MB`, minimum 2048). `LARP_KEEP_GRAPHICS_PIPELINES=0` turns it off (recommended on 16 GB).
@@ -563,28 +563,28 @@ All of these were opt-in switches before; they are now on unless you turn them o
 - **Thin-list quantum 1** (`LARP_THIN_QUANTUM`, `1..=64`) (`a6e2c8c`).
 - No longer read by the engine (remove them from your scripts): `LARP_KEEP_WORLD_LOAD`, `LARP_KEEP_DRAWN_PIPELINES`, `LARP_PIPELINE_WAIT_MS`, `LARP_RR_KEEP_SR`.
 
-### New in Tequila
+### New in R&S Studio
 - **Rain fix:** card-side padded SRV/CBV copies are synchronized with enhanced barriers (`e0555b4`, `688db7c`).
-- **Mods manager:** `tequila-mods` CLI and a **Mods** tab in the launcher (`docs/mods.md`).
+- **Mods manager:** `rinphetamin-mods` CLI and a **Mods** tab in the launcher (`docs/mods.md`).
 - **Mip streaming policy** (`7066fae`..`3bc5e11`).
-- **Frame Warp** (experimental, adapted from tomk134's patch, `7006092`): **off by default**, `frame_warp = on` enables it, warp capped at 1.9°. It needs NVIDIA's `nvngx_latewarp.dll`, which Tequila does **not** ship (`docs/frame-warp.md`).
+- **Frame Warp** (experimental, adapted from tomk134's patch, `7006092`): **off by default**, `frame_warp = on` enables it, warp capped at 1.9°. It needs NVIDIA's `nvngx_latewarp.dll`, which R&S Studio does **not** ship (`docs/frame-warp.md`).
 - `LARP_HEAP_DIRECT` is opt-in (off) (`66b6286`).
 - Launcher: experimental engine options (`279de66`), sunset overlay palette (`f389f15`).
 - Pipeline manifest: runtime-only variables no longer invalidate the cache (`d325618`).
 - Diagnostics (opt-in): `LARP_CULL_TRACE`, `LARP_QUAD_PREWARM`.
 
-### From upstream VODKA (including fixes that started in Tequila 0.2)
+### From upstream VODKA (including fixes that started in R&S Studio 0.2)
 - Promoted resource bindings, ray tracing lifetime fixes, VRAM and memory work and the compute-list barrier fix (`4087c3d`).
-  - Promoted tables (`LARP_PROMOTE_TABLE_SRVS`, `LARP_PROMOTE_SAMPLERS`, `LARP_PROMOTE_TABLE_UAVS`) are **on by default again, as upstream** (`0` turns each off). Tequila had turned them off (`c0f7983`); on our test machine that cost frame rate and 1% lows.
+  - Promoted tables (`LARP_PROMOTE_TABLE_SRVS`, `LARP_PROMOTE_SAMPLERS`, `LARP_PROMOTE_TABLE_UAVS`) are **on by default again, as upstream** (`0` turns each off). R&S Studio had turned them off (`c0f7983`); on our test machine that cost frame rate and 1% lows.
 - `d351f25`:
   - the RTX 40 dark 16×16 tile fix (sun shaders on unpromoted bindings);
   - promoted-binding cache fixes;
   - on-demand translator priority;
   - faster BCPack and detile streaming;
   - audio and `shader-replace/` hardening.
-  - Its per-core worker default caps Tequila's `auto` (8 on 16+ threads, 6 on 6-core CPUs).
+  - Its per-core worker default caps R&S Studio's `auto` (8 on 16+ threads, 6 on 6-core CPUs).
 
-### Kept from Tequila
+### Kept from R&S Studio
 - Frame pacing and workers.
 - Sun tiles on by default and VODKA #1850 hair shadows.
 - RT parallel builds and batch copies.
@@ -592,7 +592,7 @@ All of these were opt-in switches before; they are now on unless you turn them o
 - G-buffer preload and frame timing.
 - The launcher, now with promoted-shader sidecars in `shader-replace/`.
 
-### From the Tequila 0.2.0 waves branch (nerofrizzy, GPL-3.0, authors kept)
+### From the R&S Studio 0.2.0 waves branch (nerofrizzy, GPL-3.0, authors kept)
 - **On:**
   - `LARP_LIST_TYPE_GUARD` (async compute 0x887A0001);
   - `LARP_POOL_PACK` / `LARP_UHD_PACK` (multi-order alias packing, R11G11B10 kept apart);
@@ -605,11 +605,10 @@ All of these were opt-in switches before; they are now on unless you turn them o
 
 Everything below is included in the v0.3.0-pre above, except where later upstream work replaced it.
 
-Full engineering record, measurements and what was left out: `docs/TEQUILA_v0.3.0_REPORT.md`.
 
 ### Upstream
-- **Upstream VODKA** engine changes merged into Tequila (`43b8031`), keeping Tequila's own fixes.
-- More **upstream VODKA** engine changes merged (`e8b9775`): particle visibility, shader preparation, stability, Radeon fixes and the replay tools. Tequila's frame pacing, RT batch copies and indexed mip heap lookup are kept. Upstream's adoption of the Whiskey sun-tile fix replaces ours, **kept on by default** (upstream ships it opt-in).
+- **Upstream VODKA** engine changes merged into R&S Studio (`43b8031`), keeping R&S Studio's own fixes.
+- More **upstream VODKA** engine changes merged (`e8b9775`): particle visibility, shader preparation, stability, Radeon fixes and the replay tools. R&S Studio's frame pacing, RT batch copies and indexed mip heap lookup are kept. Upstream's adoption of the Whiskey sun-tile fix replaces ours, **kept on by default** (upstream ships it opt-in).
 - **VODKA PR #1850** (unmerged upstream): the shadow-mask sampling body stays wave-local on Wave32 for the three hair/shadow-mask passes (`6cd1ff5`, `LARP_LOCAL_WAVE_BODY=0` to disable).
 
 ### Selected from Whiskey (credits and original commit IDs kept)
@@ -618,7 +617,7 @@ Full engineering record, measurements and what was left out: `docs/TEQUILA_v0.3.
 - **Updater journal** (Whiskey cbdcd0f, `d0347ef`): an interrupted update is rolled back on the next start.
 - **Worker count:** profiles carried over from 0.2.0 (which saved 8 workers by default) move to Auto once when async compute is on, because 8 workers silently turned the game's async compute off (`cc06618`). Every launch with that combination is now flagged in the log.
 - **Device-loss reports** (Whiskey f676dde, `80eeecd`): the launcher keeps the DXGI removal code and no longer guesses "out of VRAM" on 0xC0000409.
-- **`LARP_PRELOAD_GBUFFER`** (Whiskey Cove, `009b5d4`), **opt-in**: preloads pipelines measured stalling first draws on camera cuts. On a fresh-cache traversal Tequila had no in-world first-draw stall to remove, so it stays off.
+- **`LARP_PRELOAD_GBUFFER`** (Whiskey Cove, `009b5d4`), **opt-in**: preloads pipelines measured stalling first draws on camera cuts. On a fresh-cache traversal R&S Studio had no in-world first-draw stall to remove, so it stays off.
 - Not taken: the Whiskey 0.1.1 translator/ABI block (63 default-on switches) — no significant gain on our machine and a worse tail.
 
 ### Correctness audit (BuildWatch)
@@ -633,7 +632,7 @@ Full engineering record, measurements and what was left out: `docs/TEQUILA_v0.3.
 | Build | Mean FPS | p99 | 1% low |
 |---|---:|---:|---:|
 | VODKA (upstream) | 33.3 | 42.5 ms | 24.1 |
-| **Tequila 0.3.0** | **33.6** | **35.3 ms** | **28.4** |
+| **R&S Studio 0.3.0** | **33.6** | **35.3 ms** | **28.4** |
 | Whiskey-based reference | 34.4 | 42.5 ms | 23.6 |
 
 Means are within run-to-run spread; the gain is in the tail (smoother frame pacing).
@@ -650,19 +649,19 @@ Means are within run-to-run spread; the gain is in the tail (smoother frame paci
 ## v0.2.0 (2026-12-12) — Maxed-Out Visuals, Grain-Free RT & Zero-Stutter Engine Overhaul
 
 ### Upstream Sync & Core Foundation
-- Synced with the latest **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** & `larp` engine improvements (which also integrated 15 of Tequila `v0.1.0`'s original patches upstream):
+- Synced with the latest **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** & `larp` engine improvements (which also integrated 15 of R&S Studio `v0.1.0`'s original patches upstream):
   - **GPU BC detiling**, **direct VRAM writes**, **warm manifest** fast restarts, and **DXIL shedding** (`v0.6.0`).
   - **Zoom / ADS stutter elimination** (`dstorage/inflate_cache.rs`, separated `MIP_VERSIONS` / `mips_changed` in `descriptor/stage.rs`, async residency `residency.rs`, `ownedslab::shadow_buffer`, `d3d12ma`, upload arena & heap growth tuning) (`v0.6.1`–`v0.6.2`).
   - **Usable startup menu during pipeline compilation** (`#756`/`#781`) and **16 px DLSS render-target alignment fix** eliminating reflection striping (`#807`) (`v0.6.3`).
   - Retired broken volumetric shader `6697dff15287e544.compute.dxil`, faster `prepare-shaders` (`#690`), live KBM binding reload, and `dstorage`/`texevents` hardening.
 
-### Exclusive Tequila `v0.2.0` Visual Fidelity & Ray Tracing Fixes (Maxed-Out Visuals)
+### Exclusive R&S Studio `v0.2.0` Visual Fidelity & Ray Tracing Fixes (Maxed-Out Visuals)
 - **Eliminated 8 px grainy local RT shadow columns (`larp#3958`):** Fixed DXC `-O3` ballot sinking in all 4 local-shadow compute replacement shaders (`002e93a6cc2aa355`, `0e64f14fae060d04`, `96ccb14ef981fd85`, `dbdbf36298727135.compute.hlsl`), freshly compiled via DXC into `shader-replace/`.
 - **Eliminated 16x16 NVIDIA Wave32 RT shadow blocks (`vodka#468`):** Added `WaveWide` compiler pass in `larp-shader` (`by_hash/whole.rs`, `idle_lds_reads.rs`) for `2620618869072a85` and `eb9a057a81d18c42`.
 - **Vectorized RT shadow ray traversal (`larp#3765`):** Vectorized `Load2/Load3/Load4`, hoisted `records`/`palette` shifts, and added `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` in `shaders/replace/trace_shadow_rays.hlsli`.
 - **Fixed double `mip_bias` & startup texture sharpness (`vodka#672`):** Removed duplicate `mip_bias` application in `sampler.rs`, added `stable` mode, and wired `mip_bias.rs` to read `dlss::render_ratio()` from the very first sampler at boot.
 
-### Exclusive Tequila `v0.2.0` Stutter Elimination, CPU & Memory Optimizations
+### Exclusive R&S Studio `v0.2.0` Stutter Elimination, CPU & Memory Optimizations
 - **Zero-Hitch Cutscene & Fade Transitions (`rr.rs`, `dlss.rs`):**
   - Restored configurable **`LARP_RR_FRESH_FRAMES`** with a safe default of **`30`** (`1..=600`) so black-screen fades do not force spurious `RR -> SR -> RR` switches.
   - Fixed `prewarm_sr()` in `dlss.rs` to prewarm the DLSS SR feature on the **first** Ray Reconstruction feature creation (instead of only `dispatch == 1`), removing first-fallback transition hitches.
@@ -679,8 +678,8 @@ Means are within run-to-run spread; the gain is in the tail (smoother frame paci
   - Absolute frame deadlines in `frame.rs` (`LARP_SMOOTH_FRAME_PACING` & `LARP_RT_PARALLEL` kept strictly opt-in OFF).
 - **Build & Verification:** Compiled in **Fat LTO `x86-64-v3` (AVX2, `codegen-units=1`)**; **`738 / 738` unit tests passing, 0 warnings**.
 
-### Custom launcher (`tequila-launcher.exe v0.2.0`)
-- Preserved the custom Bento glassmorphism UI, 3D chrome logo, isolated `app.tequila.launcher` profile, and 1-click GitHub auto-updater (`recompdev/tequila`).
+### Custom launcher (`rinphetamin-launcher.exe v0.2.0`)
+- Preserved the custom Bento glassmorphism UI, 3D chrome logo, isolated `app.rinphetamin.rsstudio` profile, and 1-click GitHub auto-updater (`Rinlong/rs-studio`).
 - Added **`VRAM Mip Cache` (`keptMipsMb` / `LARP_KEPT_MIPS_MB`)** field in Settings and synced `settings.rs` with `v0.6.3`'s `ini_only()` schema handling (`frame_warp`).
 
 ---

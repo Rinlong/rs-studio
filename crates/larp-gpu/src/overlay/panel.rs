@@ -5,7 +5,7 @@ use crate::overlay::{
     Band, Look, Panel, Row, Span, Tone,
     canvas::{Canvas, FontStyle},
     raster,
-    tequila_ui::{MenuModel, RowControl, TelemetrySnapshot, render_menu},
+    studio_ui::{MenuModel, RowControl, TelemetrySnapshot, render_menu},
     theme::glass_theme,
 };
 

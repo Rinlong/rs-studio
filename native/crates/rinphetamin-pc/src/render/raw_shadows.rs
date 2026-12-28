@@ -9,7 +9,7 @@
 //! The engine makes each of the two shadows with a chain of dispatches, traces first, one or two blurs last ([`Chain`]). A chain goes one way, and
 //! which is asked anew at each. All the raw programs are made at the start, and before play as the engine's are ([`wanted`]).
 //!
-//! From Tequila's `crates/larp-gpu/src/raw_shadows.rs`, which has it from NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer, GPL-3.0-or-later).
+//! From R&S Studio's `crates/larp-gpu/src/raw_shadows.rs`, which has it from NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer, GPL-3.0-or-later).
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 
@@ -600,7 +600,7 @@ mod tests {
         assert_eq!(asked, [Group::Sun, Group::Lamps]);
     }
 
-    /// (`TEQUILA_TEST_PACK`.)
+    /// (`RSSTUDIO_TEST_PACK`.)
     #[test]
     fn the_pack_has_every_raw_form() {
         let file = super::super::pack::tests::real();

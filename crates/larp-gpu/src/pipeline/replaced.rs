@@ -5,7 +5,7 @@
 //! The fingerprints, [`classify`] and its raw-memory refusal are ported from
 //! larp-more-better v0.6.3 (`crates/larp-gpu/src/pipeline/replaced.rs`,
 //! GPL-3.0-or-later). [`Stores::ReadOnly`], [`classify_replacement`] and the
-//! declared-UAV bound ([`declared_uavs`]) are Tequila's: replacements outside
+//! declared-UAV bound ([`declared_uavs`]) are R&S Studio's: replacements outside
 //! the audit (the water, GI and lighting ones among them) get a kind from
 //! what their container says they can reach instead of `Mixed`.
 //!

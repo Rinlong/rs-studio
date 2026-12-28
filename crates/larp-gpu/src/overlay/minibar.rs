@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
-use super::tequila_perf::{DrawText, PerfSnapshot, compute_scale, draw_text};
+use super::studio_perf::{DrawText, PerfSnapshot, compute_scale, draw_text};
 use super::theme::GlassTheme;
 
 /// Its height before scaling: 28 pixels at 1080p.
@@ -236,7 +236,7 @@ fn paint(items: &[Item], [w, h]: [f32; 2], s: f32, theme: &GlassTheme) -> Canvas
 
 #[cfg(test)]
 mod tests {
-    use super::super::tequila_perf::{HudMode, LimiterInfo, VramInfo};
+    use super::super::studio_perf::{HudMode, LimiterInfo, VramInfo};
     use super::super::theme::{GlassTheme, OverlayPalette};
     use super::*;
 
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn preview_when_requested() {
-        let Some(path) = std::env::var_os("TEQUILA_MINIBAR_PREVIEW_OUT") else { return };
+        let Some(path) = std::env::var_os("RSSTUDIO_MINIBAR_PREVIEW_OUT") else { return };
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         let mut scene = Canvas::new(900, 200);
         scene.fill_rounded_rect(Rect::new(0.0, 0.0, 900.0, 200.0), 0.0, [214, 232, 250, 255]);
@@ -368,6 +368,6 @@ mod tests {
             let (bar, _) = render(&snap, (1920, 1080), 96, 1080, percent, &theme).unwrap();
             bar.composite_onto(&mut scene, 0, i as i32 * 60);
         }
-        std::fs::write(path, super::super::tequila_perf::tests::encode_png_rgb(900, 200, &scene.composite_over_rgb([0; 3]))).unwrap();
+        std::fs::write(path, super::super::studio_perf::tests::encode_png_rgb(900, 200, &scene.composite_over_rgb([0; 3]))).unwrap();
     }
 }

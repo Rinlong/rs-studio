@@ -519,7 +519,7 @@ impl Module {
             .or_else(|| self.raw_k(a).map(|k| (b, k)))
     }
 
-    // Tequila lowers shifted(off, s) to UMax(off, off+s). Only substitute
+    // R&S Studio lowers shifted(off, s) to UMax(off, off+s). Only substitute
     // the sum if it cannot overflow. Likewise only peel an inactive UMin.
     fn raw_unbounded(&self, v: V, facts: &[Facts]) -> V {
         let max = |x| self.raw_facts(facts, x).max;

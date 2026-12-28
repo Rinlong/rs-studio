@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_written_for_who_asked_and_told_once() {
-        let folder = std::env::temp_dir().join(format!("tequila-pictures-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (one, two, nowhere) = (folder.join("one.png"), folder.join("two.png"), folder.join("no such folder").join("three.png"));
         let from = want(&one);

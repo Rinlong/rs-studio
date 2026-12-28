@@ -17,7 +17,7 @@
 //!   Q3/SR_DESTROY crash guards remain active). `LARP_RR_DENOISER=light|raw` applies only
 //!   during Ray Reconstruction. An explicit preset or `stock`/`keep` takes precedence.
 //!
-//! Tequila: `apps/larp/src/gi_ultra.rs` already rewrites the three Q3 remap ranges in the
+//! R&S Studio: `apps/larp/src/gi_ultra.rs` already rewrites the three Q3 remap ranges in the
 //! loader's prepared image (Medium's finite `[0.75, 1, ..]`) before this runs. The guard here
 //! only rewrites a vector that is still degenerate ([`degenerate`]), so the two compose: the
 //! remap rows keep `gi_ultra`'s values, and the two Q3 roughness rows plus the six live
@@ -629,7 +629,7 @@ fn denoise_active_now() -> bool {
     mode() != 3 && WROTE.load(Relaxed) != 3
 }
 
-// Tequila exposes the two cumulative evaluation counters through rr::status().
+// R&S Studio exposes the two cumulative evaluation counters through rr::status().
 // Treat an unavailable runtime, a refusal, or an unrecognized status as stock.
 // Read this only for the explicitly requested RR override.
 fn rr_counts(status: &str) -> Option<(u64, u64)> {

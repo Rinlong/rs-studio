@@ -1,5 +1,5 @@
 //! W14 mesh workgroup fold. Adapted from larp-more-better v0.6.1
-//! (mesh_fold.rs, GPL-3.0-or-later) for Tequila's DXIL IR.
+//! (mesh_fold.rs, GPL-3.0-or-later) for R&S Studio's DXIL IR.
 //! Every original slot stays owned by the same virtual thread, including
 //! spare primitive clears at flat + k * group_size.
 
@@ -682,7 +682,7 @@ mod tests {
     use crate::emit::{lower::TEST_HOST_WAVE32, shader::Mesh};
     use crate::with_translation_setting;
 
-    // Tequila's lane-pair verifier is private to that pass. Check the same
+    // R&S Studio's lane-pair verifier is private to that pass. Check the same
     // placement, edge and dominance properties on each transformed fixture.
     fn check_ssa(m: &Module) {
         let (order, preds, idom) = m.analyze();

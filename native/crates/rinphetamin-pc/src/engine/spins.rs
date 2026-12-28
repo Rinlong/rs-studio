@@ -4,7 +4,7 @@
 //! holds it, and nothing between two of them; the queue (`+0x4d9da60`) is tried again at once. Two threads of one core slow each other down so, and
 //! the one that has the lock the most.
 //!
-//! From Tequila (`apps/larp/src/hooks.rs`, `spin_fixes`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Its third one, the memory of a frame
+//! From R&S Studio (`apps/larp/src/hooks.rs`, `spin_fixes`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Its third one, the memory of a frame
 //! without divisions (`+0x31e30`), is not here: the renderer has that function (`render::on256`).
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};

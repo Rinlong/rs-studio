@@ -448,7 +448,7 @@ pub(crate) fn note_heap_scatter_failed() {
 }
 
 /// Parses `LARP_HEAP_SCATTER` the way `crate::host` (`heap_scatter_on`)
-/// does. Tequila keeps graphics scatter opt-in (`1`/`on`/`true`/`yes`), so
+/// does. R&S Studio keeps graphics scatter opt-in (`1`/`on`/`true`/`yes`), so
 /// the switch stays one switch: graphics scatter, drain scheduling and the
 /// coalescing gap default all follow it.
 fn heap_scatter_switch(value: Option<&str>) -> bool {
@@ -1944,7 +1944,7 @@ impl GroupSequence {
         self.latest
     }
 
-    // Tequila v0.2.0 (#669). When the newest write covers this entire
+    // R&S Studio v0.2.0 (#669). When the newest write covers this entire
     // window, copy from the shard directly and leave block_buf untouched.
     fn overlap_bytes<'a>(
         &mut self,

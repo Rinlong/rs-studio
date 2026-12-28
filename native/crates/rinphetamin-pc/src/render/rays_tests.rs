@@ -75,7 +75,7 @@ fn watched(gpu: &Gpu, send: &Sender<(ThreadId, bool)>, old: Option<&Old>) -> ID3
 
 fn rays_that_drop(async_drop: bool) -> Option<(Gpu, Rays)> {
     let gpu = Gpu::get()?;
-    if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+    if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
         gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
     }
     let mapper = Mapper::new(&gpu.device).unwrap();

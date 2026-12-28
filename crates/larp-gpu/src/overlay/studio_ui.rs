@@ -1,42 +1,42 @@
 // Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later
-//! Brand-new Tequila F10 In-Game Menu: Top-Bar Navigation + Glassmorphism Bento
+//! Brand-new R&S Studio F10 In-Game Menu: Top-Bar Navigation + Glassmorphism Bento
 //! Card Layout.
 //!
 //! Renders either:
 //! - Live settings menus constructed by `larp_hle::settings::menu` (parsed from
 //!   [`super::Panel`] via [`MenuModel::from_panel`] with zero changes to callers), or
-//! - Interactive [`TequilaMenuState`] instances (tab switching, row selection,
+//! - Interactive [`StudioMenuState`] instances (tab switching, row selection,
 //!   toggle switches, segmented pickers, sliders, mouse hover & hit-testing,
 //!   keyboard/controller navigation, and zero work when closed).
 //!
-//! Visual language matches Tequila's launcher (`launcher/src/tequila-ui.css` and
+//! Visual language matches R&S Studio's launcher (`launcher/src/rinphetamin-ui.css` and
 //! `launcher/src/shell.css`): deep midnight navy translucent glass, ice-blue
 //! specular glass borders, signature 2px Chrome-Pink-Cobalt-Amber horizon beam,
-//! Vice Sunset pink & Tequila amber accents, and full adaptation across all
+//! Vice Sunset pink & R&S Studio amber accents, and full adaptation across all
 //! `LARP_OVERLAY_THEME` presets.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 
-use super::tequila_perf::draw_text;
+use super::studio_perf::draw_text;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
 use super::theme::{GlassTheme, blend, glass_theme, metrics, rgba};
 use super::{Band, Panel, Place, Row, Span, Tone};
 
-/// Embedded high-DPI chrome Tequila script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/tequila-logo.png`).
-const TEQUILA_LOGO_W: u32 = 320;
-const TEQUILA_LOGO_H: u32 = 156;
-static TEQUILA_LOGO_ZLIB: &[u8] = include_bytes!("tequila_logo.rgba.zlib");
+/// Embedded high-DPI chrome R&S Studio script logo (`320×156` premultiplied RGBA,
+/// zlib-compressed from `launcher/src/assets/rs-logo.png`).
+const RS_LOGO_W: u32 = 320;
+const RS_LOGO_H: u32 = 156;
+static RS_LOGO_ZLIB: &[u8] = include_bytes!("rs_logo.rgba.zlib");
 
-fn tequila_logo_pixels() -> &'static [[u8; 4]] {
+fn rs_logo_pixels() -> &'static [[u8; 4]] {
     static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
     PIXELS.get_or_init(|| {
-        let count = (TEQUILA_LOGO_W as usize) * (TEQUILA_LOGO_H as usize);
+        let count = (RS_LOGO_W as usize) * (RS_LOGO_H as usize);
         let mut raw = vec![0u8; count * 4];
         let (out, rc) = zlib_rs::decompress_slice(
             &mut raw,
-            TEQUILA_LOGO_ZLIB,
+            RS_LOGO_ZLIB,
             zlib_rs::InflateConfig::default(),
         );
         if rc != zlib_rs::ReturnCode::Ok || out.len() != count * 4 {
@@ -48,7 +48,7 @@ fn tequila_logo_pixels() -> &'static [[u8; 4]] {
     })
 }
 
-/// Logical design size of the floating Tequila F10 menu shell (before outer
+/// Logical design size of the floating R&S Studio F10 menu shell (before outer
 /// drop-shadow padding and resolution scaling).
 pub(crate) const SHELL_W: f32 = 1260.0;
 pub(crate) const SHELL_H: f32 = 760.0;
@@ -57,7 +57,7 @@ const VISIBLE_ROWS: usize = 14;
 /// The menu keeps a little more of the glass than F9: it holds more text.
 const MENU_OPACITY: f32 = 0.90;
 
-/// Live GPU/system telemetry displayed in the Tequila F10 top bar and ribbon.
+/// Live GPU/system telemetry displayed in the R&S Studio F10 top bar and ribbon.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TelemetrySnapshot {
     pub(crate) fps: Option<f32>,
@@ -420,7 +420,7 @@ impl MenuModel {
             .map_or("", |s| s.text.trim());
         let hints = parse_hints(hints_raw);
 
-        Some(Self {
+        let mut model = Self {
             tabs,
             active_tab,
             hovered_tab: None,
@@ -438,7 +438,12 @@ impl MenuModel {
             limiter_tone,
             hints,
             telemetry,
-        })
+        };
+        let lang = super::i18n_vi::active_lang();
+        if lang != super::i18n_vi::OverlayLang::En {
+            super::i18n_vi::translate_menu_model(&mut model, lang);
+        }
+        Some(model)
     }
 
     pub(crate) fn selected_row(&self) -> Option<&MenuRowView> {
@@ -554,7 +559,7 @@ fn parse_hints(raw: &str) -> Vec<HintItem> {
 
 /// Exact slider pixel bounds in output-frame coordinates (used by
 /// `overlay::menu_slider_column` so mouse dragging & `[Reset]` clicks align to
-/// the exact painted Tequila slider!).
+/// the exact painted R&S Studio slider!).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SliderHitBox {
     pub(crate) row_index: usize,
@@ -566,7 +571,7 @@ pub(crate) struct SliderHitBox {
     pub(crate) reset_col: f32,
 }
 
-/// Interactive hit target inside the rendered Tequila F10 menu.
+/// Interactive hit target inside the rendered R&S Studio F10 menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HitTarget {
     Tab(usize),
@@ -576,7 +581,7 @@ pub(crate) enum HitTarget {
     SliderReset(usize),
 }
 
-/// Computed pixel layout of the Tequila F10 menu in both canvas-local and
+/// Computed pixel layout of the R&S Studio F10 menu in both canvas-local and
 /// output-screen coordinates.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MenuLayout {
@@ -805,7 +810,7 @@ impl MenuLayout {
     }
 
     /// Hit-tests a normalized output cursor `[u, v]` against all interactive
-    /// elements in the Tequila menu.
+    /// elements in the R&S Studio menu.
     pub(crate) fn hit_test(&self, out_w: u32, out_h: u32, cursor: [f32; 2]) -> Option<HitTarget> {
         let (lx, ly) = self.cursor_to_local(out_w, out_h, cursor);
         if !self.shell.contains(lx, ly) {
@@ -921,7 +926,7 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
 
     // Same quiet shell as F9: translucent midnight glass, the horizon beam
     // on top and a hairline rim; hairlines mark the header and footer.
-    super::tequila_perf::paint_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY);
+    super::studio_perf::paint_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY);
     canvas.fill_hline(layout.shell.x + 1.0, layout.header.bottom().round(), layout.shell.w - 2.0, 1.0, theme.divider);
     canvas.fill_hline(layout.shell.x + 1.0, layout.footer.y.round(), layout.shell.w - 2.0, 1.0, theme.divider);
 
@@ -936,7 +941,7 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     canvas
 }
 
-/// Paints the full Tequila F10 In-Game Menu into a premultiplied RGBA [`Canvas`]
+/// Paints the full R&S Studio F10 In-Game Menu into a premultiplied RGBA [`Canvas`]
 /// along with its computed [`MenuLayout`].
 pub(crate) fn render_menu(
     model: &MenuModel,
@@ -1013,11 +1018,11 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
     let p = &theme.palette;
     let cy = layout.header.center_y() + 1.0 * s;
 
-    // Chrome Tequila script logo.
+    // Chrome R&S Studio script logo.
     let logo_h = 40.0 * s;
-    let logo_w = logo_h * (TEQUILA_LOGO_W as f32 / TEQUILA_LOGO_H as f32);
+    let logo_w = logo_h * (RS_LOGO_W as f32 / RS_LOGO_H as f32);
     let logo_rect = Rect::new(layout.shell.x + 22.0 * s, cy - logo_h * 0.5, logo_w, logo_h);
-    canvas.draw_premul_rgba_bilinear(logo_rect, TEQUILA_LOGO_W, TEQUILA_LOGO_H, tequila_logo_pixels());
+    canvas.draw_premul_rgba_bilinear(logo_rect, RS_LOGO_W, RS_LOGO_H, rs_logo_pixels());
 
     // Text tabs: the active one in white over a slim horizon-gradient line.
     let tab_font = 13.5 * s;
@@ -1222,7 +1227,7 @@ fn draw_status_chip(
 }
 
 fn draw_glass_card(canvas: &mut Canvas, rect: Rect, radius: f32, theme: &GlassTheme) {
-    use super::tequila_perf::faded;
+    use super::studio_perf::faded;
     canvas.fill_rounded_rect(rect, radius, faded(theme.card_bottom, 0.45));
 }
 
@@ -1244,7 +1249,7 @@ fn paint_settings_card(
         .tabs
         .get(model.active_tab)
         .map_or("SETTINGS", String::as_str);
-    let title_upper = active_name.to_ascii_uppercase();
+    let title_upper = active_name.to_uppercase();
     let head_font = 11.5 * s;
     let sub_font = 12.0 * s;
     let (_, hh) = Canvas::measure_text(FontStyle::UiBold, head_font, &title_upper);
@@ -1358,7 +1363,11 @@ fn paint_settings_card(
             RowControl::Toggle { on, is_default } => {
                 if let Some(sw_rect) = layout.toggle_rects.get(i).and_then(|o| *o) {
                     canvas.draw_pill_switch(sw_rect, *on, row.selected, theme);
-                    let state_txt = if *on { "ON" } else { "OFF" };
+                    let state_txt = if *on {
+                        super::i18n_vi::tr_ui("ON")
+                    } else {
+                        super::i18n_vi::tr_ui("OFF")
+                    };
                     let state_rgb = if *on {
                         if theme.is_light { p.ok } else { p.fg }
                     } else {
@@ -1376,7 +1385,7 @@ fn paint_settings_card(
                         state_txt,
                     );
                     if *is_default {
-                        let def_txt = "default";
+                        let def_txt = super::i18n_vi::tr_ui("default");
                         let (_, dh) = Canvas::measure_text(FontStyle::Ui, 11.0 * s, def_txt);
                         canvas.draw_text(
                             st_x - 8.0 * s,
@@ -1423,9 +1432,10 @@ fn paint_settings_card(
                     canvas.fill_rounded_rect(
                         rr,
                         rr.h * 0.5,
-                        super::tequila_perf::faded(if *reset_enabled { theme.border_card } else { theme.divider }, 0.6),
+                        super::studio_perf::faded(if *reset_enabled { theme.border_card } else { theme.divider }, 0.6),
                     );
-                    let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, "Reset");
+                    let reset_lbl = super::i18n_vi::tr_ui("Reset");
+                    let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, reset_lbl);
                     canvas.draw_text(
                         rr.x + rr.w * 0.5,
                         rr.center_y() - rh * 0.5,
@@ -1433,7 +1443,7 @@ fn paint_settings_card(
                         11.0 * s,
                         rgba(if *reset_enabled { p.fg } else { p.fg_subtle }, 240),
                         TextAlign::Center,
-                        "Reset",
+                        reset_lbl,
                     );
                 }
             }
@@ -1533,7 +1543,7 @@ fn paint_settings_card(
                 let pill_w = (vw + 24.0 * s).clamp(58.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
                 if row.selected {
-                    canvas.fill_rounded_rect(pill, metrics::RADIUS_INNER * s, super::tequila_perf::faded(theme.border_focus, 0.22));
+                    canvas.fill_rounded_rect(pill, metrics::RADIUS_INNER * s, super::studio_perf::faded(theme.border_focus, 0.22));
                 }
                 let val_rgb = if row.selected { p.fg } else { blend(p.fg, p.fg_muted, 0.25) };
                 if vw <= pill.w - 18.0 * s {
@@ -1626,23 +1636,25 @@ const RESTART_PREFIX: &str = "restart required";
 fn status_heading(note: &str) -> (&'static str, bool) {
     let note = note.trim();
     if note.is_empty() {
-        ("SESSION SNAPSHOT", false)
-    } else if note.get(..RESTART_PREFIX.len()).is_some_and(|head| head.eq_ignore_ascii_case(RESTART_PREFIX)) {
-        ("RESTART REQUIRED", true)
+        (super::i18n_vi::tr_ui("SESSION SNAPSHOT"), false)
+    } else if note.get(..RESTART_PREFIX.len()).is_some_and(|head| head.eq_ignore_ascii_case(RESTART_PREFIX))
+        || note.starts_with("Cần khởi động lại")
+    {
+        (super::i18n_vi::tr_ui("RESTART REQUIRED"), true)
     } else {
-        ("ENGINE & STATUS", false)
+        (super::i18n_vi::tr_ui("ENGINE & STATUS"), false)
     }
 }
 
 fn compact_when<'a>(raw: &'a str, tone: Tone, theme: &GlassTheme) -> (&'a str, [u8; 3]) {
     let p = &theme.palette;
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "now" => ("live", p.ok),
-        "now, resets" => ("reset", theme.accent_cool),
-        "next start" => ("restart", p.warn),
-        "environment" => ("env", p.warn),
-        "rebind" => ("rebind", p.fg_muted),
-        "listening" => ("listen", p.warn),
+    match super::i18n_vi::when_kind(raw) {
+        Some("now") => (super::i18n_vi::tr_ui("live"), p.ok),
+        Some("now, resets") => (super::i18n_vi::tr_ui("reset"), theme.accent_cool),
+        Some("next start") => (super::i18n_vi::tr_ui("restart"), p.warn),
+        Some("environment") => (super::i18n_vi::tr_ui("env"), p.warn),
+        Some("rebind") => (super::i18n_vi::tr_ui("rebind"), p.fg_muted),
+        Some("listening") => (super::i18n_vi::tr_ui("listen"), p.warn),
         _ => (raw.trim(), tone_rgb(tone, theme)),
     }
 }
@@ -1678,7 +1690,8 @@ fn paint_inspector_card(
 
     // Eyebrow header
     let eye_font = 10.5 * s;
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "SELECTED SETTING");
+    let sel_eye = super::i18n_vi::tr_ui("SELECTED SETTING");
+    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, sel_eye);
     canvas.draw_text(
         card.x + pad_x,
         y,
@@ -1686,7 +1699,7 @@ fn paint_inspector_card(
         eye_font,
         rgba(theme.accent_primary, 240),
         TextAlign::Left,
-        "SELECTED SETTING",
+        sel_eye,
     );
     y += eh + 8.0 * s;
 
@@ -1712,11 +1725,15 @@ fn paint_inspector_card(
     let val_str: &str = match &sel.control {
         RowControl::Toggle { on, is_default } => {
             if *is_default {
-                if *on { "Default (ON)" } else { "Default (OFF)" }
+                if *on {
+                    super::i18n_vi::tr_ui("Default (ON)")
+                } else {
+                    super::i18n_vi::tr_ui("Default (OFF)")
+                }
             } else if *on {
-                "Enabled"
+                super::i18n_vi::tr_ui("Enabled")
             } else {
-                "Disabled"
+                super::i18n_vi::tr_ui("Disabled")
             }
         }
         RowControl::Choice { value }
@@ -1738,13 +1755,13 @@ fn paint_inspector_card(
         true,
     );
     if !sel.when_text.is_empty() {
-        let (short_when, dot) = compact_when(&sel.when_text, sel.when_tone, theme);
-        let when_label = match short_when {
-            "live" => "Instant",
-            "reset" => "Instant Reset",
-            "restart" => "Next Launch",
-            "env" => "Env Locked",
-            other => other,
+        let (_, dot) = compact_when(&sel.when_text, sel.when_tone, theme);
+        let when_label = match super::i18n_vi::when_kind(&sel.when_text) {
+            Some("now") => super::i18n_vi::tr_ui("Instant"),
+            Some("now, resets") => super::i18n_vi::tr_ui("Instant Reset"),
+            Some("next start") => super::i18n_vi::tr_ui("Next Launch"),
+            Some("environment") => super::i18n_vi::tr_ui("Env Locked"),
+            _ => sel.when_text.as_str(),
         };
         let next_x = card.x + pad_x + w1 + 8.0 * s;
         if next_x + 90.0 * s < card.right() - pad_x {
@@ -1763,7 +1780,9 @@ fn paint_inspector_card(
     let max_desc_h = (card.bottom() - 14.0 * s - effect_box_h - 10.0 * s - y).max(line_h);
     let max_desc_lines = (max_desc_h / line_h).floor().clamp(1.0, 4.0) as usize;
     let about_text = if model.selected_about.is_empty() {
-        "Configure this option to tune visual fidelity, latency, or frame pacing."
+        super::i18n_vi::tr_ui(
+            "Configure this option to tune visual fidelity, latency, or frame pacing.",
+        )
     } else {
         &model.selected_about
     };
@@ -1800,7 +1819,7 @@ fn paint_inspector_card(
         rgba(eff_rgb, 240),
     );
     let eff_text = if model.selected_effect.is_empty() {
-        "Saved automatically to settings.ini."
+        super::i18n_vi::tr_ui("Saved automatically to settings.ini.")
     } else {
         &model.selected_effect
     };
@@ -1842,7 +1861,8 @@ fn paint_advisor_card(
     let lim_rgb = tone_rgb(model.limiter_tone, theme);
     let badge = advisor_tag(&model.limiter_text);
     let eye_font = 10.5 * s;
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "PERFORMANCE ADVISOR");
+    let adv_eye = super::i18n_vi::tr_ui("PERFORMANCE ADVISOR");
+    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, adv_eye);
     canvas.draw_text(
         card.x + pad_x,
         y,
@@ -1850,7 +1870,7 @@ fn paint_advisor_card(
         eye_font,
         rgba(p.fg_muted, 240),
         TextAlign::Left,
-        "PERFORMANCE ADVISOR",
+        adv_eye,
     );
 
     // Compact severity chip on top-right of card.
@@ -1901,7 +1921,8 @@ fn paint_advisor_card(
         let bar_y = card.bottom() - 18.0 * s;
         if bar_y > y + 2.0 * s {
             let pct = draw_text!("{busy:.0}%");
-            let (_, lh) = Canvas::measure_text(FontStyle::UiBold, 9.5 * s, "GPU UTILIZATION");
+            let gpu_lbl = super::i18n_vi::tr_ui("GPU UTILIZATION");
+            let (_, lh) = Canvas::measure_text(FontStyle::UiBold, 9.5 * s, gpu_lbl);
             let (_, ph) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &pct);
             canvas.draw_text(
                 card.x + pad_x,
@@ -1910,7 +1931,7 @@ fn paint_advisor_card(
                 9.5 * s,
                 rgba(p.fg_subtle, 240),
                 TextAlign::Left,
-                "GPU UTILIZATION",
+                gpu_lbl,
             );
             canvas.draw_text(
                 card.right() - pad_x,
@@ -1933,25 +1954,25 @@ fn paint_advisor_card(
 }
 
 fn advisor_tag(summary: &str) -> &'static str {
-    let up = summary.to_ascii_uppercase();
+    let up = summary.to_uppercase();
     if up.contains("VRAM") {
-        "VRAM FULL"
-    } else if up.contains("SHARED GPU MEMORY") {
-        "SHARED FULL"
-    } else if up.contains("VIRTUAL MEMORY") {
-        "LOW MEMORY"
-    } else if up.contains("COMPILING") {
-        "SHADERS"
-    } else if up.contains("CAP") {
-        "FPS CAP"
-    } else if up.starts_with("GPU") {
-        "GPU BOUND"
-    } else if up.starts_with("CPU") {
-        "CPU BOUND"
-    } else if up.starts_with("NO PROBLEM") {
-        "OK"
+        super::i18n_vi::tr_ui("VRAM FULL")
+    } else if up.contains("SHARED GPU MEMORY") || up.contains("CHIA SẺ GPU") {
+        super::i18n_vi::tr_ui("SHARED FULL")
+    } else if up.contains("VIRTUAL MEMORY") || up.contains("BỘ NHỚ ẢO") {
+        super::i18n_vi::tr_ui("LOW MEMORY")
+    } else if up.contains("COMPILING") || up.contains("BIÊN DỊCH") {
+        super::i18n_vi::tr_ui("SHADERS")
+    } else if up.contains("CAP") || up.contains("GIỚI HẠN FPS") {
+        super::i18n_vi::tr_ui("FPS CAP")
+    } else if up.starts_with("GPU") || up.starts_with("NGHẼN GPU") {
+        super::i18n_vi::tr_ui("GPU BOUND")
+    } else if up.starts_with("CPU") || up.starts_with("NGHẼN CPU") {
+        super::i18n_vi::tr_ui("CPU BOUND")
+    } else if up.starts_with("NO PROBLEM") || up.starts_with("ỔN ĐỊNH") {
+        super::i18n_vi::tr_ui("OK")
     } else {
-        "LIVE"
+        super::i18n_vi::tr_ui("LIVE")
     }
 }
 
@@ -2021,19 +2042,19 @@ fn paint_status_card(
             .telemetry
             .output_label
             .as_deref()
-            .unwrap_or("Auto Display");
+            .unwrap_or(super::i18n_vi::tr_ui("Auto Display"));
         let right_val = model
             .telemetry
             .fg_badge
             .as_deref()
             .or(model.telemetry.upscaler_badge.as_deref())
             .or(model.telemetry.hdr_badge.as_deref())
-            .unwrap_or("Standard Pipeline");
+            .unwrap_or(super::i18n_vi::tr_ui("Standard Pipeline"));
 
         draw_mini_tile(
             canvas,
             Rect::new(card.x + pad_x, tile_y, tile_w, tile_h),
-            "OUTPUT",
+            super::i18n_vi::tr_ui("OUTPUT"),
             left_val,
             s,
             theme,
@@ -2041,7 +2062,7 @@ fn paint_status_card(
         draw_mini_tile(
             canvas,
             Rect::new(card.x + pad_x + tile_w + gap, tile_y, tile_w, tile_h),
-            "PIPELINE",
+            super::i18n_vi::tr_ui("PIPELINE"),
             right_val,
             s,
             theme,
@@ -2058,7 +2079,7 @@ fn draw_mini_tile(
     theme: &GlassTheme,
 ) {
     let p = &theme.palette;
-    canvas.fill_rounded_rect(rect, metrics::RADIUS_TILE * s, super::tequila_perf::faded(theme.pill_rail_bg, 0.5));
+    canvas.fill_rounded_rect(rect, metrics::RADIUS_TILE * s, super::studio_perf::faded(theme.pill_rail_bg, 0.5));
     canvas.draw_text(
         rect.x + 11.0 * s,
         rect.y + 5.0 * s,
@@ -2096,8 +2117,9 @@ fn paint_footer(
     let act_font = 12.0 * s;
     let cap_h = 22.0 * s;
 
-    // Right-aligned Tequila version & theme tag.
-    let sig = draw_text!("TEQUILA v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
+    // Right-aligned R&S Studio version and theme.
+    let ver = env!("CARGO_PKG_VERSION");
+    let sig = draw_text!("R&S STUDIO · rinphetamin v{ver} · {theme_name}");
     let (sig_w, sig_h) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &sig);
     let sig_x = foot.right() - 22.0 * s;
     canvas.draw_text(
@@ -2420,7 +2442,7 @@ pub(crate) fn paint_settings_panel_premul(
     Some((canvas.width, canvas.height, canvas.pixels, layout))
 }
 
-/// Renders a live [`Panel`] using the Tequila Glassmorphism Bento renderer if
+/// Renders a live [`Panel`] using the R&S Studio Glassmorphism Bento renderer if
 /// it is a settings menu, returning straight-alpha RGBA pixels, solid fallback
 /// RGB pixels, and its computed [`MenuLayout`].
 #[allow(dead_code)]
@@ -2472,7 +2494,7 @@ pub(crate) enum MenuAction {
     ResetDefault,
 }
 
-/// Interactive setting control value inside [`TequilaMenuState`].
+/// Interactive setting control value inside [`StudioMenuState`].
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
 pub(crate) enum SettingControl {
@@ -2500,7 +2522,7 @@ pub(crate) struct MenuItem {
     pub(crate) control: SettingControl,
 }
 
-/// One tab page inside [`TequilaMenuState`].
+/// One tab page inside [`StudioMenuState`].
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
 pub(crate) struct MenuPage {
@@ -2509,10 +2531,10 @@ pub(crate) struct MenuPage {
     pub(crate) items: Vec<MenuItem>,
 }
 
-/// Full interactive Tequila F10 menu state machine with zero work when closed.
+/// Full interactive R&S Studio F10 menu state machine with zero work when closed.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-pub(crate) struct TequilaMenuState {
+pub(crate) struct StudioMenuState {
     open: bool,
     pub(crate) pages: Vec<MenuPage>,
     pub(crate) active_tab: usize,
@@ -2530,7 +2552,7 @@ pub(crate) struct TequilaMenuState {
 }
 
 #[allow(dead_code)]
-impl TequilaMenuState {
+impl StudioMenuState {
     pub(crate) fn new(pages: Vec<MenuPage>) -> Self {
         let n = pages.len();
         Self {
@@ -3245,7 +3267,7 @@ mod tests {
         }
     }
 
-    fn sample_interactive_state() -> TequilaMenuState {
+    fn sample_interactive_state() -> StudioMenuState {
         let pages = vec![
             MenuPage {
                 name: "Performance".to_owned(),
@@ -3317,7 +3339,7 @@ mod tests {
                 }],
             },
         ];
-        let mut st = TequilaMenuState::new(pages);
+        let mut st = StudioMenuState::new(pages);
         st.telemetry = sample_telemetry();
         st.limiter_text = "GPU (96% busy) - enable Frame Gen or lower DLSS mode".to_owned();
         st.limiter_tone = Tone::Value;
@@ -3373,7 +3395,7 @@ mod tests {
         canvas.draw_pill_switch(Rect::new(150.0, 24.0, 44.0, 22.0), true, true, &theme);
         canvas.draw_pill_switch(Rect::new(150.0, 54.0, 44.0, 22.0), false, false, &theme);
         canvas.draw_slider(Rect::new(30.0, 96.0, 140.0, 6.0), 0.65, true, &theme);
-        canvas.draw_tequila_emblem(Rect::new(24.0, 24.0, 32.0, 32.0), &theme);
+        canvas.draw_studio_emblem(Rect::new(24.0, 24.0, 32.0, 32.0), &theme);
 
         // Degenerate / negative / NaN / huge bounds must never panic.
         canvas.fill_rounded_rect(Rect::new(-500.0, -500.0, 10.0, 10.0), 4.0, [255, 0, 0, 255]);
@@ -3471,7 +3493,7 @@ mod tests {
         assert!(model.limiter_text.contains("GPU (96% busy)"));
         assert!(!model.hints.is_empty());
 
-        // Minimal non-menu panels must NOT be hijacked by the Tequila menu parser.
+        // Minimal non-menu panels must NOT be hijacked by the R&S Studio menu parser.
         let minimal = Panel {
             columns: 76,
             rows: vec![
@@ -3777,9 +3799,9 @@ mod tests {
     }
 
     #[test]
-    fn tequila_logo_decodes_and_blits_cleanly() {
-        let px = tequila_logo_pixels();
-        assert_eq!(px.len(), (TEQUILA_LOGO_W as usize) * (TEQUILA_LOGO_H as usize));
+    fn rs_logo_decodes_and_blits_cleanly() {
+        let px = rs_logo_pixels();
+        assert_eq!(px.len(), (RS_LOGO_W as usize) * (RS_LOGO_H as usize));
         let mut opaque = 0usize;
         for &[r, g, b, a] in px {
             assert!(r <= a && g <= a && b <= a, "premultiplied invariant violated: {:?}", [r, g, b, a]);
@@ -3794,22 +3816,22 @@ mod tests {
         let mut canvas = Canvas::new(160, 80);
         canvas.draw_premul_rgba_bilinear(
             Rect::new(10.0, 10.0, 110.0, 52.0),
-            TEQUILA_LOGO_W,
-            TEQUILA_LOGO_H,
+            RS_LOGO_W,
+            RS_LOGO_H,
             px,
         );
         assert!(
             canvas.pixels.iter().any(|p| p[3] > 200 && p[0] > 140),
-            "blitted chrome Tequila logo should paint visible bright pixels"
+            "blitted chrome R&S Studio logo should paint visible bright pixels"
         );
     }
 
-    /// Generates a crisp 1920x1080 PNG preview of the Tequila F10 In-Game Menu
+    /// Generates a crisp 1920x1080 PNG preview of the R&S Studio F10 In-Game Menu
     /// composited over a twilight Vice-City-inspired backdrop whenever
-    /// `TEQUILA_MENU_PREVIEW_OUT` is set.
+    /// `RSSTUDIO_MENU_PREVIEW_OUT` is set.
     #[test]
     fn render_1080p_preview_png_when_requested() {
-        let Some(out_path) = std::env::var_os("TEQUILA_MENU_PREVIEW_OUT") else {
+        let Some(out_path) = std::env::var_os("RSSTUDIO_MENU_PREVIEW_OUT") else {
             return;
         };
         let (w, h) = (1920u32, 1080u32);
@@ -3890,5 +3912,110 @@ mod tests {
         }
         std::fs::write(&path, png).expect("write preview PNG");
         assert!(path.is_file());
+    }
+
+    #[test]
+    fn vietnamese_translation_localizes_f10_model_cleanly() {
+        struct LangGuard;
+        impl Drop for LangGuard {
+            fn drop(&mut self) {
+                super::super::i18n_vi::set_test_lang(None);
+            }
+        }
+        use super::super::i18n_vi::OverlayLang;
+        super::super::i18n_vi::set_test_lang(Some(OverlayLang::Vi));
+        let _guard = LangGuard;
+
+        let panel = sample_panel_picture_page();
+        let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
+        assert_eq!(model.tabs[0], "Hình ảnh");
+        assert!(model.rows.iter().any(|r| r.label == "Chế độ hiển thị"));
+        assert_eq!(super::super::i18n_vi::tr_label_for("Window mode", OverlayLang::Vi), "Chế độ cửa sổ");
+        assert!(model.rows.iter().any(|r| r.when_text == "Áp dụng ngay"));
+        assert!(model.hints.iter().any(|h| h.action == "Di chuyển"));
+    }
+
+    #[test]
+    fn multilang_f10_and_f9_follow_all_launcher_languages() {
+        struct LangGuard;
+        impl Drop for LangGuard {
+            fn drop(&mut self) {
+                super::super::i18n_vi::set_test_lang(None);
+            }
+        }
+        use super::super::i18n_vi::OverlayLang;
+        let _guard = LangGuard;
+        let panel = sample_panel_picture_page();
+        let theme = GlassTheme::from_palette(OverlayPalette::PS5PRO);
+
+        for (lang, expected_tab, png_name) in [
+            (OverlayLang::En, "Picture", None),
+            (OverlayLang::Vi, "Hình ảnh", Some("f10_vi_v08_preview.png")),
+            (OverlayLang::ZhCn, "画面", Some("f10_zh_v08_preview.png")),
+            (OverlayLang::Ru, "Картинка", Some("f10_ru_v08_preview.png")),
+            (OverlayLang::Ja, "映像", None),
+            (OverlayLang::ZhTw, "畫面", None),
+            (OverlayLang::Ko, "화면", None),
+            (OverlayLang::PtBr, "Imagem", None),
+            (OverlayLang::PtPt, "Imagem", None),
+            (OverlayLang::Fr, "Image", None),
+            (OverlayLang::De, "Bild", None),
+            (OverlayLang::It, "Immagine", None),
+            (OverlayLang::Pl, "Obraz", None),
+            (OverlayLang::Tr, "Görüntü", None),
+            (OverlayLang::Ar, "الصورة", None),
+            (OverlayLang::Es, "Imagen", None),
+        ] {
+            super::super::i18n_vi::set_test_lang(Some(lang));
+            let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
+            assert_eq!(model.tabs[0], expected_tab, "lang={lang:?}");
+            let tag = super::super::i18n_vi::tr_ui("LOW MEMORY");
+            let title = super::super::i18n_vi::tr_ui("Compiling shaders");
+            assert!(!tag.is_empty());
+            if lang != OverlayLang::En {
+                assert_ne!(title, "Compiling shaders", "lang={lang:?}");
+            }
+            if lang == OverlayLang::Vi {
+                assert_eq!(tag, "THIẾU RAM");
+            }
+            let (menu_canvas, layout) = render_menu(&model, 1920, 1080, &theme).unwrap();
+            if let (Some(dir), Some(name)) = (std::env::var_os("RSSTUDIO_MULTILANG_PNG_DIR"), png_name) {
+                let (w, h) = (1920u32, 1080u32);
+                let mut scene = Canvas::new(w, h);
+                scene.fill_rounded_rect_grad_v(
+                    Rect::new(0.0, 0.0, w as f32, h as f32),
+                    0.0,
+                    [8, 12, 30, 255],
+                    [24, 14, 42, 255],
+                );
+                scene.fill_radial_glow(
+                    w as f32 * 0.2,
+                    h as f32 * 0.65,
+                    760.0,
+                    340.0,
+                    [236, 72, 153, 105],
+                    Rect::new(0.0, 0.0, w as f32, h as f32),
+                    0.0,
+                );
+                scene.fill_radial_glow(
+                    w as f32 * 0.8,
+                    h as f32 * 0.25,
+                    780.0,
+                    360.0,
+                    [56, 189, 248, 92],
+                    Rect::new(0.0, 0.0, w as f32, h as f32),
+                    0.0,
+                );
+                menu_canvas.composite_onto(&mut scene, layout.origin_x as i32, layout.origin_y as i32);
+                let rgb = scene.composite_over_rgb([0, 0, 0]);
+                let png = encode_png_rgb(w, h, &rgb);
+                let path = std::path::PathBuf::from(dir).join(name);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).expect("create preview dir");
+                }
+                std::fs::write(&path, png).expect("write multilang preview PNG");
+                assert!(path.is_file());
+            }
+        }
     }
 }

@@ -229,13 +229,13 @@ extern "system" fn said(line: *const c_char) {
 // ---- Anew --------------------------------------------------------------------------------------------------------------------------------
 
 /// For the new process: a handle of the one before it, which has to be gone first.
-const AFTER: &str = "TEQUILA_AFTER";
+const AFTER: &str = "RSSTUDIO_AFTER";
 
-/// Handles of the `tequila.exe` that started this program and stays until the game is over, and of an event it looks at then (apps/larp/src/native/follow.rs).
+/// Handles of the `rinphetamin.exe` that started this program and stays until the game is over, and of an event it looks at then (apps/larp/src/native/follow.rs).
 /// A game begun anew inherits them.
-const STARTER: &str = "TEQUILA_STARTER";
-/// For a `tequila.exe` started from here: the player wants the classic version.
-const CLASSIC: &str = "TEQUILA_CLASSIC";
+const STARTER: &str = "RSSTUDIO_STARTER";
+/// For a `rinphetamin.exe` started from here: the player wants the classic version.
+const CLASSIC: &str = "RSSTUDIO_CLASSIC";
 
 fn starter() -> Option<[usize; 2]> {
     let handles = std::env::var(STARTER).ok()?;
@@ -243,14 +243,14 @@ fn starter() -> Option<[usize; 2]> {
     Some([process.parse().ok()?, event.parse().ok()?])
 }
 
-/// The launcher knows only the `tequila.exe` that started this program, and ends that one to stop the game: the game then ends too, and what was handed in
+/// The launcher knows only the `rinphetamin.exe` that started this program, and ends that one to stop the game: the game then ends too, and what was handed in
 /// to be saved is saved.
 pub(crate) fn ends_with_its_start() {
     let Some([process, _]) = starter() else { return };
     let waits = move || {
         // SAFETY: a handle this process inherited to wait for; if it is none, the call says so.
         if unsafe { WaitForSingleObject(process as HANDLE, INFINITE) } == WAIT_OBJECT_0 {
-            end("the tequila.exe that started it was ended");
+            end("the rinphetamin.exe that started it was ended");
         }
     };
     if let Err(e) = std::thread::Builder::new().name("pc-starter".into()).spawn(waits) {
@@ -258,7 +258,7 @@ pub(crate) fn ends_with_its_start() {
     }
 }
 
-/// `new` is a `tequila.exe`, for the classic version. The one that started this program takes that over, if it is still there; `new` finds that
+/// `new` is a `rinphetamin.exe`, for the classic version. The one that started this program takes that over, if it is still there; `new` finds that
 /// out for itself. What was only meant for this program is not handed on.
 fn goes_classic(new: &mut std::process::Command) {
     if let Some([_, event]) = starter() {
@@ -381,9 +381,9 @@ mod tests {
     }
 
     #[test]
-    fn a_tequila_started_for_the_classic_version_is_told_so() {
+    fn a_studio_started_for_the_classic_version_is_told_so() {
         let of = |new: &std::process::Command, name: &str| new.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
-        let mut classic = std::process::Command::new("tequila.exe");
+        let mut classic = std::process::Command::new("rinphetamin.exe");
         waits_for_us(&mut classic);
         assert_eq!((of(&classic, CLASSIC), of(&classic, "LARP_ENGINE")), (Some(Some("1".into())), Some(Some("classic".into()))));
         assert!(of(&classic, "LARP_RELAUNCHED_FROM").flatten().is_some());

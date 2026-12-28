@@ -2110,7 +2110,7 @@ mod prove;
 #[path = "keep_draws_tests.rs"]
 mod keep_draws;
 
-/// The cases of Tequila's own test (`crates/larp-gpu/src/draw.rs`).
+/// The cases of R&S Studio's own test (`crates/larp-gpu/src/draw.rs`).
 #[test]
 fn constants_are_copied_longer_where_a_program_reads_past_them() {
     assert_eq!([padded(256, 260), padded(16, 16), padded(16, 256), padded(32, 0x1_0000)], [512, 0, 256, 0x1_0000]);

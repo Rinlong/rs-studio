@@ -9,7 +9,7 @@
 //! is taken over here is the one call of it. `LARP_RECORD_POOL`: `0`, `off`, `false` or `no` leaves the pools as they are, a number between 20,000
 //! and 40,000 is how many are wanted.
 //!
-//! From Tequila (`apps/larp/src/poolfix.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later).
+//! From R&S Studio (`apps/larp/src/poolfix.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later).
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 

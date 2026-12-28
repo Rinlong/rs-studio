@@ -4,7 +4,7 @@
 //! taskbar while the game is in front, and like any other window when it is not. Bars of a hundredth of the screen and less are left out: so little more
 //! width or height is not seen, a line of black would be.
 //!
-//! From Tequila's `crates/larp-gpu/src/host.rs` (GPL-3.0-or-later; `fit_aspect`, `fit_borderless`), with its switches: `LARP_BORDERLESS_STRETCH=1` fills the
+//! From R&S Studio's `crates/larp-gpu/src/host.rs` (GPL-3.0-or-later; `fit_aspect`, `fit_borderless`), with its switches: `LARP_BORDERLESS_STRETCH=1` fills the
 //! screen whatever the shape. `LARP_BORDERLESS_COMPOSED=1` lets the window end a line above the screen's edge, so that Windows puts the desktop
 //! together itself (`LARP_BORDERLESS_EXACT=1` comes before it).
 use std::ptr::null_mut;
@@ -111,7 +111,7 @@ fn make() -> Option<HWND> {
             hInstance: instance,
             hbrBackground: GetStockObject(BLACK_BRUSH),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            lpszClassName: w!("tequila-bars"),
+            lpszClassName: w!("rsstudio-bars"),
             ..std::mem::zeroed()
         };
         RegisterClassExW(&class);

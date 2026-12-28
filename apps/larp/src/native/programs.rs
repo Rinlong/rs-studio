@@ -12,7 +12,7 @@ use super::making::Task;
 const MISSING: &str = "render.pack.missing.txt";
 
 /// What of this program a pack comes from (the translator, our own programs, the crate that makes it), in a word: a pack another one made may draw a
-/// little otherwise. It sets the translator for that card, in the whole process: ask in one of its own (`tequila native-by`).
+/// little otherwise. It sets the translator for that card, in the whole process: ask in one of its own (`rinphetamin native-by`).
 pub(super) fn by(card: &str) -> Result<String> {
     let card = card.parse().map_err(|()| anyhow!("no kind of card to make programs for: `{card}`"))?;
     let mut word = String::new();

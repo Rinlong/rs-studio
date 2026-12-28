@@ -3,7 +3,7 @@
 //! The engine has the distance of its objects' detail in its settings and a second time as a scale of the world's, which it sets to one when its
 //! levels of detail start, whatever the settings say. So the setting alone moves the grass and nothing else: the scale is put back in every frame.
 //!
-//! From Tequila (`crates/larp-hle/src/settings.rs`, `hold_lod_scale`), as larp-more-better v0.8.1 holds it (GPL-3.0-or-later).
+//! From R&S Studio (`crates/larp-hle/src/settings.rs`, `hold_lod_scale`), as larp-more-better v0.8.1 holds it (GPL-3.0-or-later).
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 use larp_game::hooks::Hooks;

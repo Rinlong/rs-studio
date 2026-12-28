@@ -8,14 +8,14 @@
 //! empty card heaps, RT spare slabs past the budget) before WDDM paging
 //! forces it. Never the title's memory. Once a second it also lets the
 //! copies' idle empty card heaps go (`crate::ownedslab::sweep`), whatever
-//! `LARP_VRAM_TRIM` says, and at once on entering [`Tier::Over`] (Tequila
+//! `LARP_VRAM_TRIM` says, and at once on entering [`Tier::Over`] (R&S Studio
 //! v0.4.4 Wave C: a burst past the budget gets their room back that tick).
 //!
 //! Adapted from larp-more-better v0.7.0 (`cardmem/trim.rs`, commit 862f596)
-//! by way of the Tequila Wave 13F port, GPL-3.0-or-later; there adapted from
+//! by way of the R&S Studio Wave 13F port, GPL-3.0-or-later; there adapted from
 //! Kelvaroq's `card_budget/trim.rs` (GPL-3.0-or-later). The tier machine and
 //! its hysteresis are kept ([`rules`]); LMB's title-object sources are not
-//! wired in Tequila, so a pass only relieves empty heaps and spare caches.
+//! wired in R&S Studio, so a pass only relieves empty heaps and spare caches.
 //!
 //! LMB v0.7.0 Hotfix 1: releases that find nothing to give back are spaced
 //! by a cooldown that doubles (1 s up to 30 s), so the worker never spins

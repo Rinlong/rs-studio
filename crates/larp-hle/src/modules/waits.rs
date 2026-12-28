@@ -337,7 +337,7 @@ pub mod spin_floor {
         if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut mask, &mut system) } == 0 {
             return;
         }
-        // Tequila already accounts for the fast-core / L3-domain restriction.
+        // R&S Studio already accounts for the fast-core / L3-domain restriction.
         let logical = mask
             .count_ones()
             .min(crate::modules::placement::effective_title_threads() as u32);
@@ -374,7 +374,7 @@ pub mod spin_floor {
         if floor == 0 || original > 1 {
             return 0;
         }
-        // Tequila's run_phases detour is build-dependent. Reserve all eight
+        // R&S Studio's run_phases detour is build-dependent. Reserve all eight
         // recorders until we actually observe that detour on this title.
         let rendering = larp_core::phase::in_run_phases();
         let tracked = TRACKING.load(Relaxed);

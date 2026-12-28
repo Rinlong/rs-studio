@@ -463,7 +463,7 @@ fn face_rig_supported(amd: bool, wine: bool, wave: u32, null: u32, heap_view: u3
     amd && wine && wave == 64 && null == 999_999 && heap_view == 606_783
 }
 
-// Tequila 0.4.0 multi-GPU safety (audits/audit-gpu-vram-shaders.md). The Wave 7
+// R&S Studio 0.4.0 multi-GPU safety (audits/audit-gpu-vram-shaders.md). The Wave 7
 // compute replacement was written and measured for NVIDIA only. Its translation
 // is the portable path everywhere else.
 const WAVE7_NVIDIA: u64 = 0x5772_4872_8544_d74b;
@@ -1275,7 +1275,7 @@ fn read_with_skip(dir: &Path, bundled: bool, mut skipped: Vec<u64>) -> Result<Re
 }
 
 /// A raw version of a shadow program (`crate::raw_shadows`) and whether a replacement in the
-/// folder above stands for the same program (else the translation does: Tequila replaces neither
+/// folder above stands for the same program (else the translation does: R&S Studio replaces neither
 /// of the sun's two blurs, `c256ba4a5ae07ebe` and `58eaf4a171102e0a`).
 struct RawVersion {
     file: File,
@@ -1312,7 +1312,7 @@ fn built_in_raw(name: &str) -> Option<&'static [u8]> {
 /// group's or none: a group with one of them missing or unusable stays as before, with a warning.
 /// A raw version the same as the replacement is left out, as that serves both ways.
 ///
-/// Adapted from NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer), GPL-3.0-or-later. Tequila
+/// Adapted from NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer), GPL-3.0-or-later. R&S Studio
 /// departure: a program with no replacement in `files` keeps its raw version (`replaced: false`);
 /// whether the translation's interface declares all it binds is checked when its pipeline is made
 /// ([`raw_code`]), and if not its group stays as before for the run.
@@ -1331,7 +1331,7 @@ fn raw_versions(
             .map(|hash| {
                 let name = format!("{hash}.compute.dxil");
                 let path = folder.join(&name);
-                // Built into tequila.exe first (0.5.1): a release ZIP without `raw/` stays
+                // Built into rinphetamin.exe first (0.5.1): a release ZIP without `raw/` stays
                 // installable by the 0.4.3 updater, which refuses that folder. A loose file is the
                 // fallback for builds made without the programs.
                 let loaded = match built_in_raw(&name) {

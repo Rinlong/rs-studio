@@ -1,7 +1,7 @@
 //! Intel's XeSS in the place of the engine's upscaler: it takes what DLSS takes, so the engine's description is read as for that ([`super::dlss`]).
 //!
 //! `libxess.dll` is Intel's (XeSS SDK, `xess.h`, `xess_d3d12.h`), from the folder `LARP_XESS_PATH` names, `xess` beside the program, or the program's
-//! own. It works on every card with shader model 6.4, and is loaded only when somebody chooses it. From Tequila's `crates/larp-gpu/src/xess.rs`
+//! own. It works on every card with shader model 6.4, and is loaded only when somebody chooses it. From R&S Studio's `crates/larp-gpu/src/xess.rs`
 //! (GPL-3.0-or-later).
 use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};

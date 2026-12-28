@@ -1,4 +1,4 @@
-//! Tequila's settings menu (F10): the four pages it has in the other way to run the game, and one for what only this way has.
+//! R&S Studio's settings menu (F10): the four pages it has in the other way to run the game, and one for what only this way has.
 //!
 //! The rows, their order and words, what the keys, a pad and the mouse do, and how the panel is put together are those of
 //! `crates/larp-hle/src/settings/menu.rs` (adapted there from VODKA v0.8.0 and larp-more-better v0.7.0, GPL-3.0-or-later). What a choice does goes
@@ -6,7 +6,7 @@
 use crate::settings::when_of;
 use std::time::{Duration, Instant};
 
-use larp_game::settings::{Ours, SETTINGS, Setting, TEQUILAS, Target, When};
+use larp_game::settings::{Ours, SETTINGS, Setting, SHARED_SETTINGS_COUNT, Target, When};
 use rinphetamin_input::mnk;
 use rinphetamin_overlay::overlay::{self, Band, MenuHit, Panel, Row, Span, Tone, advisor};
 
@@ -44,7 +44,7 @@ pub(super) const PICTURE_PAGE: usize = 0;
 pub(super) const HDR_FX_PAGE: usize = 1;
 const UNTESTED_PAGE: usize = 2;
 pub(super) const CONTROLS_PAGE: usize = 3;
-/// What Tequila's other way to run the game does not have.
+/// What R&S Studio's other way to run the game does not have.
 pub(super) const NATIVE_PAGE: usize = 4;
 pub(super) const PAGE_COUNT: usize = 5;
 const PAGE_NAMES: [&str; PAGE_COUNT] = ["Picture", "HDR & FX", "Untested", "Controls", "Native"];
@@ -80,7 +80,7 @@ pub(super) struct Menu {
     exit_pending: bool,
 }
 
-/// Where Tequila has an option in its menu; new ones stand on the first page.
+/// Where R&S Studio has an option in its menu; new ones stand on the first page.
 fn page_of(def: &Setting) -> usize {
     use larp_game::settings::Page;
     match def.key {
@@ -89,7 +89,7 @@ fn page_of(def: &Setting) -> usize {
         "exposure" | "hdr_brightness_multiplier" | "hdr_peak_nits" => return HDR_FX_PAGE,
         _ => {}
     }
-    if !SETTINGS[..TEQUILAS].iter().any(|s| s.key == def.key) {
+    if !SETTINGS[..SHARED_SETTINGS_COUNT].iter().any(|s| s.key == def.key) {
         return NATIVE_PAGE;
     }
     match (def.page, def.key) {
@@ -104,7 +104,7 @@ fn page_of(def: &Setting) -> usize {
     }
 }
 
-/// The options on a page. (Those that Tequila has in its menu only, for as long as the game runs, stand beside their kin here too.)
+/// The options on a page. (Those that R&S Studio has in its menu only, for as long as the game runs, stand beside their kin here too.)
 fn on_page(page: usize) -> Vec<Shown> {
     let mut all: Vec<_> = settings::shown().into_iter().filter(|o| !o.def.at_launch() && page_of(o.def) == page).collect();
     for (key, after) in [("pad_first_person", "first_person"), ("rr_preset", "beer_rr"), ("path_tracing", "rr_preset"), ("standalone_rtao", "path_tracing"), ("exposure", "hdr_paper_white"), ("hdr_brightness_multiplier", "exposure"), ("hdr_peak_nits", "hdr_brightness_multiplier")] {

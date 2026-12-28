@@ -56,7 +56,7 @@ const LOOKS: &str = "LARP_PC_RENDER_PREPARE";
 /// How many threads go on beside the game with what was left ([`beside_play`]); `0`: none, the next start goes on.
 const RESTS: &str = "LARP_PC_RENDER_REST";
 /// For the process that compiles: handles of the sheet and of the game's process.
-const SHARED: &str = "TEQUILA_SHARED";
+const SHARED: &str = "RSSTUDIO_SHARED";
 
 /// Only the standalone compiler owns the extra tables and write buffers. In
 /// particular, the game can be compiling beside play with the same environment.
@@ -105,7 +105,7 @@ const LONG: Duration = Duration::from_secs(6);
 /// Until it says how much there is to do, the other process gives a sign of life within this time, or it is taken for one that hangs.
 const SILENT: Duration = Duration::from_secs(120);
 /// And later, while it has something to compile: so long without one more, and the driver does not come back from one. The game begins then, and what is
-/// missing is compiled when it is wanted. (Tequila's number, and its switch: `LARP_STARTUP_STALL_S`, in seconds; 0: it waits for ever.)
+/// missing is compiled when it is wanted. (R&S Studio's number, and its switch: `LARP_STARTUP_STALL_S`, in seconds; 0: it waits for ever.)
 const STANDS: Duration = Duration::from_secs(240);
 /// What a pipeline costs whose programs the driver has just had, as [`Pipelines::work`] counts.
 const AGAIN: u32 = 3;
@@ -629,7 +629,7 @@ fn named_in(seconds: &str) -> impl Iterator<Item = Wanted> {
     })
 }
 
-/// What of this program and the player's choices a preparation goes by, besides the files ([`depends`]). A new version of Tequila has other programs of
+/// What of this program and the player's choices a preparation goes by, besides the files ([`depends`]). A new version of R&S Studio has other programs of
 /// its own and other lists: without those here it would take the last one's preparation for whole, and compile them in the middle of play.
 fn goes_by(head: &[u8], seconds: &str) -> Vec<u8> {
     let (ours, renewed) = (super::pack::ours().to_le_bytes(), super::renewed::named().to_le_bytes());

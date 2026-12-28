@@ -179,7 +179,7 @@ fn after_layout(_: usize, _: usize) {
 /// Install the pool enlargement and allocator fallback for the mapped image.
 /// Call before any title thread runs.
 pub(super) fn install(hash: &str, base: usize) {
-    // (Tequila's variable: how many records, or none of this.)
+    // (R&S Studio's variable: how many records, or none of this.)
     let Some(target) = super::record32::wanted(std::env::var("LARP_RECORD_POOL").ok().as_deref()) else {
         tracing::info!("record pool: as the title has it (LARP_RECORD_POOL)");
         return;

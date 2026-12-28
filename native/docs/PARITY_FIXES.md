@@ -4,7 +4,7 @@ For the port, not for players. Every line of [CHANGELOG.md](../../CHANGELOG.md) 
 Read from the source of both, 24 December 2026; what was seen in the game is said at the end. The numbers are the file's lines; letters are for lines
 that name several things. Settings and switches one by one: [PARITY_SETTINGS.md](PARITY_SETTINGS.md).
 
-Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` are in `native/crates/tequila-pc/src`, `tequila-*` and `larp-loader` in
+Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` are in `native/crates/rinphetamin-pc/src`, `rsstudio-*` and `larp-loader` in
 `native/crates`, the other `larp-*` in `crates`, `launcher/`, `shaders/`, `apps/`, `scripts/` at the top.
 
 | Word | Meaning | Lines |
@@ -23,8 +23,8 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | --- | --- | --- | --- |
 | 12 | Max Ray Tracing | there | `render/raw.rs`, `raw_title.rs`, `raw_shadows.rs`; the raw programs are made with the pack. `LARP_RR_RAW_KEEP`, `_GUIDES`, `_SPECMV` (for tests) do nothing, and the log says so. |
 | 13 | PS5 Pro preset | same code | `launcher/src-tauri/src/settings.rs` `ps5_pro_values_for`; a native test reads each line of it. |
-| 14 | DualSense haptics, speaker | there | `tequila-input/src/haptics.rs`, `playstation.rs`, `feel.rs`. |
-| 15 | Light bar, controller lights | there | `tequila-input/src/padlights.rs`, `xbox_led.rs`, `playstation.rs`; `PadLights.ini` from the same place. |
+| 14 | DualSense haptics, speaker | there | `rinphetamin-input/src/haptics.rs`, `playstation.rs`, `feel.rs`. |
+| 15 | Light bar, controller lights | there | `rinphetamin-input/src/padlights.rs`, `xbox_led.rs`, `playstation.rs`; `PadLights.ini` from the same place. |
 | 16 | Photo Mode pictures | there | `player/photos.rs`, HDR ones too. |
 | 17 | Discord | same code | The launcher does it. |
 | 18 | Portuguese | same code | Launcher. |
@@ -54,12 +54,12 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 48 | A failed read is tried again | there | `system/files.rs` `PAUSES`, for five seconds; a drive that went and came back is opened anew. |
 | 49 | Weather stuck | there | `engine/weather.rs`. |
 | 50 | What the card was doing | there | `render/crash.rs`, `LARP_D3D12_DRED`. |
-| 53 | No false alarms | same code | `larp-gpu/src/overlay/*`, which `tequila-overlay` compiles; the numbers come from `render/facts.rs`. |
+| 53 | No false alarms | same code | `larp-gpu/src/overlay/*`, which `rinphetamin-overlay` compiles; the numbers come from `render/facts.rs`. |
 | 54 | F11 | same code | The same. |
-| 57 | Quick presses | there | `tequila-input/src/taps.rs`, `playstation.rs`. |
-| 58 | Mouse wheel | there | `tequila-input/src/mnk.rs`. |
-| 59 | Bindings | there | `tequila-input/src/mnk.rs`: a bad line is told of and passed over. |
-| 60 | Mouse after an overlay | there | `tequila-input/src/mouselook.rs`. |
+| 57 | Quick presses | there | `rinphetamin-input/src/taps.rs`, `playstation.rs`. |
+| 58 | Mouse wheel | there | `rinphetamin-input/src/mnk.rs`. |
+| 59 | Bindings | there | `rinphetamin-input/src/mnk.rs`: a bad line is told of and passed over. |
+| 60 | Mouse after an overlay | there | `rinphetamin-input/src/mouselook.rs`. |
 | 61 | Saving beside a virus scanner | there | `system/saves.rs`: it tries again with patience. |
 | 62 | An unknown launcher setting | same code | Launcher. |
 | 63 | Window buttons | same code | Launcher. |
@@ -83,7 +83,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 82a | Texture-shape cache bounded | not needed | Cache of emulation only: `crates/larp-gpu/src/texevents.rs`. |
 | 82b | Large decompressions accounted, retried when RAM is short | now there | `system/reads.rs`: room for what is unpacked is asked for, not taken; if there is none, what waits for the store and what was kept in memory goes first, and the read is tried again. |
 | 83 | Ground missing when VRAM runs out | not needed | Only classic's shared tile pool, `crates/larp-gpu/src/poolheap.rs`. Native targets have their own card textures. |
-| 84a | Right VRAM figures in F9 | now there | Used, budget and shared come from Windows (`render/facts.rs`); what it is made of stands below the bar as in classic: `tequila-overlay/src/readings.rs` `rest`, `render/figures.rs`. |
+| 84a | Right VRAM figures in F9 | now there | Used, budget and shared come from Windows (`render/facts.rs`); what it is made of stands below the bar as in classic: `rinphetamin-overlay/src/readings.rs` `rest`, `render/figures.rs`. |
 | 84b | Cold trimming when Windows lowers the budget | there | Own way: `render/files.rs` `trim`, `system/pool_size.rs` `next`, both with the fresh DXGI budget. |
 | 91a | Parallel heap pass, repeated copies skipped | not needed | Both serve classic's comparison of emulated memory; the card reads the game's memory in place natively. |
 | 91b | Streaming work spread evenly | there | `system/reads.rs` `Lanes`, `system/shield.rs` (`LARP_DSTORAGE_SHIELD`), `system/ahead.rs` (`LARP_DSTORAGE_PREFETCH`). |
@@ -116,7 +116,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 126 | Overlay windows taken for the game's | there | Native creates the window itself and keeps its handle: `system/window.rs` `create`. |
 | 127 | Ultrawide applied before hooks | there | `engine/wide.rs` `install`, once in the start order, from `settings/mod.rs`; `engine/shapes.rs` stands in if it fails. |
 | 128 | GPU crash report in the log | there | `render/crash.rs`, once for each loss. After a loss the launcher asks native for the address alone (`LARP_D3D12_DRED=faults`): what costs frames is asked for by hand (`1`). |
-| 129 | Map keyboard navigation | there | `tequila-input/src/menumouse.rs` `on_keys`, called from `frame.rs`. |
+| 129 | Map keyboard navigation | there | `rinphetamin-input/src/menumouse.rs` `on_keys`, called from `frame.rs`. |
 | 132 | `insertq` patched to native code | there | `native/crates/larp-loader` `insertq_thunk.rs`: same as classic but one test line; armed in `patch_clzero_loops`, caught in `crash.rs`. |
 | 133a | Spin loops calibrated for Intel 12th gen | there | `engine/spins.rs`, same cap (1024) as classic. Classic's Intel halving serves only opt-in `LARP_CS_SPIN_FLOOR`, which native lacks. |
 | 133b | Dual-CCD Ryzen: frame threads on V-Cache | now there | `engine/placement.rs`. Two halves of six cores each are told apart too now. |
@@ -124,7 +124,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 135a | Table lock per block | there | `engine/tables.rs`, one lock per table. |
 | 135b | Lists close on the recording worker | there | By construction: the engine's recording thread writes the card's list directly (not traced to the `Close` call). |
 | 135c | Idle join work skipped | there | `engine/joinwake.rs`: same functions as classic, compared by name. |
-| 136a | Tiled reverb, parallel audio | there | `tequila-sound/src/reverb/convolver.rs` (tiles, silent points skipped), `crew.rs` (2-3 threads). |
+| 136a | Tiled reverb, parallel audio | there | `rinphetamin-sound/src/reverb/convolver.rs` (tiles, silent points skipped), `crew.rs` (2-3 threads). |
 | 136b | Faster SILK, XMA, BC7 | same code | `larp-opus/src/lib.rs`, `larp-formats/src/{xma,bcpack,texture}.rs`: files identical in both trees. |
 | 137a | Tuned replacement shaders, translator | same code | `shaders/replace`, `crates/larp-shader`. |
 | 137b | DLSS input cleaning in one pass | there | `render/dlss_inputs.rs` `clean_with`: colour and motion between one pair of barriers. |
@@ -132,8 +132,8 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 140b | Idle RR guides, FG copies released | there | `render/rr.rs` `forget_guides`, `generate.rs` `copies_go`. Also RR deferral on small cards: `rr.rs` `no_room`. |
 | 140c | Idle textures and unused pipelines released | there | `render/files.rs` `trim`, `pipelines.rs` `turn`. `LARP_VRAM_TRIM=0` has no effect natively. |
 | 141a | Launcher VRAM estimate for ultrawide | same code | `launcher/src-tauri/src/hardware.rs`. |
-| 141b | F9 shows fractional VRAM | same code | `crates/larp-gpu/src/overlay/perf.rs`, compiled into `tequila-overlay`. |
-| 144, 145 | New F9/F10, graph, mouse, opacity | same code | `tequila-overlay/src/overlay.rs` takes classic's files by `#[path]`; input in `panels/tequila/mod.rs`. Native F9 leaves the upscaler version empty. |
+| 141b | F9 shows fractional VRAM | same code | `crates/larp-gpu/src/overlay/perf.rs`, compiled into `rinphetamin-overlay`. |
+| 144, 145 | New F9/F10, graph, mouse, opacity | same code | `rinphetamin-overlay/src/overlay.rs` takes classic's files by `#[path]`; input in `panels/rsstudio/mod.rs`. Native F9 leaves the upscaler version empty. |
 | 146, 147 | Type, no outlines, background art | same code | Launcher `src/fonts`, `src/assets`; in the game `overlay/font.rs`, `theme.rs`, which both compile. |
 | 150 | Share settings: Export and Import | same code | `launcher/src-tauri/src/share.rs`. Options that only native has are not in the file; F1 has an export of its own for them (`panels/f1/share.rs`). |
 | 151 | PS5 Pro preset on the Play page | same code | `settings.rs` `ps5_pro_preset_values`, `restore_settings_backup`. |
@@ -144,7 +144,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 155a | VODKA profiles keep their own cache | same code | `config.rs`, `migrate.rs` (from commit 126bb219). |
 | 155b | Cache identity follows effective settings | there | `larp-pack/src/lib.rs` `recipe` hashes `emit::effective_settings()`. |
 | 158a | DualSense speaker peak limiter | not needed | Classic lost it itself in v0.5.3 (`034536b9`): both cut what is louder than the speaker takes. |
-| 158b | Live controller lighting | there | `panels/tequila/controls.rs` `Pad` (light bar, other lights, triggers). |
+| 158b | Live controller lighting | there | `panels/rsstudio/controls.rs` `Pad` (light bar, other lights, triggers). |
 | 161a | Raw shadows for RR | there | `render/raw_shadows.rs`, off by default, `sun` or both; `LARP_SUN_LEAF_SHADOWS` too. |
 | 161b | RR guide decode fix | there | `shaders/guides.hlsl` always applies the F0 formula (0.0464609563, 21.5234489). Classic no longer reads the switch either. |
 | 161c | Submit-ahead worker | not needed | It moves work of classic's emulated submission; the engine's own thread hands lists over natively. |
@@ -171,12 +171,12 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 205a | Compile cap lifted | own way | `render/start.rs` `pipeline_threads` = max(8, n - n/4). |
 | 205b | Driver cache trimmed under RAM pressure | there | `system/trim.rs` (`LARP_RAM_TRIM`, default `driver-cache`), `render/driver.rs`. |
 | 206 | Quad prewarm from 40 GiB | own way | Quad forms are compiled before play whatever the RAM. `LARP_QUAD_PREWARM` has no native reader (grepped). |
-| 207 | DualSense speaker | there | `tequila-input/src/haptics.rs`, same rule as classic today (on with a PlayStation pad; "off unless 1" was changed later). |
+| 207 | DualSense speaker | there | `rinphetamin-input/src/haptics.rs`, same rule as classic today (on with a PlayStation pad; "off unless 1" was changed later). |
 | 210 | `Default (M)` label | same code | `launcher/src/controls.ts`; the choice is made in `render/dlss.rs` `models`, `is_older`. |
-| 211 | F9/F10 restyle | now there | `tequila-overlay` compiles classic's painters. What card memory is made of was left out in F9 and stands there now. |
-| 214 | `tequila-portable.txt` | same code | `launcher/src-tauri/src/main.rs`. |
+| 211 | F9/F10 restyle | now there | `rinphetamin-overlay` compiles classic's painters. What card memory is made of was left out in F9 and stands there now. |
+| 214 | `rsstudio-portable.txt` | same code | `launcher/src-tauri/src/main.rs`. |
 | 222 | Launcher redesign | same code | `launcher/`. |
-| 223 | F9 HUD and pipeline card | there | `panels/tequila/mod.rs` `Starts`, plus `panels/building.rs`. The card's "Low free RAM - up to 2 workers" line is absent. |
+| 223 | F9 HUD and pipeline card | there | `panels/rsstudio/mod.rs` `Starts`, plus `panels/building.rs`. The card's "Low free RAM - up to 2 workers" line is absent. |
 | 224 | F10 polish, FG paused in menu | own way | Panels are laid on every picture after generation (`render/screen_generated.rs` `put`), so nothing smears and FG need not pause. |
 | 227 | Breakable-glass shader retired | same code | `larp-gpu/src/retired_shaders.rs`, filtered by `crates/larp-pack/build.rs`. |
 | 228a | Transparency mask for SR and RR | there | `render/dlss_inputs.rs` `mask`, `render/rr.rs` `guides`; both set `DLSS.Input.Bias.Current.Color.Mask`. |
@@ -236,7 +236,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 262c | Quad waits bounded to 4 ms | own way | As in 196. |
 | 265 | Waves W1-W5 | - | A summary; its parts are in the other rows. |
 | 266 | Faster `prepare-shaders`, cache key | own way | `apps/larp/src/native/making.rs` makes the pack once. `render/compiled.rs` keys on card, driver and Direct3D build. |
-| 267 | DualSense lag, 250 Hz | there | `tequila-input/src/frame.rs`: fresh read each frame, plus a 4 ms loop in between. |
+| 267 | DualSense lag, 250 Hz | there | `rinphetamin-input/src/frame.rs`: fresh read each frame, plus a 4 ms loop in between. |
 | 268a | DLSS 5, Frame Warp, mip bias | there | `render/neural.rs`, `render/warp.rs`, `render/mip_bias.rs`. |
 | 268b | Prepare mode | not needed | Native prepares itself; the launcher's note says so. |
 | 268c | `LARP_DATA_DIR`, About | there | `native/crates/larp-core/src/config.rs`; launcher. |
@@ -254,7 +254,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 300 | Frame Warp | there | `render/warp.rs`: off by default, 1.9 degrees, `LARP_FRAME_WARP_BACKEND=ngx` for NVIDIA's DLL, as classic now. |
 | 301 | `LARP_HEAP_DIRECT` opt-in | not needed | Classic has it on today (`heapfeed/direct.rs`) |
 | 302a | Launcher experimental options | not needed | texturePolicy, quadPrewarm, rainBarriers are classic-only; launcher says so (`controls.ts` `nativeNotes`) |
-| 302b | Sunset palette | same code | `native/crates/tequila-overlay/src/overlay.rs` includes classic's `overlay/theme.rs` by `#[path]` |
+| 302b | Sunset palette | same code | `native/crates/rinphetamin-overlay/src/overlay.rs` includes classic's `overlay/theme.rs` by `#[path]` |
 | 303 | Manifest ignores runtime variables | not needed | Native's note goes by card, driver, D3D build, pack, lists (`render/prepare.rs` `Ready`); pack recipe counts translation switches only. |
 | 304 | CULL_TRACE, QUAD_PREWARM | not needed | Diagnosis tools; native makes quad forms before play. |
 | 307a, 308 | Promoted bindings and tables | same code | `crates/larp-shader` through `larp-pack/src/lib.rs` (`set_card`, `chosen`), same card flags as `host.rs` |
@@ -263,7 +263,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 311 | Promoted-binding cache fixes | not needed | Caches of classic's `draw.rs` |
 | 312 | On-demand translator priority | not needed | No translation during play. |
 | 313 | Faster BCPack and detile | same code | `larp-formats` files are byte-identical in both trees; used by `system/reads.rs`, `render/files_tiles.rs` |
-| 314a | Audio hardening | own way | `tequila-sound`: a bad packet is silence (`opus.rs`), a fault in a mixer thread is caught (`crew.rs`), a lost output comes back (`endpoint.rs`). Which cases the entry means its commit no longer tells. |
+| 314a | Audio hardening | own way | `rinphetamin-sound`: a bad packet is silence (`opus.rs`), a fault in a mixer thread is caught (`crew.rs`), a lost output comes back (`endpoint.rs`). Which cases the entry means its commit no longer tells. |
 | 314b, 323 | `shader-replace/` hardening, sidecars | not needed | `larp-pack/build.rs` embeds shaders and sidecars; a folder has no native effect and the launcher says so. `0`/`_SKIP` work (`render/theirs.rs`) |
 | 315, 347, 349 | Worker count, auto, profile move | there | `engine/threads.rs` equals classic `subrender.rs` (8 with 16+ threads, else 5; clamp 5-8). Launcher part shared. |
 | 318, 409a | Frame pacing, absolute deadlines | there | `render/pace.rs` `Clock::next`, `system/naps.rs`, `render/refresh.rs` |
@@ -302,7 +302,7 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 386b | 16 px alignment | there | `render/upscaler.rs` `drawn` equals `dlss.rs`, incl. 4096 cap and Series S. |
 | 387a | Retired volumetric shader | same code | `larp-pack/build.rs` includes `retired_shaders.rs` |
 | 387b | Faster prepare-shaders | not needed | Native makes a pack. |
-| 387c | Live KBM binding reload | there | `tequila-input/src/mnk.rs` `watch_bindings` |
+| 387c | Live KBM binding reload | there | `rinphetamin-input/src/mnk.rs` `watch_bindings` |
 | 387d | dstorage/texevents hardening | not needed | Classic's own `dstorage` and `texevents`. |
 | 390 | Grainy local shadow columns | same code | Four shaders packed; `ours.rs` does not exclude them. |
 | 391 | 16x16 Wave32 blocks (WaveWide) | same code | `by_hash/whole.rs`, `idle_lds_reads.rs` |
@@ -329,11 +329,11 @@ Short paths: `render/`, `engine/`, `system/`, `settings/`, `panels/`, `player/` 
 | 423b | Anti-EcoQoS | there | `placement.rs` `full_speed`, `LARP_DISABLE_ECOQOS` |
 | 424 | heapfeed spin-yield | not needed |  |
 | 425a | RR and retention controls | there | See 294, 397, 289. |
-| 425b | `PIPELINE_BANNER` | now there | `panels/building.rs`: a note only while a draw really waits, and `panels/tequila/mod.rs`: the bar of the start; `LARP_PIPELINE_BANNER=off` or `startup`, `LARP_HIDE_PIPELINE_BANNER=1` hide it. |
+| 425b | `PIPELINE_BANNER` | now there | `panels/building.rs`: a note only while a draw really waits, and `panels/rsstudio/mod.rs`: the bar of the start; `LARP_PIPELINE_BANNER=off` or `startup`, `LARP_HIDE_PIPELINE_BANNER=1` hide it. |
 | 425c | `IN_WORLD_PIPELINE_WORKERS` | now there | At most six natively, a sixth of the threads in classic. `LARP_IN_PLAY_WORKERS` and `LARP_IN_WORLD_PIPELINE_WORKERS` are read now (`render/pipelines.rs`). |
 | 425d | `LARP_HITCH_MS` | now there | `render/slow.rs`: frames over 50 ms with their causes; `LARP_HITCH_MS` sets the bound, 0 is never. |
 | 426a | Red/orange smoke #222 | same code | `larp-shader/src/emit/bitcode/opt.rs` (regression test near l.20031) |
-| 426b | RR moire #242 | there | `native/crates/tequila-pc/shaders/guides.hlsl`: signed N.V in `view_angle`, `saturate(abs(NoV))`, same as `rr/convert.rs` |
+| 426b | RR moire #242 | there | `native/crates/rinphetamin-pc/shaders/guides.hlsl`: signed N.V in `view_angle`, `saturate(abs(NoV))`, same as `rr/convert.rs` |
 | 426c | Two-frame DLSS-G re-arm #227 | own way | `screen_generated.rs` `generates`: a frame without inputs, then one that only resets, then generation. Stalls: `generate.rs` ~613-672. |
 
 ## Defaults that differ

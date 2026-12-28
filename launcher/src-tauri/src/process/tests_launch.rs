@@ -9,7 +9,7 @@ fn auto_ultrawide_leaves_the_native_display_size_to_the_game() {
     fs::write(root.join(GAME_EXE), b"exe").unwrap();
     let mut cfg = Config::default();
     cfg.paths.game_dir = root.into();
-    cfg.paths.larp_exe = root.join("tequila.exe");
+    cfg.paths.larp_exe = root.join("rinphetamin.exe");
     cfg.paths.cache_dir = root.join("cache");
     cfg.paths.data_dir = root.join("data");
     cfg.launch.prepare_mode = "balanced".into();

@@ -3,9 +3,9 @@
 //! Talks directly to Discord's local IPC named pipe (`\\.\pipe\discord-ipc-0..9`)
 //! with no extra crate dependencies. Resolves the Discord Application ID in order:
 //! 1. Local override in `launcher-config.json` (`discord.clientId`)
-//! 2. Build-time default via `TEQUILA_DISCORD_APP_ID`
+//! 2. Build-time default via `RSSTUDIO_DISCORD_APP_ID`
 //! 3. Server-side HTTPS JSON config (`discord.configUrl`, build-time
-//!    `TEQUILA_DISCORD_CONFIG_URL`, or the repository's `discord-rpc.json`),
+//!    `RSSTUDIO_DISCORD_CONFIG_URL`, or the repository's `discord-rpc.json`),
 //!    cached locally in `<base>/discord-rpc-cache.json` for offline launches.
 //! 4. Hardcoded built-in fallback (`DEFAULT_APP_ID`).
 
@@ -40,8 +40,8 @@ const DEFAULT_APP_ID: &str = "1584837218353283114";
 const DEFAULT_LARGE_IMAGE: &str = "gta6";
 const DEFAULT_LARGE_TEXT: &str = "Grand Theft Auto VI";
 
-const BUILD_APP_ID: Option<&str> = option_env!("TEQUILA_DISCORD_APP_ID");
-const BUILD_CONFIG_URL: Option<&str> = option_env!("TEQUILA_DISCORD_CONFIG_URL");
+const BUILD_APP_ID: Option<&str> = option_env!("RSSTUDIO_DISCORD_APP_ID");
+const BUILD_CONFIG_URL: Option<&str> = option_env!("RSSTUDIO_DISCORD_CONFIG_URL");
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
@@ -406,13 +406,13 @@ fn build_launcher_presence(
     match active_job {
         Some((process::Kind::Shaders, started_at)) => PresencePayload {
             details: "Preparing shaders".into(),
-            state: "Tequila Launcher".into(),
+            state: "R&S Studio Launcher".into(),
             started_at,
             pid,
         },
         Some((process::Kind::Profile, started_at)) => PresencePayload {
             details: "Configuring GPU profile".into(),
-            state: "Tequila Launcher".into(),
+            state: "R&S Studio Launcher".into(),
             started_at,
             pid,
         },
@@ -471,7 +471,7 @@ impl DiscordRpcService {
         let inner = Arc::new((Mutex::new(Shared::new(initial, initial_status)), Condvar::new()));
         let worker_inner = Arc::clone(&inner);
         thread::Builder::new()
-            .name("tequila-discord-rpc".into())
+            .name("rsstudio-discord-rpc".into())
             .spawn(move || run_loop(app, base, regions_file, launcher_started_at, worker_inner))
             .ok();
         Self { inner }

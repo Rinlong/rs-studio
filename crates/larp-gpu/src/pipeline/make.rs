@@ -59,7 +59,7 @@ const TIER_NO_DEPTH_OTHER: u8 = 3;
 /// Optional predictions are never counted as prior draws.
 const TIER_PREDICTED: u8 = 4;
 /// Six-target depth-tested geometry kept for camera cuts (`LARP_PRELOAD_GBUFFER`, [`geometry`]).
-/// Tequila; after VODKA 0.7.2's [`TIER_PREDICTED`].
+/// R&S Studio; after VODKA 0.7.2's [`TIER_PREDICTED`].
 const TIER_RELATED: u8 = 5;
 
 /// `LARP_PRELOAD_NO_DEPTH` policy for keeping non-async graphics pipelines
@@ -195,7 +195,7 @@ fn parse_quad_wait_ms(raw: Option<&str>) -> Duration {
 //   disk and in the driver's cache, and then released: a first draw of one
 //   loads it back from the cache instead of compiling it.
 // - `base`: also every never-drawn base pipeline, not their quad variants.
-// - `all`: also every never-drawn quad variant (Tequila's default 0.3.0
+// - `all`: also every never-drawn quad variant (R&S Studio's default 0.3.0
 //   until W4C: ~95k PSOs pinned for the whole run, 2.5-5.5 GB of RAM and
 //   0.7-1.3 GB of driver VRAM, while a session draws ~3-8k of them).
 //
@@ -240,7 +240,7 @@ fn card_headroom(tight: bool, card: Option<crate::cardmem::Figures>) -> Option<u
     card.map(|f| f.budget.saturating_sub(f.used))
 }
 
-// Tequila v0.2.0's recovery band applies only to opt-in extra PSOs. Keep
+// R&S Studio v0.2.0's recovery band applies only to opt-in extra PSOs. Keep
 // the preview's 4 GiB default and never go below the drawn-pipeline floor.
 fn retention_floor(raw: Option<&str>) -> u64 {
     raw.and_then(|s| s.trim().parse::<u64>().ok())
@@ -2327,7 +2327,7 @@ fn deferred_drain() -> bool {
     *ON.get_or_init(|| switch_on(std::env::var("LARP_DEFERRED_DRAIN").ok().as_deref()))
 }
 
-// Lazy creation is Tequila's selective startup. Keep skipped creations
+// Lazy creation is R&S Studio's selective startup. Keep skipped creations
 // outside the startup fence and available for immediate demand.
 fn defer(p: &Arc<Pending>) {
     if !deferred_drain() || p.shaders.is_empty() || super::skipped_shader(&p.shaders).is_some()
@@ -6465,7 +6465,7 @@ mod tests {
     }
 
     #[test]
-    fn tequila_defaults_keep_drawn_pipelines_and_fall_back_for_quad_variants() {
+    fn rsstudio_defaults_keep_drawn_pipelines_and_fall_back_for_quad_variants() {
         assert_eq!(retention_from(None), Retention::Drawn);
         assert_eq!(retention_from(Some("0")), Retention::Drawn);
         assert_eq!(retention_from(Some("drawn")), Retention::Drawn);

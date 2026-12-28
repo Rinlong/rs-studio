@@ -1,14 +1,14 @@
 //! Native mods: every `.dll` and `.asi` in the `mods` folder beside
-//! `tequila.exe` (and in `LARP_MODS_DIR`, when set) is loaded. Graphics and
+//! `rinphetamin.exe` (and in `LARP_MODS_DIR`, when set) is loaded. Graphics and
 //! input proxy DLLs ([`EARLY_PROXIES`]) load before the title is mapped;
 //! native mods and plugin hosts ([`ASI_HOSTS`], ViceHook) are deferred until
 //! `run::run` has mapped, rewritten TLS, bound imports, and installed
-//! Tequila's hooks (immediately before the title's main thread starts).
+//! R&S Studio's hooks (immediately before the title's main thread starts).
 //! `LARP_NO_MODS=1` turns mod loading off.
 //!
 //! Ported from LarpCity's `apps/larp/src/mods.rs` (deferred loading adapted
 //! from `larp-more-better`). The folder is managed with `larp-modman`
-//! (`tequila-mods`, the launcher): `load-order.txt` in a mods folder sets the
+//! (`rinphetamin-mods`, the launcher): `load-order.txt` in a mods folder sets the
 //! order, the mods in `disabled\` are reported and never loaded, and
 //! `all-off.txt` turns mods off.
 //!
@@ -30,7 +30,7 @@ const ASI_HOSTS: &[&str] = &["vicehook.dll"];
 
 /// Graphics, audio, and input proxy DLLs that must load before device
 /// creation or title mapping. Everything else is deferred until image mapping
-/// and Tequila's hooks finish.
+/// and R&S Studio's hooks finish.
 const EARLY_PROXIES: &[&str] = &[
     "xinput1_1.dll",
     "xinput1_2.dll",
@@ -108,7 +108,7 @@ struct ModPlan {
 }
 
 /// Native mods and plugin hosts held until `run::run` finishes mapping the
-/// title image, rewriting TLS, binding imports, and installing Tequila's hooks.
+/// title image, rewriting TLS, binding imports, and installing R&S Studio's hooks.
 #[derive(Debug, Default)]
 pub struct DeferredMods {
     entries: Vec<DeferredEntry>,

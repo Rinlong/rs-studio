@@ -7,16 +7,16 @@
 //! compare equal to zero the select always takes the plain product, and where
 //! [`Module::simplify_finite_legacy_mul`] proves the factors finite and the
 //! sign of the zero unobservable it does too: the guard goes, bit-exact, and
-//! a `legacy product + c` it leaves becomes one `FMad` under Tequila's own
+//! a `legacy product + c` it leaves becomes one `FMad` under R&S Studio's own
 //! `FMad` switches and the overflow / `-0.0` / sqrt-domain gates of
 //! [`Module::plan_gated_fmads`].
 //!
 //! GPL-3.0-or-later adaptation of `larp-more-better` v0.6.1
 //! (`crates/larp-shader/src/emit/bitcode/opt/flm3.rs`, itself from
-//! Native-Runtime-AMD), ported onto Tequila's `bitcode::Module` IR.
+//! Native-Runtime-AMD), ported onto R&S Studio's `bitcode::Module` IR.
 //!
 //! Differences from the reference, all toward keeping more guards:
-//! - Tequila records no guard sites: a guard is recognised by its shape, and
+//! - R&S Studio records no guard sites: a guard is recognised by its shape, and
 //!   only when its condition can hold only for a zero factor.
 //! - The non-finiteness taint ([`Module::may_produce_nonfinite`]) treats every
 //!   value the program reads (inputs, buffers, textures, constant buffers,
@@ -1573,7 +1573,7 @@ mod tests {
     }
 
     #[test]
-    fn freed_products_fuse_into_fmad_under_tequilas_switches() {
+    fn freed_products_fuse_into_fmad_under_studio_switches() {
         let build = |fast: bool| {
             let mut s = Kit::new();
             let (a, b) = never_zero_factors(&mut s);

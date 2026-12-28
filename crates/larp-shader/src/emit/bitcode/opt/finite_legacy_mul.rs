@@ -4,25 +4,25 @@
 //! emits it) when a forward finiteness fixpoint and a backward `-0.0`
 //! insensitivity proof show the plain product gives bit-identical outputs,
 //! and contracts such products into `dx.op.tertiary.f32(FMad)` under the
-//! same gates Tequila's own `FMad` contraction has, plus overflow, `-0.0`
+//! same gates R&S Studio's own `FMad` contraction has, plus overflow, `-0.0`
 //! and sqrt/rsqrt/log domain gates.
 //!
 //! GPL-3.0-or-later adaptation of `larp-more-better` v0.6.1
 //! (`crates/larp-shader/src/emit/bitcode/opt/finite_legacy_mul.rs`,
 //! "W14-FINITE-LEGACY-MUL" with its `deccb2f` exponent-mask guard and hardened
-//! f16 guards), ported onto Tequila's `bitcode::Module` IR.
+//! f16 guards), ported onto R&S Studio's `bitcode::Module` IR.
 //!
 //! Differences from the reference, all toward keeping more guards:
 //! - Data the program reads (inputs, constant buffers, buffers, textures,
 //!   LDS, system values) is never assumed finite: a NaN or infinity stored by
 //!   the title must give the console's `0 * inf = 0`.
-//! - Tequila records no legacy-product sites, so a guard is recognised by its
+//! - R&S Studio records no legacy-product sites, so a guard is recognised by its
 //!   shape alone; the proof covers whatever produced the shape.
 //! - `saturate(-0.0)` is not assumed to be `+0.0`, a `-0.0`-flip through a
 //!   multiply needs the other factor finite (no NaN sign games), and the
 //!   fixpoints give up (all non-finite) instead of returning half-settled
 //!   facts when their budget runs out.
-//! - Contraction keeps Tequila's `fast_fp && allow_fmad_contract` switch and
+//! - Contraction keeps R&S Studio's `fast_fp && allow_fmad_contract` switch and
 //!   never touches the strict cone of `SV_Position` / `SV_Depth` /
 //!   class checks ([`Module::strict_fp_insts`]).
 
@@ -1253,7 +1253,7 @@ impl Module {
 
     /// Plans `Add(Mul(a, b), c)` -> `FMad(a, b, c)` for the adds `candidate`
     /// accepts, where it cannot change an output beyond the rounding of the
-    /// product: Tequila's switches for `FMad` are on, neither instruction is in
+    /// product: R&S Studio's switches for `FMad` are on, neither instruction is in
     /// the strict cone, the product has one use in the add's block, both factors
     /// are finite and the product cannot overflow, the sign of a zero result is
     /// unobservable, and no sqrt/rsqrt/log reads the sum unclamped.
@@ -1397,7 +1397,7 @@ impl Module {
     }
 
     /// Contracts every `Add(Mul(a, b), c)` that passes [`Self::plan_gated_fmads`]
-    /// (with no legacy sites recorded, a stricter subset of the adds Tequila's
+    /// (with no legacy sites recorded, a stricter subset of the adds R&S Studio's
     /// own `FMad` contraction takes). Returns whether any add was contracted.
     pub(super) fn contract_legacy_mads(&mut self) -> bool {
         let plan = self.plan_gated_fmads(&|_, _| true);
@@ -1582,7 +1582,7 @@ mod tests {
     }
 
     #[test]
-    fn fmad_contraction_keeps_tequilas_switches_and_strict_outputs() {
+    fn fmad_contraction_keeps_studio_switches_and_strict_outputs() {
         for (fast, strict) in [(false, false), (true, true)] {
             let reference = mad(fast, strict);
             let mut m = mad(fast, strict);

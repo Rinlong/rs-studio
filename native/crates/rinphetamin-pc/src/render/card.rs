@@ -184,7 +184,7 @@ pub(super) fn look() {
 }
 
 /// Makes something that takes memory of the card's. If there is none to be had, `give` gives back what nobody uses, all others give back theirs in the
-/// next frames, and it is tried once more. From Tequila's `crates/larp-gpu/src/cardmem/commit.rs` (GPL-3.0-or-later); `LARP_COMMIT_GIVE_BACK=0`: once is
+/// next frames, and it is tried once more. From R&S Studio's `crates/larp-gpu/src/cardmem/commit.rs` (GPL-3.0-or-later); `LARP_COMMIT_GIVE_BACK=0`: once is
 /// enough.
 pub(super) fn again<T>(mut make: impl FnMut() -> windows::core::Result<T>, give: impl FnOnce()) -> windows::core::Result<T> {
     static ON: OnceLock<bool> = OnceLock::new();

@@ -38,7 +38,7 @@ fn raw_ray_tracing_requires_enough_card_memory_unless_forced() {
     assert!(rr::enough_card_for_raw(0, false));
 }
 
-/// (`TEQUILA_TEST_PACK`.)
+/// (`RSSTUDIO_TEST_PACK`.)
 #[test]
 fn the_pack_has_every_form() {
     let file = super::super::pack::tests::real();
@@ -51,7 +51,7 @@ fn the_pack_has_every_form() {
     }
 }
 
-/// The card's driver takes every program of these forms, as the renderer makes them. (`TEQUILA_TEST_PACK`.)
+/// The card's driver takes every program of these forms, as the renderer makes them. (`RSSTUDIO_TEST_PACK`.)
 #[test]
 fn the_card_takes_every_form() {
     let file = super::super::pack::tests::real();
@@ -250,7 +250,7 @@ fn view() -> View {
     View::of(bytes[..super::rr::VIEW].try_into().unwrap()).unwrap()
 }
 
-/// The numbers are those of Tequila's own test of this program (`rrraw_distance_fill_rejects_bad_normals_and_maps_sky`).
+/// The numbers are those of R&S Studio's own test of this program (`rrraw_distance_fill_rejects_bad_normals_and_maps_sky`).
 #[test]
 fn how_far_light_went_is_what_the_rays_say() {
     const FAR: DXGI_FORMAT = DXGI_FORMAT_R16_FLOAT;

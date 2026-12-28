@@ -57,7 +57,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// As the environment says: `LARP_PC_SOUND_RECORD=<folder>`, and Tequila's `LARP_AUDIO_BUFFER_MS=<up to 500>` for a processor that is so busy that
+    /// As the environment says: `LARP_PC_SOUND_RECORD=<folder>`, and R&S Studio's `LARP_AUDIO_BUFFER_MS=<up to 500>` for a processor that is so busy that
     /// waves come too late.
     pub fn from_env() -> Host {
         let milliseconds = std::env::var("LARP_AUDIO_BUFFER_MS").ok().and_then(|ms| ms.trim().parse().ok());

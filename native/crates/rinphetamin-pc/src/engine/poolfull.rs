@@ -18,7 +18,7 @@
 //!
 //! Enabled by default. LARP_POOL_FULL_GUARD=0 leaves both sites alone.
 //!
-//! From Tequila (`apps/larp/src/poolfull.rs`), GPL-3.0-or-later.
+//! From R&S Studio (`apps/larp/src/poolfull.rs`), GPL-3.0-or-later.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

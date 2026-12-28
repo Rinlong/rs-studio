@@ -1,6 +1,6 @@
 //! Bounded per-thread lookup adapted from Bud-Open (LarpCity #1279,
 //! 1b3a83d589b9) via ka1qux/clancy-larp 072268e50d1a. On by default in
-//! Tequila since 0.3.0; `LARP_TEXTURE_AT_CACHE=0` (or `off`/`false`) turns it off.
+//! R&S Studio since 0.3.0; `LARP_TEXTURE_AT_CACHE=0` (or `off`/`false`) turns it off.
 //!
 //! A weak entry never keeps a texture alive. Pin the last answer on the
 //! calling thread across the raw-pointer handoff to descriptor creation.

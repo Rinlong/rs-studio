@@ -7,7 +7,7 @@
 //! (`LARP_VIGNETTE=0`, tag 43). All of it reads the layer's constants, `b13 space50` (larp-gpu
 //! `tonemap`).
 //!
-//! Tequila (Wave 10E port, B-H4 `emit/shader.rs` wiring): a joined program binds `b13 space50`,
+//! R&S Studio (Wave 10E port, B-H4 `emit/shader.rs` wiring): a joined program binds `b13 space50`,
 //! declared by [`super::shader::Shader::layer_constants_handle`] via [`layer_constants_handle`].
 //! The remaining host files — cache-key hashing (`by_hash::rules_for`), HLSL replay
 //! (`emit/join.rs`, `join::HDR`), `hdr.rs` ([`set`]) before the shader cache opens, and root CBV

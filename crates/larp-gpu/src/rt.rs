@@ -6780,7 +6780,7 @@ fn compactable_after_build(flags: u32, updating: bool, prev_compactable: bool) -
     if updating { prev_compactable } else { flags & ALLOW_COMPACTION != 0 }
 }
 
-// Tequila v0.2.0 (vaststudios, VODKA #669). Only allocate for an actual size query.
+// R&S Studio v0.2.0 (vaststudios, VODKA #669). Only allocate for an actual size query.
 // Remember allocation failure as well, so one batch attempts it at most once.
 fn compaction_buffer<T>(
     post: &std::cell::OnceCell<Option<T>>,
@@ -9009,7 +9009,7 @@ impl BuildBatch {
         let dest_end = dest.saturating_add(result_size.max(1));
         let scratch_end = scratch.saturating_add(scratch_size.max(1));
         let overlaps = |ranges: &crate::barriers::RtRanges, at, end| ranges.overlaps(at, end);
-        // Tequila: a build's scratch over an earlier build's results, or its
+        // R&S Studio: a build's scratch over an earlier build's results, or its
         // results over an earlier scratch, is a dependency too (parallel
         // builds, `LARP_RT_PARALLEL`); only scratch over scratch may redirect.
         let dependency = self.top.is_some_and(|old| old != top)
@@ -10832,7 +10832,7 @@ float3 vertex(uint v) {
 }
 uint3 indices_of(uint k, bool second) {
 #ifdef BATCH_COPIES
-    // The paired geometry's indices (Tequila RT batch copies), one at a time as before.
+    // The paired geometry's indices (R&S Studio RT batch copies), one at a time as before.
     [branch] if (second) {
         uint3 r;
         [unroll] for (uint i = 0u; i < 3u; i++) {
@@ -12025,7 +12025,7 @@ pub(crate) fn report(frames: f64) {
 //
 // Adapted from larp-more-better v0.6.3 (`crates/larp-gpu/src/rt.rs`: `Refit`,
 // `refit_plan`, `tl_refit_every`, `refit_on_from`, `refit_every_from`;
-// GPL-3.0-or-later), on Tequila's generation map: a top level the title
+// GPL-3.0-or-later), on R&S Studio's generation map: a top level the title
 // builds again from scratch (some 24 a frame in combat) is built with
 // `ALLOW_UPDATE` and, while nothing else touched it, updated in place
 // (`PERFORM_UPDATE`) instead, with a full build every
@@ -15085,7 +15085,7 @@ mod tl_refit_tests {
 
 /// Whether host ray tracing compacts its own copies of the title's structures
 /// (asked by the raw reflection path, `crate::rrraw`, which needs compacted
-/// static levels). Tequila's host structures always go through the
+/// static levels). R&S Studio's host structures always go through the
 /// compaction modes above, so this is always on.
 pub(crate) fn own_compaction() -> bool {
     true

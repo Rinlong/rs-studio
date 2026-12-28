@@ -2,7 +2,7 @@
 //! picture made large without it for the few frames that Ray Reconstruction has no surfaces for.
 //!
 //! A number that is none in the picture or in how it moved is spread by DLSS over its block and stays in its history: small black squares that take
-//! frames to fade. The engine's own textures are never written; DLSS reads copies. From Tequila's `crates/larp-gpu/src/dlss.rs` and its
+//! frames to fade. The engine's own textures are never written; DLSS reads copies. From R&S Studio's `crates/larp-gpu/src/dlss.rs` and its
 //! `sanitize.rs`, `bias_mask.rs`, `mask_combine.rs` and `menu.rs`, parts of them after larp-more-better, VODKA and LarpCity (GPL-3.0-or-later).
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -398,7 +398,7 @@ fn sanitize_copies_return_home_on_a_compute_list() {
     use super::textures::Textures;
     use windows::core::Interface;
 
-    let debug = std::env::var("TEQUILA_D3D_DEBUG").is_ok_and(|v| v == "1");
+    let debug = std::env::var("RSSTUDIO_D3D_DEBUG").is_ok_and(|v| v == "1");
     let Some(gpu) = Gpu::get() else {
         assert!(!debug, "no D3D12 device for debug validation");
         return;

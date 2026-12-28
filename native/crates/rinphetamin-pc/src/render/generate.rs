@@ -54,7 +54,7 @@ static WHO: AtomicU32 = AtomicU32::new(0);
 /// The launcher's XeSS count applies until the first live generator or count change.
 static XESS_START: AtomicU32 = AtomicU32::new(u32::MAX);
 
-// Tequila's larp-gpu/src/xefg.rs::parse_asked. A nonempty invalid override
+// R&S Studio's larp-gpu/src/xefg.rs::parse_asked. A nonempty invalid override
 // disables Intel's proxy without turning off a different generator.
 fn xess_start(value: &str, who: u32) -> Option<u32> {
     let value = value.trim();
@@ -710,7 +710,7 @@ fn hitch_reset() -> bool {
     *ON.get_or_init(|| std::env::var("LARP_FG_HITCH_RESET").is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off" | "false" | "no")))
 }
 
-/// How long the engine's frames usually take, to tell one that stands out: a picture between two moments far apart would show neither. From Tequila's
+/// How long the engine's frames usually take, to tell one that stands out: a picture between two moments far apart would show neither. From R&S Studio's
 /// `dlssfg.rs` (`stalled`; GPL-3.0-or-later).
 #[derive(Default)]
 struct Usual(Duration);

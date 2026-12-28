@@ -1889,7 +1889,7 @@ mod tests {
 
     #[test]
     fn committed_target_clear_formats_are_accepted_by_the_debug_layer() {
-        let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+        let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
         let Some(gpu) = Gpu::get() else {
             assert!(!debug, "debug verification requested but no D3D12 device");
             return;
@@ -2106,7 +2106,7 @@ mod tests {
     }
 
     fn check_release(gpu: &Gpu, all: Textures) {
-        if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+        if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
             gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
         }
         let (send, seen) = channel();
@@ -2468,7 +2468,7 @@ mod tests {
     }
 
     /// Every kind of texture the game draws into, made on the card, with views of every kind made of it: the debug layer has no word
-    /// against any (`TEQUILA_D3D_DEBUG=1`), and formats turn out as the views need them.
+    /// against any (`RSSTUDIO_D3D_DEBUG=1`), and formats turn out as the views need them.
     #[test]
     fn textures_and_their_views_are_what_the_card_takes() {
         let Some(gpu) = Gpu::get() else { return };

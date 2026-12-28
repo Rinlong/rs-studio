@@ -3117,7 +3117,7 @@ mod tests {
     }
 
     /// `may_be_non_finite` is a proof: unknown reads and overflowing arithmetic are
-    /// conservatively non-finite (Tequila 0.3.0's blue-night / golden-interior NaN blowout:
+    /// conservatively non-finite (R&S Studio 0.3.0's blue-night / golden-interior NaN blowout:
     /// a stripped legacy-multiply guard met `0 × Inf` from an HDR target read).
     mod non_finite {
         use crate::emit::bitcode::{Attr, Bin, Cast, V};

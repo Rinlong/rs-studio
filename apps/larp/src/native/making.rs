@@ -63,7 +63,7 @@ pub(super) struct Source<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum There {
     New,
-    /// Whole, and made by another version of Tequila: the native program runs with it.
+    /// Whole, and made by another version of R&S Studio: the native program runs with it.
     Older,
     No,
 }
@@ -83,7 +83,7 @@ const MAKE: Option<fn(&Task) -> Result<String>> = None;
 /// The list of the engine's pipelines, which the program can do without.
 pub(super) const LIST: &str = "render.pipelines";
 
-/// Makes the list out of those of earlier runs here, `from`, and the one `tequila.exe` carries, `given` ([`super::list`]): what is made, in words.
+/// Makes the list out of those of earlier runs here, `from`, and the one `rinphetamin.exe` carries, `given` ([`super::list`]): what is made, in words.
 /// Again when the first have grown by a good part since, or the other is another one; one that was put there by hand (it has no note) stays. `None`:
 /// nothing new, or there is no list.
 pub(super) fn list(folder: &Path, game: &Path, from: &[PathBuf], given: Option<&super::parts::Part>) -> Result<Option<String>> {

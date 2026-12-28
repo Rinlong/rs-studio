@@ -1407,7 +1407,7 @@ impl Views {
     }
 
     /// Tells the card of all of them again where what is added to their level has changed: another upscaler, another part of the output that is drawn.
-    /// (A frame on its way may see either. From Tequila's `sampler.rs`, GPL-3.0-or-later.)
+    /// (A frame on its way may see either. From R&S Studio's `sampler.rs`, GPL-3.0-or-later.)
     fn samplers_anew(&self) {
         let now = samplers::goes_by();
         let mut sampled = self.sampled.lock().unwrap_or_else(|e| e.into_inner());
@@ -2880,7 +2880,7 @@ mod tests {
 
     #[test]
     fn missing_shadows_still_publish_the_uav_and_release_the_previous_guard() {
-        let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+        let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
         let Some(gpu) = Gpu::get() else {
             assert!(!debug, "debug verification requested but no D3D12 device");
             return;
@@ -2986,7 +2986,7 @@ mod tests {
     #[test]
     fn draw_slots_only_share_identical_read_views_within_one_list() {
         let Some(gpu) = Gpu::get() else { return };
-        if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+        if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
             gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
         }
         let space = Arc::new(Space::new(&gpu.device).unwrap());

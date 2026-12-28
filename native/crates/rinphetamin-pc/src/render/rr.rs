@@ -8,7 +8,7 @@
 //! * **what is mirrored** is copied where the engine lays its reflections over those before ([`super::rr_hit`]).
 //!
 //! Recorders tell of those ([`targets`], [`Recorder::tell_of_rays`]); [`find`] takes what fits the picture that is to be made. Without surfaces, which
-//! is said once, DLSS makes the picture alone. From Darner's `dlss/rr.rs` and Tequila's `rr.rs`, `rr/convert.rs`, `rrdecode.rs` (GPL-3.0-or-later).
+//! is said once, DLSS makes the picture alone. From Darner's `dlss/rr.rs` and R&S Studio's `rr.rs`, `rr/convert.rs`, `rrdecode.rs` (GPL-3.0-or-later).
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
@@ -257,7 +257,7 @@ fn forced_by_environment() -> bool {
     })
 }
 
-// Ememas07/tequila (GPL-3.0-or-later). A one-shot raw title patch must not outlive its denoiser.
+// Ememas07 (GPL-3.0-or-later). A one-shot raw title patch must not outlive its denoiser.
 pub(super) fn enough_card_for_raw(room: u64, force: bool) -> bool {
     force || room == 0 || room >= NEEDS_CARD
 }
@@ -333,7 +333,7 @@ impl Pressure {
 }
 
 /// A frame ended, and so much of the card's memory is ours to use. On a small card Super Resolution and the engine's own filters take its place while
-/// pictures are generated or memory is short. (Forced, [`force_enabled`]: never.) From Tequila's `rr.rs` (GPL-3.0-or-later).
+/// pictures are generated or memory is short. (Forced, [`force_enabled`]: never.) From R&S Studio's `rr.rs` (GPL-3.0-or-later).
 pub(super) fn has_room(room: u64, short: bool) {
     // card::look calls us once per engine frame, including after a switch away from DLSS.
     // Poll even when RR is disabled, forced, unavailable or the budget query failed.
@@ -369,7 +369,7 @@ pub(super) fn has_room(room: u64, short: bool) {
 }
 
 /// Which of the engine's own filters `LARP_TITLE_DENOISERS` leaves out: none unless it is said. Without them the model has rawer light to see, but
-/// windows of cars take on red reflections, and pictures full of reflections take the card up to a third longer (Tequila's `run.rs`). What Ray
+/// windows of cars take on red reflections, and pictures full of reflections take the card up to a third longer (R&S Studio's `run.rs`). What Ray
 /// Reconstruction is told of the distance of mirrored light is their work too. So it can be switched at any time, and the engine stays as it is.
 fn left_out(value: &str) -> [bool; 2] {
     let value = value.trim();
@@ -1034,7 +1034,7 @@ fn firefly_bias_fades_only_luminance_and_preserves_the_title_masks() {
     use super::testgpu::{Gpu, committed};
     use windows::core::Interface;
 
-    let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+    let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
     let Some(gpu) = Gpu::get() else {
         assert!(!debug, "D3D12 validation requested but no device is available");
         return;

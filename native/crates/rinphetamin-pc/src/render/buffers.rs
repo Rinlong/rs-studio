@@ -1961,7 +1961,7 @@ mod tests {
         use windows::Win32::Graphics::Direct3D12::ID3D12InfoQueue;
         use windows::core::Interface;
 
-        let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+        let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
         let Some(gpu) = Gpu::get() else {
             assert!(!debug, "debug verification requested but no D3D12 device");
             return None;

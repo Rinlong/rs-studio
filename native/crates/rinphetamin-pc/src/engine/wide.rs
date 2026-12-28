@@ -2,7 +2,7 @@
 //! the picture is wider, and the interface, the menus and the map of the pause menu are laid out for the whole of it.
 //!
 //! The patches are VI-Ultrawide v0.1.9 by outcome (<https://github.com/outcome/VI-Ultrawide>, commit 2368fc4, with the pause map's fix b97f616), as
-//! Tequila's `crates/larp-ultrawide` has them; that crate stands beside a program for the console and looks for the game in memory. Here the game is
+//! R&S Studio's `crates/larp-ultrawide` has them; that crate stands beside a program for the console and looks for the game in memory. Here the game is
 //! ours: they go in once, in the order of the start, and all of them or none. That form is `engine/wide.rs` of LarpSandwich Native by MochaMishu
 //! (GPL-3.0-or-later), which also leaves out what is for other programs' changes and has the camera's angle right at 32:9.
 //!
@@ -21,7 +21,7 @@ use options::Options;
 type Patch = (usize, Vec<u8>, Vec<u8>);
 type Read<'a> = &'a dyn Fn(usize, usize) -> Option<Vec<u8>>;
 
-/// The most pixels the interface's plane may have in the memory the engine has for its pictures. (Tequila's: fine up to here, and twice as wide failed.)
+/// The most pixels the interface's plane may have in the memory the engine has for its pictures. (R&S Studio's: fine up to here, and twice as wide failed.)
 const LARGEST_PLANE: u64 = 6450 * 2700;
 
 /// What the player's file says, if it counts.
@@ -826,12 +826,12 @@ mod tests {
         }
     }
 
-    /// Among the engine's other changes, in the order of a start, for every size: all bytes are those expected. (`TEQUILA_TEST_LAID`: the game's program,
+    /// Among the engine's other changes, in the order of a start, for every size: all bytes are those expected. (`RSSTUDIO_TEST_LAID`: the game's program,
     /// or the one made from it, which has the same code at the same places. It is read and nothing of it runs.)
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_LAID)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_LAID)"]
     fn every_change_fits_the_program_and_the_engines_others() {
-        let file = std::fs::read(std::env::var_os("TEQUILA_TEST_LAID").expect("TEQUILA_TEST_LAID")).unwrap();
+        let file = std::fs::read(std::env::var_os("RSSTUDIO_TEST_LAID").expect("RSSTUDIO_TEST_LAID")).unwrap();
         for (i, (w, h)) in SIZES.into_iter().enumerate() {
             let laid = super::super::program_tests::laid_out(&file);
             let o = Options { fov: (i % 2 == 1).then_some(1.1), hud_scale: (i % 3 == 2).then_some(0.9), loading_fill: i % 4 == 3, ..of(w, h) };

@@ -593,7 +593,7 @@ fn hotkey_owner(h: Hotkey, i: usize) -> Result<Option<String>, String> {
                 other => Some(pad_action_name(other)),
             })
         }
-        Hotkey::Key(k) if k & 0xFF00 == 0 && DARNERS_KEYS.contains(&(k as u8)) => Err(t("trainer.combo.tequila_key").to_owned()),
+        Hotkey::Key(k) if k & 0xFF00 == 0 && DARNERS_KEYS.contains(&(k as u8)) => Err(t("trainer.combo.rsstudio_key").to_owned()),
         Hotkey::Key(k) => Ok(crate::panels::f1::base::trainer::key_owner(k, i).map(super::trainer::label)),
     }
 }
@@ -951,7 +951,7 @@ fn fill_bindings(tabs: &mut [Tab], profile: mouse::Profile) {
 /// The key layouts' names, in `mouse::Profile::ALL`'s order.
 fn profile_name(p: mouse::Profile) -> &'static str {
     t(match p {
-        mouse::Profile::Darner => "look.profile.tequila",
+        mouse::Profile::Darner => "look.profile.rsstudio",
         mouse::Profile::Classic => "look.profile.classic",
         mouse::Profile::Modern => "look.profile.modern",
         mouse::Profile::Custom => "look.profile.custom",
@@ -3448,9 +3448,9 @@ fn view(s: &State) -> View {
             if o.key == "fg_backend" {
                 // Which one runs now: automatic does not say, and a pick waits for the next start.
                 let streamline = crate::panels::f1::base::gpu::slfg::live();
-                let now = if streamline { "Streamline" } else { t("look.fg_backend.tequila") };
+                let now = if streamline { "Streamline" } else { t("look.fg_backend.rsstudio") };
                 notes.push(crate::panels::f1::base::core::i18n::format("look.fg_backend.now", &[&now]));
-                if !streamline && crate::panels::f1::base::gpu::mfg::external_loaded() && o.values[at].0 == "tequila" {
+                if !streamline && crate::panels::f1::base::gpu::mfg::external_loaded() && o.values[at].0 == "rsstudio" {
                     notes.push(t("look.fg_backend.unlocker").to_owned());
                 }
             }
@@ -3675,7 +3675,7 @@ fn view(s: &State) -> View {
         hover_tab: s.menu.look.hover_tab,
         top: s.menu.look.top.filter(|&(t, ..)| t == tab).map(|(_, top, free)| (top, free)),
         chinese,
-        title: "TEQUILA".to_owned(),
+        title: "R&S STUDIO".to_owned(),
         tabs: tabs.iter().map(|page| {
             let key = match page.name {
                 QUICK => "look.section.quick",

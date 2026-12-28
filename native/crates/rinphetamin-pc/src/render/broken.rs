@@ -178,8 +178,8 @@ pub(super) mod tests {
 
     /// Programs' hashes with a comma between them: a process with this crashes when it makes a pipeline of one. Behind one with `?` it does so only as
     /// long as the file [`ONCE`] names is not there, which it makes. Of one with `!` it takes memory instead, until somebody ends it.
-    pub(in crate::render) const CRASHES: &str = "TEQUILA_TEST_CRASHES";
-    pub(in crate::render) const ONCE: &str = "TEQUILA_TEST_CRASHED";
+    pub(in crate::render) const CRASHES: &str = "RSSTUDIO_TEST_CRASHES";
+    pub(in crate::render) const ONCE: &str = "RSSTUDIO_TEST_CRASHED";
     /// So many bytes it takes at a time, ten times a second for four seconds.
     pub(in crate::render) const TAKEN: usize = 256 << 20;
 

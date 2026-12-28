@@ -17,7 +17,7 @@ pub const ORIGINAL: &str = "amd_fidelityfx_loader_xbox_original.dll";
 /// Its settings, in the same folder.
 pub const SETTINGS: &str = "truekeys.ini";
 /// `1`: the keyboard and the mouse are TrueKeys', found or not. `0`: they stay
-/// Tequila's. Unset, or `auto`: they are its if it is there.
+/// R&S Studio's. Unset, or `auto`: they are its if it is there.
 pub const ENV: &str = "LARP_TRUEKEYS";
 
 /// Larger than any loader: such a file is not read.

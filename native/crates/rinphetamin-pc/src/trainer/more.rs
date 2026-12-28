@@ -229,7 +229,7 @@ pub(super) fn apply(s: &mut State, key: &str, c: &Ctx, first: bool, slow: bool) 
         }
         "hide_me" if first => {
             if let Some(p) = call(N::GetCurrentPlayerId, &[]).map(|r| r[0] & 0xffff_ffff).filter(|&p| p != 0) {
-                call(N::AddStateRequest, &[p, HIDDEN_STATE, u64::from(joaat("tequila_hide"))]);
+                call(N::AddStateRequest, &[p, HIDDEN_STATE, u64::from(joaat("studio_hide"))]);
                 s.hide_player = p;
             }
         }
@@ -276,7 +276,7 @@ pub(super) fn restore(s: &mut State, key: &str, c: &Ctx) -> bool {
         }
         "hide_me" => {
             if s.hide_player != 0 {
-                call(N::ClearStateRequest, &[s.hide_player, HIDDEN_STATE, u64::from(joaat("tequila_hide"))]);
+                call(N::ClearStateRequest, &[s.hide_player, HIDDEN_STATE, u64::from(joaat("studio_hide"))]);
                 s.hide_player = 0;
             }
         }

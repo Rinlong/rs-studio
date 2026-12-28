@@ -117,7 +117,7 @@ mod tests {
     /// The engine's own function fills a scene of ours, with and without the change: two numbers differ, at the four qualities, and none at the fifth
     /// level.
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn only_the_moving_objects_angles_change() {
         const WORDS: usize = 0x460 / 4;
         let base = super::super::program_tests::lay_out().base;

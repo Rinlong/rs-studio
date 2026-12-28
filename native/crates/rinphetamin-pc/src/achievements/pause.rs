@@ -1219,7 +1219,7 @@ mod tests {
 
     const PLAY: usize = 0;
     const TROPHY: usize = 1;
-    const TEQUILA: usize = 2;
+    const STUDIO_MENU: usize = 2;
     const SETTINGS: usize = 3;
 
     #[test]
@@ -1237,7 +1237,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tequila_menu_opens_every_time_and_no_press_gets_past_it() {
+    fn the_rsstudio_menu_opens_every_time_and_no_press_gets_past_it() {
         let begin = Instant::now();
         let mut first = First::NEW;
         for round in 0..2 {
@@ -1256,7 +1256,7 @@ mod tests {
 
     #[test]
     fn a_press_in_the_middle_of_a_move_goes_where_the_move_goes() {
-        for (from, to) in [(SETTINGS, TROPHY), (TROPHY, SETTINGS), (TEQUILA, SETTINGS), (PLAY, TEQUILA)] {
+        for (from, to) in [(SETTINGS, TROPHY), (TROPHY, SETTINGS), (STUDIO_MENU, SETTINGS), (PLAY, STUDIO_MENU)] {
             assert_eq!(chosen(Some(from), to, &[to]), Some(to));
             assert_eq!(chosen(None, to, &[to]), Some(to));
             // The path is ahead of the flags, or the flags of the path.
@@ -1353,7 +1353,7 @@ mod tests {
 
     #[test]
     fn a_press_on_the_page_is_ours_on_our_rows_and_the_games_on_settings() {
-        let says = [(PLAY, Err("not our row")), (TROPHY, Ok(Entry::Achievements)), (TEQUILA, Ok(Entry::DarnerMenu)), (SETTINGS, Err("not our row"))];
+        let says = [(PLAY, Err("not our row")), (TROPHY, Ok(Entry::Achievements)), (STUDIO_MENU, Ok(Entry::DarnerMenu)), (SETTINGS, Err("not our row"))];
         for path_first in [true, false] {
             for (from, at_from) in says {
                 for (to, at_to) in says.into_iter().filter(|&(to, _)| to != from) {

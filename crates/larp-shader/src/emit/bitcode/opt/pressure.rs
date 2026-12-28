@@ -1,4 +1,4 @@
-//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for Tequila DXIL,
+//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for R&S Studio DXIL,
 //! with the v0.6.3 (GPL-3.0-or-later) Wave 4 register-cliff budget: the
 //! 40-register step of Ada's and Blackwell's 48-warp SM, and the occupancy
 //! test that trial hoisting and wide loads share.
@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::*;
 
-// Tequila stores these launch parameters on Shader, outside Module.
+// R&S Studio stores these launch parameters on Shader, outside Module.
 #[derive(Default)]
 pub(super) struct OptContext {
     pub host_wave: u32,

@@ -474,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn the_build_is_the_one_tequila_knows_by_hash_and_by_timestamp() {
+    fn the_build_is_the_one_rsstudio_knows_by_hash_and_by_timestamp() {
         assert_eq!(TIMESTAMP, 1_794_606_036);
         assert!(larp_game::KNOWN_BUILDS.iter().any(|b| b.blake3 == BUILD_BLAKE3 && b.label.contains("1.0.2.1")));
         assert!(larp_game::hooks::hooks(BUILD_BLAKE3).is_some());

@@ -48,18 +48,18 @@ fn main() {
     bundle_native();
 }
 
-/// `TEQUILA_NATIVE_DIR=<folder>`: `tequila_native.dll` and `tequila-native.exe`, built from
+/// `RSSTUDIO_NATIVE_DIR=<folder>`: `rinphetamin_native.dll` and `rinphetamin-native.exe`, built from
 /// `native/`, go into the program deflated, with their BLAKE3; a native start writes them to
 /// `native\` beside itself (`src/native/parts.rs`). Without the variable none are carried; with
-/// it, one that is missing fails the build. `TEQUILA_NATIVE_LIST=<file>`: the same for a list of
-/// the engine's pipelines that `tequila pipeline-list --carry` made; those met since, in
-/// `src/native/more.pipelines`, go with it. `TEQUILA_NATIVE_D3D12=<file>`:
+/// it, one that is missing fails the build. `RSSTUDIO_NATIVE_LIST=<file>`: the same for a list of
+/// the engine's pipelines that `rinphetamin pipeline-list --carry` made; those met since, in
+/// `src/native/more.pipelines`, go with it. `RSSTUDIO_NATIVE_D3D12=<file>`:
 /// the same for Microsoft's `D3D12Core.dll`, for an install whose own is missing. From Darner's `build.rs`
 /// (GPL-3.0-or-later).
 fn bundle_native() {
-    println!("cargo:rerun-if-env-changed=TEQUILA_NATIVE_DIR");
-    println!("cargo:rerun-if-env-changed=TEQUILA_NATIVE_LIST");
-    println!("cargo:rerun-if-env-changed=TEQUILA_NATIVE_D3D12");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_NATIVE_DIR");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_NATIVE_LIST");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_NATIVE_D3D12");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let named = |variable: &str| std::env::var_os(variable).filter(|v| !v.is_empty()).map(PathBuf::from);
     let part = |file: &Path, name: &str| {
@@ -77,13 +77,13 @@ fn bundle_native() {
         std::fs::write(&to, packed.finish().expect("deflate")).unwrap_or_else(|e| panic!("{}: {e}", to.display()));
         format!("Part {{ name: {name:?}, hash: \"{}\", packed: include_bytes!({to:?}) }}", blake3::hash(&bytes))
     };
-    let parts: Vec<String> = named("TEQUILA_NATIVE_DIR")
+    let parts: Vec<String> = named("RSSTUDIO_NATIVE_DIR")
         .iter()
         .flat_map(|dir| ["rinphetamin_native.dll", "rinphetamin-native.exe"].map(|name| part(&dir.join(name), name)))
         .collect();
     let one = |variable: &str, name: &str| named(variable).map_or("None".to_owned(), |file| format!("Some({})", part(&file, name)));
-    let given = one("TEQUILA_NATIVE_LIST", "render.pipelines");
-    let core = one("TEQUILA_NATIVE_D3D12", "D3D12Core.dll");
+    let given = one("RSSTUDIO_NATIVE_LIST", "render.pipelines");
+    let core = one("RSSTUDIO_NATIVE_D3D12", "D3D12Core.dll");
     let text = format!(
         "pub(super) static PARTS: &[Part] = &[{}];\npub(super) static GIVEN: Option<Part> = {given};\nstatic CORE: Option<Part> = {core};\n",
         parts.join(", ")
@@ -91,11 +91,11 @@ fn bundle_native() {
     std::fs::write(out.join("bundled_native.rs"), text).expect("writing bundled_native.rs");
 }
 
-/// Pipelines the engine was seen to create that the list of the releases lacks, made with `tequila pipeline-list --carry`
+/// Pipelines the engine was seen to create that the list of the releases lacks, made with `rinphetamin pipeline-list --carry`
 /// as well. One that no list has is compiled in the middle of play, once on every player's PC.
 const MORE: &str = "src/native/more.pipelines";
 
-/// Lists of pipelines as one: each once, in the order of its bytes, as `tequila pipeline-list --carry` has them.
+/// Lists of pipelines as one: each once, in the order of its bytes, as `rinphetamin pipeline-list --carry` has them.
 fn one_list(lists: &[(&str, &[u8])]) -> Vec<u8> {
     const TAG: &[u8] = b"VICPSOS1";
     let mut all = std::collections::BTreeSet::new();
@@ -115,17 +115,17 @@ fn one_list(lists: &[(&str, &[u8])]) -> Vec<u8> {
     })
 }
 
-/// Embeds `TEQUILA_BUILD_ID` (fallback `VODKA_BUILD_ID`, else `<CARGO_PKG_VERSION>-dev`)
+/// Embeds `RSSTUDIO_BUILD_ID` (fallback `VODKA_BUILD_ID`, else `<CARGO_PKG_VERSION>-dev`)
 /// as `BUILD_ID` in `main.rs`.
 fn build_id() {
-    println!("cargo:rerun-if-env-changed=TEQUILA_BUILD_ID");
+    println!("cargo:rerun-if-env-changed=RSSTUDIO_BUILD_ID");
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
-    let id = std::env::var("TEQUILA_BUILD_ID")
+    let id = std::env::var("RSSTUDIO_BUILD_ID")
         .ok()
         .filter(|v| !v.is_empty())
         .or_else(|| std::env::var("VODKA_BUILD_ID").ok().filter(|v| !v.is_empty()));
     let fallback = concat!(env!("CARGO_PKG_VERSION"), "-dev");
-    println!("cargo:rustc-env=TEQUILA_BUILD_ID={}", id.as_deref().unwrap_or(fallback));
+    println!("cargo:rustc-env=RSSTUDIO_BUILD_ID={}", id.as_deref().unwrap_or(fallback));
 }
 
 /// A replacement's stage names and dxc's target profiles.

@@ -11,7 +11,7 @@
 //! With the mode on the tick is held by us as a rule and not by the driver ([`super::tickhold`]), whose own mode is off then: its sleep has no margin,
 //! and with it on a present stands until the card is nearly done. The markers go on. The driver has the ticks where the screen's refresh holds the
 //! presents, where more than one picture is generated to a frame, and where the hold gave up ([`own_hold`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver
-//! always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
+//! always, `hold` always the hold, `0` nobody. The rules are those of R&S Studio's `crates/larp-gpu/src/reflex.rs`.
 //!
 //! Where NVIDIA's Streamline is set up ([`super::streamline`]) the mode, the sleeps and the markers go through it, which passes them on to the driver: its
 //! frame generation goes by them. At native DLSS 2x the hold can feed the card earlier, as in Classic. `LARP_PC_REFLEX_FG_FIX=0` restores the driver's
@@ -209,7 +209,7 @@ fn pauses(sleeps: Sleeps, limited: bool, each: u32) -> bool {
 /// The processor is the limit, says [`cpubound`].
 static LIMITED: AtomicBool = AtomicBool::new(false);
 
-// Tequila's larp-gpu/src/reflex.rs::effective: DLSS generation needs Reflex,
+// R&S Studio's larp-gpu/src/reflex.rs::effective: DLSS generation needs Reflex,
 // but the player's Off must still count when generation stops.
 fn effective(wanted: u8, intel: bool, dlss: bool) -> u8 {
     if intel { OFF } else if dlss && wanted == OFF { ON } else { wanted }
@@ -242,7 +242,7 @@ fn limit_by(value: &str) -> Limit {
 
 /// The shortest frame the driver's sleep lets through, in microseconds, 0 for any. By itself the limit is [`super::pace`]'s alone: two clocks for one
 /// rate beat against each other. `LARP_REFLEX_FRAME_LIMIT=1` gives it to the driver too, but not with pictures generated, which it would count; 0 takes
-/// [`Limit`] away as well. From Tequila's `crates/larp-gpu/src/reflex.rs` (GPL-3.0-or-later).
+/// [`Limit`] away as well. From R&S Studio's `crates/larp-gpu/src/reflex.rs` (GPL-3.0-or-later).
 fn least(on: bool, each: u32, dlss: bool) -> u32 {
     static ASKED: OnceLock<(Option<bool>, Limit)> = OnceLock::new();
     let asked = *ASKED.get_or_init(|| {

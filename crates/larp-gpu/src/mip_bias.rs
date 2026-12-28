@@ -12,7 +12,7 @@
 //! - `auto-soft`: `log2(ratio)` only (the guide's bound when `auto` flickers;
 //!   Intel's XeSS / AMD FSR formula): -0.585, -1.0, -1.585.
 //! - `stable`: `log2(ratio)` only while upscaling, and only on samplers whose
-//!   own bias is not already negative (no stacking on a title bias; Tequila).
+//!   own bias is not already negative (no stacking on a title bias; R&S Studio).
 //! - a number (`-1.5`, `0.5`): that offset.
 //!
 //! The offset is added to the title's incoming `desc.MipLODBias` (so it stacks
@@ -79,7 +79,7 @@ pub(crate) fn parse(value: &str) -> Mode {
     }
 }
 
-/// The mode when `LARP_MIP_BIAS` is unset or empty: Tequila's own
+/// The mode when `LARP_MIP_BIAS` is unset or empty: R&S Studio's own
 /// `log2(render/display)` that never stacks on a title bias, 0 at native.
 pub(crate) const DEFAULT: Mode = Mode::Stable;
 

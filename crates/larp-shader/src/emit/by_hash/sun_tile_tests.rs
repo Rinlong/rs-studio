@@ -11,7 +11,7 @@ const EDITS: [(usize, u32); 2] = [(0x1330, 0x8709_8F14), (0x1354, 0x98AE_0809)];
 
 #[test]
 fn on_unless_explicitly_turned_off() {
-    // Tequila: on by default (the confirmed 16x16 sun-tile fix); 0/off/false turn it off.
+    // R&S Studio: on by default (the confirmed 16x16 sun-tile fix); 0/off/false turn it off.
     for value in [None, Some(""), Some("1"), Some("true"), Some("on"), Some(" 1 ")] {
         assert!(sun_tile_requested(value));
     }

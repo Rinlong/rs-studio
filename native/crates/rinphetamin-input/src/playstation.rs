@@ -242,7 +242,7 @@ pub(super) fn parse_lightbar_color(raw: &str) -> Option<[u8; 3]> {
     }
     if s.eq_ignore_ascii_case("magenta")
         || s.eq_ignore_ascii_case("pink")
-        || s.eq_ignore_ascii_case("tequila")
+        || s.eq_ignore_ascii_case("rsstudio")
     {
         return Some(title_presets::LIGHTBAR_MAGENTA);
     }

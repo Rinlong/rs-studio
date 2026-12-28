@@ -16,14 +16,14 @@ pub(crate) static ONE: Mutex<()> = Mutex::new(());
 
 /// A debug run must exercise the GPU and check its unfiltered diagnostics.
 pub(in crate::render) fn available<T>(fixture: Option<T>) -> Option<T> {
-    if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+    if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
         assert!(fixture.is_some(), "fog tests require a D3D12 device and DXC");
     }
     fixture
 }
 
 pub(in crate::render) fn clean(gpu: &Gpu) {
-    if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+    if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
         gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
     }
     let complaints = gpu.complaints();

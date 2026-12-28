@@ -1,19 +1,19 @@
 //! Universal GTA VI Vietnamese localization (`NerverDieTeamViethoa`: `.dtx` + `.gfx`) loader DLL
-//! for Tequila v0.7.1+ (both Native PC Renderer `native\tequila.exe` and Classic `tequila.exe`).
+//! for R&S Studio v0.7.1+ (both Native PC Renderer `native\rinphetamin.exe` and Classic `rinphetamin.exe`).
 //!
 //! Architecture & Ground Truth (verified on Xbox Series 1.0.2.1, PE TimeDateStamp `0x6AF783D4`):
-//! 1. `mods::load_mods()` in Tequila Native (`start.rs:200`) loads `mods\*.dll` BEFORE
-//!    `tequila_input::install` (`start.rs:254`), where `larp_game::prompts::hook::install` checks
+//! 1. `mods::load_mods()` in R&S Studio Native (`start.rs:200`) loads `mods\*.dll` BEFORE
+//!    `rinphetamin_input::install` (`start.rs:254`), where `larp_game::prompts::hook::install` checks
 //!    that `[base + 0x062F3388]` still points inside the title image (`Refused::NotATitlePointer`).
-//! 2. In Tequila Classic (`run.rs:527`), `deferred_mods.load()` loads `mods\*.dll` right before
+//! 2. In R&S Studio Classic (`run.rs:527`), `deferred_mods.load()` loads `mods\*.dll` right before
 //!    `spawn_main` enters `base + 0x056A1EC8`.
 //! 3. Therefore, on `DLL_PROCESS_ATTACH` we perform zero heap/file work and arm a 1-shot gate on
 //!    the title's `mainCRTStartup` (`RVA 0x056A1EC8`, exact 14-byte prologue verified).
-//! 4. When Tequila jumps to `base + 0x056A1EC8` (after all Tequila hooks are in place and before
+//! 4. When R&S Studio jumps to `base + 0x056A1EC8` (after all R&S Studio hooks are in place and before
 //!    any title instruction runs), `title_entry_gate` restores `0x056A1EC8`, loads `.dtx` + `.gfx`,
 //!    installs the 14-byte trampoline detour on `LookupInTable` (`RVA 0x004FFE10`), chains
 //!    `movie_address_hook` onto `MOVIE_ADDRESS_BUILDER` (`RVA 0x062F3388`), logs status to
-//!    `Tequila-VietHoa.log`, and enters the restored `mainCRTStartup`.
+//!    `rinphetamin-VietHoa.log`, and enters the restored `mainCRTStartup`.
 
 use std::cell::UnsafeCell;
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering::
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-/// Build-specific constants verified against `game_scarlett_master.exe` / `native\tequila.exe`
+/// Build-specific constants verified against `game_scarlett_master.exe` / `native\rinphetamin.exe`
 /// (Xbox Series 1.0.2.1, PE `TimeDateStamp == 0x6AF783D4`, `SizeOfImage >= 0x0B06D000`).
 mod build_1_0_2_1 {
     pub(super) const PE_TIMESTAMP: u32 = 0x6AF7_83D4;
@@ -134,7 +134,7 @@ unsafe extern "system" {
 }
 
 // ---------------------------------------------------------------------------
-// Thread-safe file logger (`<mods_dir>\Tequila-VietHoa.log`)
+// Thread-safe file logger (`<mods_dir>\rinphetamin-VietHoa.log`)
 // ---------------------------------------------------------------------------
 
 struct Logger {
@@ -719,7 +719,7 @@ extern "system" fn movie_address_hook(
 }
 
 // ---------------------------------------------------------------------------
-// Pack discovery relative to `Tequila-VietHoa.dll` (works in Native & Classic)
+// Pack discovery relative to `rinphetamin-VietHoa.dll` (works in Native & Classic)
 // ---------------------------------------------------------------------------
 
 fn dll_directory() -> Option<PathBuf> {
@@ -935,13 +935,13 @@ fn title_image_ready(base: usize) -> bool {
 }
 
 fn find_relocated_title_image() -> Option<usize> {
-    // 1. Tequila Native / Hustler: main EXE itself is the title image.
+    // 1. R&S Studio Native / Hustler: main EXE itself is the title image.
     let main_exe = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
     if title_image_ready(main_exe) {
         return Some(main_exe);
     }
 
-    // 2. Tequila Classic / Vodka: scan committed allocation roots in user-mode VA space.
+    // 2. R&S Studio Classic / Vodka: scan committed allocation roots in user-mode VA space.
     let mut addr: usize = 0x1_0000;
     const MAX_USER_VA: usize = 0x7FFF_FFFF_0000;
     while addr < MAX_USER_VA {
@@ -1286,7 +1286,7 @@ pub unsafe extern "system" fn DllMain(
         DLL_HMODULE.store(hinst_dll as usize, Release);
         let _ = unsafe { DisableThreadLibraryCalls(hinst_dll) };
 
-        // Fast synchronous path: in Tequila Native (`native\tequila.exe`) AND Tequila Classic
+        // Fast synchronous path: in R&S Studio Native (`native\rinphetamin.exe`) AND R&S Studio Classic
         // (`deferred_mods.load()`), the relocated title image is already mapped when `DllMain` runs.
         if let Some(base) = find_relocated_title_image() {
             let _ = unsafe { try_arm_entry_gate(base) };
@@ -1313,6 +1313,10 @@ pub unsafe extern "system" fn DllMain(
 // ---------------------------------------------------------------------------
 // Isolated Unit & Ground-Truth Binary Verification Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
 
 #[cfg(test)]
 mod tests {
@@ -1350,7 +1354,7 @@ mod tests {
         pack.extend_from_slice(&(body.len() as u32).to_le_bytes());
         pack.extend_from_slice(&body);
 
-        let dir = std::env::temp_dir().join(format!("tequila-viethoa-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-viethoa-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("sample.dtx");
         std::fs::write(&file, &pack).unwrap();
@@ -1384,11 +1388,11 @@ mod tests {
     }
 
     #[test]
-    fn verifies_tequila_viethoa_packs_and_rinphetamin_branding() {
-        let mods_dir = Path::new(r"C:\Users\rinlo\Downloads\Compressed\tequila-win64\mods");
-        let (dtx, gfx_files) = discover_packs(Some(mods_dir));
-        assert_eq!(dtx.len(), 3, "expected 3 .dtx packs in tequila-win64\\mods\\NerverDieTeamViethoa\\text");
-        assert_eq!(gfx_files.len(), 1, "expected 1 .gfx font in tequila-win64\\mods\\NerverDieTeamViethoa\\movies");
+    fn verifies_rsstudio_viethoa_packs_and_rinphetamin_branding() {
+        let mods_dir = common::runtime().join("mods/NerverDieTeamViethoa");
+        let (dtx, gfx_files) = discover_packs(Some(&mods_dir));
+        assert_eq!(dtx.len(), 3, "expected 3 .dtx packs in rs-studio-win64\\mods\\NerverDieTeamViethoa\\text");
+        assert_eq!(gfx_files.len(), 1, "expected 1 .gfx font in rs-studio-win64\\mods\\NerverDieTeamViethoa\\movies");
 
         let pack = TextPack::from_files(&dtx, 0x1_4650_1A20).expect("valid NeverDie .dtx packs");
         assert_eq!(pack.tables, 2347);
@@ -1401,11 +1405,11 @@ mod tests {
         let arena_str = String::from_utf8_lossy(&pack._trans_arena);
         assert!(
             arena_str.contains("by rinphetamin"),
-            "custom 'by rinphetamin' branding must exist in Tequila's data.dtx"
+            "custom 'by rinphetamin' branding must exist in R&S Studio's data.dtx"
         );
         assert!(
             !arena_str.to_ascii_lowercase().contains("discord.gg"),
-            "Discord ad link must not exist in Tequila's data.dtx"
+            "Discord ad link must not exist in R&S Studio's data.dtx"
         );
 
         let fonts = load_gfx_fonts(&gfx_files);
@@ -1417,8 +1421,8 @@ mod tests {
 
     #[test]
     fn verifies_overhauled_rsstudio_viethoa_packs() {
-        let mods_dir = Path::new(r"C:\Users\rinlo\.gemini\antigravity\scratch\rs-studio\preview\packages\viethoa");
-        let (dtx, gfx_files) = discover_packs(Some(mods_dir));
+        let mods_dir = common::runtime().join("packages/viethoa");
+        let (dtx, gfx_files) = discover_packs(Some(&mods_dir));
         assert_eq!(dtx.len(), 3, "expected 3 .dtx packs in RSStudio-VietHoa\\text");
         assert_eq!(gfx_files.len(), 1, "expected 1 .gfx font in RSStudio-VietHoa\\movies");
 
@@ -1447,12 +1451,12 @@ mod tests {
     }
 
     #[test]
-    fn verifies_native_tequila_exe_pe_header_and_hook_prologues() {
-        let exe_path = Path::new(r"C:\Users\rinlo\Downloads\Compressed\tequila-win64\native\tequila.exe");
-        let bytes = std::fs::read(exe_path).expect("native\\tequila.exe must exist");
+    fn verifies_native_rsstudio_exe_pe_header_and_hook_prologues() {
+        let exe_path = common::runtime().join("native/rinphetamin.exe");
+        let bytes = std::fs::read(exe_path).expect("native\\rinphetamin.exe must exist");
 
         let size_of_image = check_title_pe_header(&bytes[..0x1000])
-            .expect("native\\tequila.exe must match GTA VI 1.0.2.1 PE signature");
+            .expect("native\\rinphetamin.exe must match GTA VI 1.0.2.1 PE signature");
         assert_eq!(size_of_image, 0x0B07_3000);
 
         let e_lfanew = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap()) as usize;

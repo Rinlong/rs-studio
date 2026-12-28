@@ -1,4 +1,4 @@
-// One texel of what an upscaler reads without what is no number, for clean.hlsl: Tequila's crates/larp-gpu/src/dlss/sanitize.rs (GPL-3.0-or-later).
+// One texel of what an upscaler reads without what is no number, for clean.hlsl: R&S Studio's crates/larp-gpu/src/dlss/sanitize.rs (GPL-3.0-or-later).
 float clean(float v, bool non_negative)
 {
     if (!isfinite(v))

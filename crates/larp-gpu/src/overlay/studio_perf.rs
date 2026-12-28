@@ -1,7 +1,7 @@
-//! Tequila F9 Performance HUD.
+//! R&S Studio F9 Performance HUD.
 //!
 //! One quiet, slightly see-through panel in the corner (in the spirit of
-//! VODKA's F9) that keeps Tequila's identity: the chrome script logo, the
+//! VODKA's F9) that keeps R&S Studio's identity: the chrome script logo, the
 //! pink-cobalt-amber horizon beam along the top edge and the midnight glass
 //! palette. The simple view shows FPS, frame time, the frame-time graph, GPU
 //! load, VRAM and the 1% low; the full view adds the config line, lows, usage
@@ -13,7 +13,7 @@
 //! - Always rasterized off-present on the `larp-perf-overlay` background worker
 //!   thread (`overlay::perf`), never on the swap-chain Present thread.
 //! - Static glass shell + drop shadow + ambient radial glows + Horizon Beam +
-//!   bilinearly downscaled Chrome Tequila logo are cached in a 2-slot
+//!   bilinearly downscaled Chrome R&S Studio logo are cached in a 2-slot
 //!   [`PERF_BACKDROP_CACHE`] keyed by `(w, h, scale, mode, theme)` so each 2 Hz
 //!   refresh only clones the compact corner canvas (~0.4–2.1 MB) and paints
 //!   fresh text, sparkline, and meters in ~0.4–1.2 ms off-thread.
@@ -27,24 +27,25 @@ use std::sync::{Mutex, OnceLock};
 
 use super::advisor::Diagnosis;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
+use super::i18n_vi::tr_ui;
 use super::theme::{GlassTheme, blend, rgba};
 use crate::framewarp::{OverlayStats as FrameWarpStats, WarpState};
 use crate::hostmem::Pool;
 
-/// Embedded high-DPI Chrome Tequila script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/tequila-logo.png`).
-const TEQUILA_LOGO_W: u32 = 320;
-const TEQUILA_LOGO_H: u32 = 156;
-static TEQUILA_LOGO_ZLIB: &[u8] = include_bytes!("tequila_logo.rgba.zlib");
+/// Embedded high-DPI Chrome R&S Studio script logo (`320×156` premultiplied RGBA,
+/// zlib-compressed from `launcher/src/assets/rs-logo.png`).
+const RS_LOGO_W: u32 = 320;
+const RS_LOGO_H: u32 = 156;
+static RS_LOGO_ZLIB: &[u8] = include_bytes!("rs_logo.rgba.zlib");
 
-fn tequila_logo_pixels() -> &'static [[u8; 4]] {
+fn rs_logo_pixels() -> &'static [[u8; 4]] {
     static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
     PIXELS.get_or_init(|| {
-        let count = (TEQUILA_LOGO_W as usize) * (TEQUILA_LOGO_H as usize);
+        let count = (RS_LOGO_W as usize) * (RS_LOGO_H as usize);
         let mut raw = vec![0u8; count * 4];
         let (out, rc) = zlib_rs::decompress_slice(
             &mut raw,
-            TEQUILA_LOGO_ZLIB,
+            RS_LOGO_ZLIB,
             zlib_rs::InflateConfig::default(),
         );
         if rc != zlib_rs::ReturnCode::Ok || out.len() != count * 4 {
@@ -103,6 +104,12 @@ pub(crate) struct LimiterInfo {
 }
 
 impl LimiterInfo {
+    // Keep the original tag for memory warnings and layout decisions in the minibar.
+    fn display_tag(&self) -> DrawText {
+        let label = tr_ui(self.tag);
+        if label == self.tag { tag_title(label) } else { DrawText::formatted(format_args!("{label}")) }
+    }
+
     /// `None` unless `d` is a problem ([`Diagnosis::is_problem`]).
     pub(crate) fn from_diagnosis(d: &Diagnosis) -> Option<Self> {
         let tag = match d {
@@ -120,7 +127,7 @@ impl LimiterInfo {
         Some(Self {
             tag,
             headline: d.short(),
-            tip: d.tip().map(str::to_owned),
+            tip: d.tip().map(tr_ui).map(str::to_owned),
             severity: if is_memory { LimiterSeverity::Danger } else { LimiterSeverity::Info },
             is_memory,
         })
@@ -301,11 +308,11 @@ pub(crate) fn pool_short_name(pool: Pool) -> &'static str {
     }
 }
 
-/// Tequila-harmonized high-contrast colour per VRAM pool.
+/// R&S Studio-harmonized high-contrast colour per VRAM pool.
 pub(crate) fn pool_color(pool: Pool) -> [u8; 3] {
     match pool {
-        Pool::Streamed => [0x60, 0xa5, 0xfa],          // Tequila Sky
-        Pool::Textures => [0xff, 0xb3, 0x47],          // Tequila Warm Amber
+        Pool::Streamed => [0x60, 0xa5, 0xfa],          // R&S Studio Sky
+        Pool::Textures => [0xff, 0xb3, 0x47],          // R&S Studio Warm Amber
         Pool::Copies => [0x5e, 0xea, 0xd4],            // Mint Teal
         Pool::FedHeap => [0x38, 0xbd, 0xf8],           // Electric Cyan
         Pool::Geometry => [0xc0, 0x84, 0xfc],          // Soft Violet
@@ -560,13 +567,13 @@ impl DrawText {
 
 macro_rules! draw_text {
     ($($arg:tt)*) => {
-        super::tequila_perf::DrawText::formatted(format_args!($($arg)*))
+        super::studio_perf::DrawText::formatted(format_args!($($arg)*))
     };
 }
 pub(super) use draw_text;
 
 // ============================================================================
-// Minimal Tequila F9: one translucent panel, a flowing column of sections
+// Minimal R&S Studio F9: one translucent panel, a flowing column of sections
 // ============================================================================
 
 /// The F9 panel's parts, top to bottom (used by layout tests and the backdrop).
@@ -607,7 +614,7 @@ impl HudLayout {
     }
 }
 
-/// Computes the natural DPI + resolution-aware scale factor for the Tequila F9
+/// Computes the natural DPI + resolution-aware scale factor for the R&S Studio F9
 /// HUD, then clamps smoothly so the full canvas + corner inset always fits
 /// inside `(out_w, out_h)`.
 pub(crate) fn compute_scale(
@@ -674,7 +681,7 @@ fn limiter_has_tip(limiter: &LimiterInfo) -> bool {
 /// Whether the advisor's headline fits on the title line of a block
 /// `inner_w` logical pixels wide (else it takes a line of its own).
 fn limiter_headline_inline(limiter: &LimiterInfo, inner_w: f32) -> bool {
-    let (tw, _) = Canvas::measure_text(FontStyle::UiBold, 11.0, &tag_title(limiter.tag));
+    let (tw, _) = Canvas::measure_text(FontStyle::UiBold, 11.0, &limiter.display_tag());
     let (hw, _) = Canvas::measure_text(FontStyle::Ui, 10.5, &limiter.headline);
     23.0 + tw + 8.0 + hw + 10.0 + 6.0 <= inner_w
 }
@@ -947,7 +954,7 @@ pub(super) fn faded([r, g, b, a]: [u8; 4], factor: f32) -> [u8; 4] {
     [r, g, b, (f32::from(a) * factor).round().clamp(0.0, 255.0) as u8]
 }
 
-/// The shared Tequila shell: soft shadow, translucent midnight glass, a faint
+/// The shared R&S Studio shell: soft shadow, translucent midnight glass, a faint
 /// warm glow and the signature horizon beam on top. No outline.
 pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &GlassTheme, opacity: f32) {
     let radius = 12.0 * s;
@@ -988,9 +995,9 @@ pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &Glas
 }
 
 fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
-    let w = h * (TEQUILA_LOGO_W as f32 / TEQUILA_LOGO_H as f32);
+    let w = h * (RS_LOGO_W as f32 / RS_LOGO_H as f32);
     let rect = Rect::new(x, cy - h * 0.5, w, h);
-    canvas.draw_premul_rgba_bilinear(rect, TEQUILA_LOGO_W, TEQUILA_LOGO_H, tequila_logo_pixels());
+    canvas.draw_premul_rgba_bilinear(rect, RS_LOGO_W, RS_LOGO_H, rs_logo_pixels());
     rect
 }
 
@@ -1041,7 +1048,7 @@ fn backdrop_canvas(layout: &HudLayout, theme: &GlassTheme) -> Canvas {
 // Main Renderer Entry Points
 // ============================================================================
 
-/// Renders the Tequila F9 HUD sized cleanly for a live D3D12 output
+/// Renders the R&S Studio F9 HUD sized cleanly for a live D3D12 output
 /// `(out_w, out_h)` respecting monitor DPI, stretch, and `LARP_PANEL_SCALE`.
 pub(crate) fn render_perf_hud_for_output(
     snap: &PerfSnapshot,
@@ -1123,7 +1130,7 @@ fn label_value(
 
 fn paint_header(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &GlassTheme) {
     let p = &theme.palette;
-    let logo_w = (if snap.mode == HudMode::Simple { 14.0 } else { 16.0 }) * s * (TEQUILA_LOGO_W as f32 / TEQUILA_LOGO_H as f32);
+    let logo_w = (if snap.mode == HudMode::Simple { 14.0 } else { 16.0 }) * s * (RS_LOGO_W as f32 / RS_LOGO_H as f32);
     let left = r.x + logo_w + 10.0 * s;
     let font = 9.5 * s;
     let stamp = if snap.mode == HudMode::Simple {
@@ -1196,7 +1203,7 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let big_rgb = if big.is_some() { p.fg } else { p.fg_muted };
     c.draw_text(r.x, big_y, FontStyle::Numeric, big_font, rgba(big_rgb, 255), TextAlign::Left, &big_txt);
 
-    // "FPS" in the Tequila accent, with the real rate under it when frame
+    // "FPS" in the R&S Studio accent, with the real rate under it when frame
     // generation adds frames.
     let unit_font = if full { 11.0 } else { 9.5 } * s;
     let unit_x = r.x + bw + 6.0 * s;
@@ -1204,7 +1211,7 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let unit_rgb = if theme.is_light { p.accent } else { theme.accent_primary };
     match real_line {
         Some(real) => {
-            let real_txt = draw_text!("{real:.0} real");
+            let real_txt = draw_text!("{real:.0} {}", tr_ui("real"));
             let rf = if full { 10.5 } else { 9.0 } * s;
             let (_, rh) = Canvas::measure_text(FontStyle::Ui, rf, &real_txt);
             let block = uh + 2.0 * s + rh;
@@ -1224,8 +1231,8 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let (_, mh) = Canvas::measure_text(FontStyle::Numeric, ms_font, &ms_txt);
     let cap_font = if full { 9.5 } else { 8.5 } * s;
     let cap = match snap.jitter_ms {
-        Some(j) if full => draw_text!("\u{00B1}{j:.1} ms jitter"),
-        _ => draw_text!("frame time"),
+        Some(j) if full => draw_text!("\u{00B1}{j:.1} ms {}", tr_ui("jitter")),
+        _ => draw_text!("{}", tr_ui("frame time")),
     };
     let (_, ch) = Canvas::measure_text(FontStyle::Ui, cap_font, &cap);
     let block = mh + 2.0 * s + ch;
@@ -1331,7 +1338,7 @@ fn paint_lows(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let longest = valid(snap.longest_ms).map_or_else(|| draw_text!("--"), |ms| draw_text!("{} ms", fmt_ms(ms)));
     paint_stat(c, r.x, r.y, s, "1% low", &fps_of(snap.low_1pct_ms), theme, true);
     paint_stat(c, r.x + col, r.y, s, "0.1% low", &fps_of(snap.low_01pct_ms), theme, true);
-    paint_stat(c, r.x + 2.0 * col, r.y, s, "Longest frame", &longest, theme, true);
+    paint_stat(c, r.x + 2.0 * col, r.y, s, tr_ui("Longest frame"), &longest, theme, true);
 }
 
 fn paint_simple_trio(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &GlassTheme) {
@@ -1390,7 +1397,7 @@ fn paint_limiter(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &Gla
     c.fill_circle(x + 2.5 * s, line, 3.0 * s, rgba(sev, 255));
     let tx = x + 12.0 * s;
     let max_w = (r.right() - 10.0 * s - tx).max(8.0);
-    let title = tag_title(lim.tag);
+    let title = lim.display_tag();
     let tf = 11.0 * s;
     let (tw, _) = Canvas::measure_text(FontStyle::UiBold, tf, &title);
     c.draw_text(tx, text_top(line, FontStyle::UiBold, tf, &title), FontStyle::UiBold, tf, rgba(p.fg, 255), TextAlign::Left, &title);
@@ -1418,7 +1425,7 @@ fn paint_simple_alert(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme:
     let cy = r.center_y();
     c.fill_circle(r.x + 10.0 * s, cy, 2.8 * s, rgba(sev, 255));
     let f = 10.0 * s;
-    let text = draw_text!("{} \u{00B7} {}", tag_title(lim.tag), lim.headline);
+    let text = draw_text!("{} \u{00B7} {}", lim.display_tag(), lim.headline);
     c.draw_text_ellipsis(
         r.x + 19.0 * s,
         text_top(cy, FontStyle::UiSemi, f, &text),
@@ -1450,7 +1457,7 @@ fn paint_meters(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gl
     let rows: [(&str, (Option<f32>, DrawText)); 4] = [
         ("GPU", pct(snap.gpu_busy_pct)),
         ("CPU", pct(cpu_display_pct(snap))),
-        ("Busiest thread", pct(snap.cpu_busiest_pct)),
+        (tr_ui("Busiest thread"), pct(snap.cpu_busiest_pct)),
         ("RAM", ram),
     ];
     let row_h = 15.0 * s;
@@ -1535,7 +1542,7 @@ fn paint_vram(c: &mut Canvas, r: Rect, s: f32, vram: &VramInfo, full: bool, them
         let cy = top + vram_rows(vram) as f32 * 15.0 * s + 8.0 * s;
         let value = draw_text!("{:.1} GB", gb(vram.shared_used_bytes));
         let color = if shared_over_budget(vram) { p.warn } else { p.fg };
-        label_value(c, r.x, r.right(), cy, s, "Shared GPU memory", &value, p.fg_muted, color);
+        label_value(c, r.x, r.right(), cy, s, tr_ui("Shared GPU memory"), &value, p.fg_muted, color);
     }
 }
 
@@ -1543,11 +1550,11 @@ fn paint_footer(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gl
     let p = &theme.palette;
     let cy = r.y + 7.5 * s;
     let value = if snap.pipelines_making > 0 || snap.pipelines_queued > 0 {
-        draw_text!("{} making \u{00B7} {} queued", fmt_count(snap.pipelines_making), fmt_count(snap.pipelines_queued))
+        draw_text!("{} {} \u{00B7} {} {}", fmt_count(snap.pipelines_making), tr_ui("making"), fmt_count(snap.pipelines_queued), tr_ui("queued"))
     } else {
-        draw_text!("{} ready", fmt_count(snap.pipelines_total))
+        draw_text!("{} {}", fmt_count(snap.pipelines_total), tr_ui("ready"))
     };
-    label_value(c, r.x, r.right(), cy, s, "Pipelines", &value, p.fg_muted, p.fg);
+    label_value(c, r.x, r.right(), cy, s, tr_ui("Pipelines"), &value, p.fg_muted, p.fg);
     if let Some(fw) = snap.framewarp.as_ref() {
         let cy = cy + 20.0 * s;
         let value = match fw.detail.as_ref() {
@@ -1636,7 +1643,7 @@ fn fmt_count(n: u64) -> DrawText {
 }
 
 // ============================================================================
-// Tequila Glassmorphism Pipeline Compilation Progress HUD (Place::Top)
+// R&S Studio Glassmorphism Pipeline Compilation Progress HUD (Place::Top)
 // ============================================================================
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1687,6 +1694,7 @@ struct PipelineBackdropEntry {
     canvas_h: u32,
     scale_bits: u32,
     has_pressure: bool,
+    title: &'static str,
     theme_name: &'static str,
     canvas: Canvas,
 }
@@ -1799,7 +1807,7 @@ pub(crate) fn clear_pipeline_backdrop_cache() {
     *PIPELINE_PACE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Renders the minimal Tequila pipeline progress card for `Place::Top`:
+/// Renders the minimal R&S Studio pipeline progress card for `Place::Top`:
 /// logo, title and percentage, one slim horizon-gradient bar, and the count.
 pub(crate) fn render_pipeline_progress_for_output(
     panel: &super::Panel,
@@ -1832,7 +1840,7 @@ pub(crate) fn render_pipeline_progress_for_output(
     let x = shell.x + s(14.0);
     let w = shell.w - s(28.0);
     let title_cy = shell.y + s(11.0 + 8.0);
-    let title = "Compiling shaders";
+    let title = tr_ui("Compiling shaders");
     let title_font = s(11.5);
 
     // 1. Reuse or paint the static shell, logo and title.
@@ -1845,6 +1853,7 @@ pub(crate) fn render_pipeline_progress_for_output(
                     && e.canvas_h == canvas_h
                     && e.scale_bits == scale_bits
                     && e.has_pressure == has_pressure
+                    && e.title == title
                     && e.theme_name == theme_name
             })
             .map(|e| e.canvas.clone())
@@ -1869,6 +1878,7 @@ pub(crate) fn render_pipeline_progress_for_output(
             canvas_h,
             scale_bits,
             has_pressure,
+            title,
             theme_name,
             canvas: c.clone(),
         });
@@ -1890,7 +1900,7 @@ pub(crate) fn render_pipeline_progress_for_output(
         &pct_txt,
     );
 
-    // 3. Slim bar: the Tequila horizon gradient over a quiet track.
+    // 3. Slim bar: the R&S Studio horizon gradient over a quiet track.
     let bar_h = s(4.0).max(3.0);
     let bar = Rect::new(x, shell.y + s(11.0 + 16.0 + 8.0), w, bar_h);
     let bar_r = bar_h * 0.5;
@@ -1904,7 +1914,7 @@ pub(crate) fn render_pipeline_progress_for_output(
 
     // 4. Count on the left, smoothed rate/ETA on the right, then memory note if throttled.
     let count_cy = bar.bottom() + s(8.0 + 6.5);
-    let count_txt = draw_text!("{} of {} pipelines ready", fmt_count(prog.made), fmt_count(prog.total));
+    let count_txt = draw_text!("{}: {} / {} {}", tr_ui("Pipelines"), fmt_count(prog.made), fmt_count(prog.total), tr_ui("ready"));
     let pace_txt = update_pipeline_pace(prog.made, prog.total);
     let cf = s(10.0);
     if let Some(ref pace) = pace_txt {
@@ -2003,7 +2013,7 @@ fn row_rgb(row: &super::Row) -> Option<[u8; 3]> {
 }
 
 /// Renders an advisor panel (a three-line alert or the one-line limiter bar)
-/// as a small Tequila card: a status dot, a short title and the fix.
+/// as a small R&S Studio card: a status dot, a short title and the fix.
 pub(crate) fn render_alert_for_output(
     panel: &super::Panel,
     out_w: u32,
@@ -2246,7 +2256,7 @@ pub(crate) mod tests {
             hdr_active: true,
             reflex_label: Some("Reflex".to_owned()),
             console_profile: "XSX",
-            build_version: "0.5.0",
+            build_version: env!("CARGO_PKG_VERSION"),
             limiter: None,
             gpu_busy_pct: Some(96.0),
             gpu_copied_mb: Some(14.0),
@@ -2421,7 +2431,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tequila_f9_leaves_clean_room_for_advisor_alerts_and_zero_work_when_off() {
+    fn rsstudio_f9_leaves_clean_room_for_advisor_alerts_and_zero_work_when_off() {
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         for (w, h, dpi) in [(1280u32, 720u32, 96u32), (1920, 1080, 96), (2560, 1440, 120), (3840, 2160, 144)] {
             for mode in [HudMode::Simple, HudMode::Full] {
@@ -2521,7 +2531,7 @@ pub(crate) mod tests {
 
     /// Generates a crisp side-by-side preview PNG (Simple Mode + Full Mode +
     /// VRAM-warning/compiling Full Mode over a Vice-City twilight scene) when
-    /// `TEQUILA_F9_PREVIEW_OUT` is set.
+    /// `RSSTUDIO_F9_PREVIEW_OUT` is set.
 
     /// A busy sunset street, so the panels' translucency shows.
     fn preview_scene(w: u32, h: u32) -> Canvas {
@@ -2641,7 +2651,7 @@ pub(crate) mod tests {
 
     #[test]
     fn render_side_by_side_f9_preview_png_when_requested() {
-        let Some(out_path) = std::env::var_os("TEQUILA_F9_PREVIEW_OUT") else {
+        let Some(out_path) = std::env::var_os("RSSTUDIO_F9_PREVIEW_OUT") else {
             return;
         };
         let (w, h) = (1500u32, 860u32);

@@ -225,7 +225,7 @@ fn inflate_uninit(source: &[u8], data: &mut Vec<u8>, size: usize) -> Result<(), 
 fn budget_mb(ram: Option<u64>) -> usize {
     match ram {
         Some(48..) => 768,
-        Some(24..) => 256, // Tequila v0.2.0: RAM headroom beside PSO retention on 24-47 GB
+        Some(24..) => 256, // R&S Studio v0.2.0: RAM headroom beside PSO retention on 24-47 GB
         Some(15..) => 192,
         _ => 0,
     }

@@ -188,26 +188,6 @@ fn summarize_launch_options(cfg: &Config) -> String {
     parts.join(" · ")
 }
 
-/// Default `%APPDATA%\app.tequila.launcher` (or local Tequila install) profile folder.
-pub fn default_tequila_dir() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
-        candidates.push(appdata.join("app.tequila.launcher"));
-    }
-    if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push(local.join("Tequila"));
-    }
-    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
-        candidates.push(home.join("Downloads").join("Compressed").join("tequila-win64"));
-    }
-    if let Some(found) = candidates.iter().find(|p| p.join("launcher-config.json").is_file() || p.join("data").is_dir()) {
-        return Some(found.clone());
-    }
-    if let Some(found) = candidates.iter().find(|p| p.is_dir()) {
-        return Some(found.clone());
-    }
-    candidates.into_iter().next()
-}
 
 /// Default LMB (`larp-more-better`) profile/install folder candidates.
 pub fn default_lmb_dir() -> Option<PathBuf> {
@@ -238,7 +218,8 @@ pub fn default_lmb_dir() -> Option<PathBuf> {
 
 fn is_core_mod_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.starts_with("tequila")
+    lower.starts_with("rsstudio")
+        || lower.starts_with("rs-studio")
         || lower.starts_with("vodka")
         || lower.starts_with("rinphetamin")
         || lower.starts_with("vise-")
@@ -368,20 +349,11 @@ fn copy_external_mods(src_runtime: &Path, dst_runtime: &Path) -> Result<(u64, us
 
 /// Inspects a VODKA profile folder (read-only) and returns a preview of everything available to import.
 pub fn inspect_vodka_profile(
-    tequila_base: &Path,
-    tequila_data_dir: &Path,
-    custom_dir: Option<&Path>,
-) -> VodkaProfilePreview {
-    inspect_external_profile("vodka", tequila_base, tequila_data_dir, custom_dir)
-}
-
-/// Inspects a Tequila profile folder (read-only) and returns a preview of everything available to import.
-pub fn inspect_tequila_profile(
     rs_base: &Path,
     rs_data_dir: &Path,
     custom_dir: Option<&Path>,
 ) -> VodkaProfilePreview {
-    inspect_external_profile("tequila", rs_base, rs_data_dir, custom_dir)
+    inspect_external_profile("vodka", rs_base, rs_data_dir, custom_dir)
 }
 
 /// Inspects an LMB (`larp-more-better`) profile/install folder (read-only).
@@ -395,15 +367,14 @@ pub fn inspect_lmb_profile(
 
 fn inspect_external_profile(
     kind: &str,
-    tequila_base: &Path,
-    tequila_data_dir: &Path,
+    rs_base: &Path,
+    rs_data_dir: &Path,
     custom_dir: Option<&Path>,
 ) -> VodkaProfilePreview {
     let auto_detected = custom_dir.is_none();
     let candidate = custom_dir
         .map(Path::to_owned)
         .or_else(|| match kind {
-            "tequila" => default_tequila_dir(),
             "lmb" => default_lmb_dir(),
             _ => default_vodka_dir(),
         })
@@ -432,11 +403,11 @@ fn inspect_external_profile(
     }
 
     let (source_dir, data_dir, vodka_cfg) = resolve_vodka_layout(&candidate);
-    let teq_base_c = canonical_or_owned(tequila_base);
-    let teq_data_c = canonical_or_owned(tequila_data_dir);
+    let current_base_c = canonical_or_owned(rs_base);
+    let current_data_c = canonical_or_owned(rs_data_dir);
     let src_c = canonical_or_owned(&source_dir);
     let data_c = canonical_or_owned(&data_dir);
-    let same_as_current = src_c == teq_base_c || data_c == teq_data_c;
+    let same_as_current = src_c == current_base_c || data_c == current_data_c;
 
     let mut save_slots = 0usize;
     let mut save_files = 0usize;
@@ -552,18 +523,18 @@ fn timestamp_slug() -> String {
     format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}")
 }
 
-fn backup_profile_for(kind: &str, tequila_base: &Path, current_config: &Config) -> Result<PathBuf> {
+fn backup_profile_for(kind: &str, rs_base: &Path, current_config: &Config) -> Result<PathBuf> {
     let stamp = timestamp_slug();
-    let mut backup_dir = tequila_base.join(format!("backup-before-{kind}-import-{stamp}"));
+    let mut backup_dir = rs_base.join(format!("backup-before-{kind}-import-{stamp}"));
     let mut n = 1u32;
     while backup_dir.exists() {
-        backup_dir = tequila_base.join(format!("backup-before-{kind}-import-{stamp}-{n}"));
+        backup_dir = rs_base.join(format!("backup-before-{kind}-import-{stamp}-{n}"));
         n += 1;
     }
     fs::create_dir_all(&backup_dir)
         .with_context(|| format!("Creating backup folder {}", backup_dir.display()))?;
 
-    let cfg_file = tequila_base.join("launcher-config.json");
+    let cfg_file = rs_base.join("launcher-config.json");
     if cfg_file.is_file() {
         fs::copy(&cfg_file, backup_dir.join("launcher-config.json"))?;
     }
@@ -571,20 +542,20 @@ fn backup_profile_for(kind: &str, tequila_base: &Path, current_config: &Config) 
     let existing_bindings = bindings::resolve_path(
         &current_config.paths.bindings,
         &current_config.paths.game_dir,
-        tequila_base,
+        rs_base,
     );
     if existing_bindings.is_file() {
         fs::copy(&existing_bindings, backup_dir.join("bindings.ini"))?;
     }
 
-    let teq_data = if current_config.paths.data_dir.as_os_str().is_empty() {
-        tequila_base.join("data")
+    let current_data = if current_config.paths.data_dir.as_os_str().is_empty() {
+        rs_base.join("data")
     } else {
         current_config.paths.data_dir.clone()
     };
-    if teq_data.is_dir() {
-        for title in title_dirs(&teq_data) {
-            let src_title = teq_data.join(&title);
+    if current_data.is_dir() {
+        for title in title_dirs(&current_data) {
+            let src_title = current_data.join(&title);
             let dst_title = backup_dir.join("data").join(&title);
             let settings_file = src_title.join("settings.ini");
             if settings_file.is_file() {
@@ -603,30 +574,21 @@ fn backup_profile_for(kind: &str, tequila_base: &Path, current_config: &Config) 
     Ok(backup_dir)
 }
 
-/// Selectively imports data from a VODKA profile into TEQUILA.
+/// Selectively imports data from a VODKA profile into R&S STUDIO.
 ///
 /// Guarantees:
 /// - **Copy-only**: never writes to, renames, or deletes any file in `source_dir`.
-/// - **Automatic backup**: backs up existing TEQUILA profile files into
-///   `<tequila_base>/backup-before-vodka-import-<timestamp>` before writing anything.
-/// - **Identity preserved**: never overwrites TEQUILA's `larpExe` (`tequila.exe`),
+/// - **Automatic backup**: backs up existing R&S STUDIO profile files into
+///   `<rs_base>/backup-before-vodka-import-<timestamp>` before writing anything.
+/// - **Identity preserved**: never overwrites R&S STUDIO's `larpExe` (`rinphetamin.exe`),
 ///   isolated `dataDir`, `shaderReplace`, or launcher `theme`.
 pub fn import_from_vodka(
-    tequila_base: &Path,
-    current_config: Config,
-    source_dir: &Path,
-    options: &VodkaImportOptions,
-) -> Result<VodkaImportReport> {
-    import_from_external("vodka", tequila_base, current_config, source_dir, options)
-}
-
-pub fn import_from_tequila(
     rs_base: &Path,
     current_config: Config,
     source_dir: &Path,
     options: &VodkaImportOptions,
 ) -> Result<VodkaImportReport> {
-    import_from_external("tequila", rs_base, current_config, source_dir, options)
+    import_from_external("vodka", rs_base, current_config, source_dir, options)
 }
 
 pub fn import_from_lmb(
@@ -640,16 +602,12 @@ pub fn import_from_lmb(
 
 fn import_from_external(
     kind: &str,
-    tequila_base: &Path,
+    rs_base: &Path,
     mut current_config: Config,
     source_dir: &Path,
     options: &VodkaImportOptions,
 ) -> Result<VodkaImportReport> {
-    let label = match kind {
-        "tequila" => "Tequila",
-        "lmb" => "LMB",
-        _ => "VODKA",
-    };
+    let label = if kind == "lmb" { "LMB" } else { "VODKA" };
     ensure!(
         options.saves || options.settings || options.bindings || options.launcher_options || options.mods,
         "Select at least one item to import from {label}"
@@ -660,24 +618,24 @@ fn import_from_external(
         source_dir.display()
     );
 
-    let teq_data_dir = if current_config.paths.data_dir.as_os_str().is_empty() {
-        tequila_base.join("data")
+    let current_data_dir = if current_config.paths.data_dir.as_os_str().is_empty() {
+        rs_base.join("data")
     } else {
         current_config.paths.data_dir.clone()
     };
 
     let (resolved_root, vodka_data_dir, vodka_cfg) = resolve_vodka_layout(source_dir);
-    let teq_base_c = canonical_or_owned(tequila_base);
-    let teq_data_c = canonical_or_owned(&teq_data_dir);
+    let current_base_c = canonical_or_owned(rs_base);
+    let current_data_c = canonical_or_owned(&current_data_dir);
     let src_root_c = canonical_or_owned(&resolved_root);
     let src_data_c = canonical_or_owned(&vodka_data_dir);
 
     ensure!(
-        src_root_c != teq_base_c && src_data_c != teq_data_c,
+        src_root_c != current_base_c && src_data_c != current_data_c,
         "The selected folder is already R&S Studio's own profile folder"
     );
 
-    let backup_path = backup_profile_for(kind, tequila_base, &current_config)?;
+    let backup_path = backup_profile_for(kind, rs_base, &current_config)?;
 
     let mut files_copied = 0u64;
     let mut imported_sections = Vec::new();
@@ -688,7 +646,7 @@ fn import_from_external(
         let mut save_copied = 0u64;
         for title in &titles {
             let src_title = vodka_data_dir.join(title);
-            let dst_title = teq_data_dir.join(title);
+            let dst_title = current_data_dir.join(title);
             for sub in ["saves", "storage"] {
                 let src_sub = src_title.join(sub);
                 if src_sub.is_dir() {
@@ -708,7 +666,7 @@ fn import_from_external(
         for title in &titles {
             let src_ini = vodka_data_dir.join(title).join("settings.ini");
             if src_ini.is_file() {
-                let dst_title = teq_data_dir.join(title);
+                let dst_title = current_data_dir.join(title);
                 fs::create_dir_all(&dst_title)?;
                 fs::copy(&src_ini, dst_title.join("settings.ini")).with_context(|| {
                     format!("Copying {}", src_ini.display())
@@ -722,13 +680,13 @@ fn import_from_external(
         }
     }
 
-    // 3. Controls / keybinds (`bindings.ini`) — copied into TEQUILA's own profile folder
-    // so TEQUILA never mutates VODKA's original bindings file.
+    // 3. Controls / keybinds (`bindings.ini`) — copied into R&S STUDIO's own profile folder
+    // so R&S STUDIO never mutates VODKA's original bindings file.
     if options.bindings
         && let Some(src_bindings) = locate_bindings_ini(&resolved_root, &vodka_data_dir, vodka_cfg.as_ref())
     {
-        fs::create_dir_all(tequila_base)?;
-        let dst_bindings = tequila_base.join("bindings.ini");
+        fs::create_dir_all(rs_base)?;
+        let dst_bindings = rs_base.join("bindings.ini");
         if canonical_or_owned(&src_bindings) != canonical_or_owned(&dst_bindings) {
             fs::copy(&src_bindings, &dst_bindings).with_context(|| {
                 format!("Copying {}", src_bindings.display())
@@ -739,7 +697,7 @@ fn import_from_external(
         imported_sections.push("Controls (bindings.ini)".to_owned());
     }
 
-    // 4. Launcher paths & launch options — strictly preserving TEQUILA's larpExe,
+    // 4. Launcher paths & launch options — strictly preserving R&S STUDIO's larpExe,
     // isolated dataDir, shaderReplace, and launcher theme!
     if options.launcher_options
         && let Some(vcfg) = vodka_cfg.clone()
@@ -750,16 +708,14 @@ fn import_from_external(
         if !theirs.as_os_str().is_empty() && theirs.is_dir() && (whole(&theirs) || !whole(&current_config.paths.game_dir)) {
             current_config.paths.game_dir = theirs;
         }
-        // Tequila's shader cache is directly reusable; VODKA's stays isolated.
-        if kind == "tequila" && !vcfg.paths.cache_dir.as_os_str().is_empty() && vcfg.paths.cache_dir.is_dir() {
-            current_config.paths.cache_dir = vcfg.paths.cache_dir;
-        } else if current_config.paths.cache_dir.as_os_str().is_empty() {
-            current_config.paths.cache_dir = tequila_base.join("cache");
+        // Keep imported profiles isolated from the source shader cache.
+        if current_config.paths.cache_dir.as_os_str().is_empty() {
+            current_config.paths.cache_dir = rs_base.join("cache");
         }
 
         // Preserve R&S Studio's isolated dataDir (ensure non-empty)
         if current_config.paths.data_dir.as_os_str().is_empty() {
-            current_config.paths.data_dir = teq_data_dir.clone();
+            current_config.paths.data_dir = current_data_dir.clone();
         }
 
         // Merge launch options with R&S Studio's safety invariants
@@ -801,7 +757,7 @@ fn import_from_external(
         bail!("None of the selected items were found in {}", source_dir.display());
     }
 
-    current_config.save(tequila_base)?;
+    current_config.save(rs_base)?;
 
     Ok(VodkaImportReport {
         files_copied,
@@ -817,7 +773,7 @@ mod tests {
     use crate::config::{LaunchOptions, Paths, Theme};
 
     #[test]
-    fn inspect_and_import_preserves_source_and_tequila_identity() {
+    fn inspect_and_import_preserves_source_and_rsstudio_identity() {
         let tmp = tempfile::tempdir().unwrap();
         let vodka_root = tmp.path().join("app.skuza.vodka");
         let vodka_data = vodka_root.join("data");
@@ -869,23 +825,23 @@ mod tests {
         };
         vodka_cfg.save(&vodka_root).unwrap();
 
-        // Prepare existing TEQUILA profile
-        let teq_base = tmp.path().join("app.tequila.launcher");
-        let teq_data = teq_base.join("data");
-        let teq_exe = tmp.path().join("tequila.exe");
-        let teq_shaders = tmp.path().join("tequila-shaders");
-        fs::create_dir_all(teq_data.join(DEFAULT_TITLE).join("saves")).unwrap();
-        fs::write(teq_data.join(DEFAULT_TITLE).join("settings.ini"), b"[picture]\nhdr = off\n").unwrap();
-        fs::write(teq_data.join(DEFAULT_TITLE).join("saves").join("old.dat"), b"OLD").unwrap();
+        // Prepare existing R&S STUDIO profile
+        let current_base = tmp.path().join("app.rinphetamin.rsstudio");
+        let current_data = current_base.join("data");
+        let current_exe = tmp.path().join("rinphetamin.exe");
+        let current_shaders = tmp.path().join("rsstudio-shaders");
+        fs::create_dir_all(current_data.join(DEFAULT_TITLE).join("saves")).unwrap();
+        fs::write(current_data.join(DEFAULT_TITLE).join("settings.ini"), b"[picture]\nhdr = off\n").unwrap();
+        fs::write(current_data.join(DEFAULT_TITLE).join("saves").join("old.dat"), b"OLD").unwrap();
 
-        let teq_cfg = Config {
+        let current_cfg = Config {
             paths: Paths {
                 game_dir: PathBuf::new(),
-                larp_exe: teq_exe.clone(),
-                data_dir: teq_data.clone(),
-                cache_dir: teq_base.join("cache"),
+                larp_exe: current_exe.clone(),
+                data_dir: current_data.clone(),
+                cache_dir: current_base.join("cache"),
                 bindings: PathBuf::new(),
-                shader_replace: teq_shaders.clone(),
+                shader_replace: current_shaders.clone(),
             },
             launch: LaunchOptions {
                 engine: crate::config::ENGINE_NATIVE.into(),
@@ -895,10 +851,10 @@ mod tests {
             theme: Theme::default(), // sunset (default theme)
             ..Config::default()
         };
-        teq_cfg.save(&teq_base).unwrap();
+        current_cfg.save(&current_base).unwrap();
 
         // 1. Inspect (read-only)
-        let preview = inspect_vodka_profile(&teq_base, &teq_data, Some(&vodka_root));
+        let preview = inspect_vodka_profile(&current_base, &current_data, Some(&vodka_root));
         assert!(preview.found);
         assert!(!preview.same_as_current);
         assert_eq!(preview.save_slots, 1);
@@ -910,8 +866,8 @@ mod tests {
 
         // 2. Import all 4 sections
         let report = import_from_vodka(
-            &teq_base,
-            teq_cfg,
+            &current_base,
+            current_cfg,
             &vodka_root,
             &VodkaImportOptions {
                 saves: true,
@@ -945,30 +901,30 @@ mod tests {
                 .is_file()
         );
 
-        // Verify TEQUILA identity was strictly preserved
-        assert_eq!(report.config.paths.larp_exe, teq_exe);
-        assert_eq!(report.config.paths.data_dir, teq_data);
-        assert_eq!(report.config.paths.shader_replace, teq_shaders);
+        // Verify R&S STUDIO identity was strictly preserved
+        assert_eq!(report.config.paths.larp_exe, current_exe);
+        assert_eq!(report.config.paths.data_dir, current_data);
+        assert_eq!(report.config.paths.shader_replace, current_shaders);
         assert_eq!(report.config.theme.preset, "ps5pro");
         assert_eq!(report.config.launch.engine, crate::config::ENGINE_NATIVE);
         assert_eq!(report.config.launch.fg_camera, crate::config::FG_CAMERA_PROJECTION);
 
         // Verify VODKA paths & options were imported
         assert_eq!(report.config.paths.game_dir, vodka_game);
-        assert_eq!(report.config.paths.cache_dir, teq_base.join("cache"));
+        assert_eq!(report.config.paths.cache_dir, current_base.join("cache"));
         assert_eq!(report.config.launch.console, "series-x");
         assert!(report.config.launch.ultrawide);
         assert_eq!(report.config.launch.mip_bias, Some(-0.6));
-        assert_eq!(report.config.paths.bindings, teq_base.join("bindings.ini"));
+        assert_eq!(report.config.paths.bindings, current_base.join("bindings.ini"));
 
         // Verify copied data
         assert_eq!(
-            fs::read(teq_data.join(DEFAULT_TITLE).join("settings.ini")).unwrap(),
+            fs::read(current_data.join(DEFAULT_TITLE).join("settings.ini")).unwrap(),
             b"[picture]\nhdr = on\n"
         );
         assert_eq!(
             fs::read(
-                teq_data
+                current_data
                     .join(DEFAULT_TITLE)
                     .join("storage")
                     .join("slot0")
@@ -1008,7 +964,7 @@ mod tests {
         game(&ours, &all);
         game(&theirs, &all[..1]);
         let vodka = tmp.path().join("app.skuza.vodka");
-        let base = tmp.path().join("app.tequila.launcher");
+        let base = tmp.path().join("app.rinphetamin.rsstudio");
         let mut cfg = Config::initial(&vodka);
         cfg.paths.game_dir = theirs.clone();
         cfg.save(&vodka).unwrap();
@@ -1025,16 +981,16 @@ mod tests {
     }
 
     #[test]
-    fn import_refuses_tequila_own_folder() {
+    fn import_refuses_rsstudio_own_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        let teq_base = tmp.path().join("app.tequila.launcher");
-        let teq_data = teq_base.join("data");
-        fs::create_dir_all(&teq_data).unwrap();
-        let teq_cfg = Config::initial(&teq_base);
+        let current_base = tmp.path().join("app.rinphetamin.rsstudio");
+        let current_data = current_base.join("data");
+        fs::create_dir_all(&current_data).unwrap();
+        let current_cfg = Config::initial(&current_base);
         let err = import_from_vodka(
-            &teq_base,
-            teq_cfg,
-            &teq_base,
+            &current_base,
+            current_cfg,
+            &current_base,
             &VodkaImportOptions {
                 saves: true,
                 settings: false,
@@ -1056,16 +1012,16 @@ mod tests {
         fs::write(vodka_data.join(DEFAULT_TITLE).join("saves").join("s1.bin"), b"S1").unwrap();
         fs::write(vodka_data.join(DEFAULT_TITLE).join("settings.ini"), b"[picture]\ngamma = 10\n").unwrap();
 
-        let teq_base = tmp.path().join("app.tequila.launcher");
-        let teq_data = teq_base.join("data");
-        fs::create_dir_all(&teq_data).unwrap();
-        let mut teq_cfg = Config::initial(&teq_base);
-        teq_cfg.paths.data_dir = teq_data.clone();
-        teq_cfg.save(&teq_base).unwrap();
+        let current_base = tmp.path().join("app.rinphetamin.rsstudio");
+        let current_data = current_base.join("data");
+        fs::create_dir_all(&current_data).unwrap();
+        let mut current_cfg = Config::initial(&current_base);
+        current_cfg.paths.data_dir = current_data.clone();
+        current_cfg.save(&current_base).unwrap();
 
         let report = import_from_vodka(
-            &teq_base,
-            teq_cfg,
+            &current_base,
+            current_cfg,
             &vodka_root,
             &VodkaImportOptions {
                 saves: false,
@@ -1078,17 +1034,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(report.files_copied, 1);
-        assert!(teq_data.join(DEFAULT_TITLE).join("settings.ini").is_file());
-        assert!(!teq_data.join(DEFAULT_TITLE).join("saves").join("s1.bin").exists());
+        assert!(current_data.join(DEFAULT_TITLE).join("settings.ini").is_file());
+        assert!(!current_data.join(DEFAULT_TITLE).join("saves").join("s1.bin").exists());
     }
 
     #[test]
-    fn inspect_and_import_tequila_profile_preserves_rsstudio_identity_and_copies_mods() {
+    fn import_custom_vodka_folder_preserves_rsstudio_identity_and_copies_mods() {
         let tmp = tempfile::tempdir().unwrap();
-        let src_profile = tmp.path().join("app.tequila.launcher");
+        let src_profile = tmp.path().join("custom-profile");
         let src_data = src_profile.join("data");
-        let src_runtime = tmp.path().join("tequila-win64");
-        let src_cache = tmp.path().join("teq-cache");
+        let src_runtime = tmp.path().join("vodka-win64");
+        let src_cache = tmp.path().join("studio-cache");
         fs::create_dir_all(src_data.join(DEFAULT_TITLE).join("saves")).unwrap();
         fs::create_dir_all(src_runtime.join("mods")).unwrap();
         fs::create_dir_all(src_runtime.join("plugins")).unwrap();
@@ -1097,13 +1053,13 @@ mod tests {
         fs::write(src_data.join(DEFAULT_TITLE).join("saves").join("slot1.bin"), b"SAVE").unwrap();
         fs::write(src_data.join(DEFAULT_TITLE).join("settings.ini"), b"[picture]\nupscaler = dlss\n").unwrap();
         fs::write(src_runtime.join("mods").join("CustomAddon.dll"), b"MZmod").unwrap();
-        fs::write(src_runtime.join("mods").join("Tequila-VietHoa.dll"), b"MZcore").unwrap();
+        fs::write(src_runtime.join("mods").join("rinphetamin-VietHoa.dll"), b"MZcore").unwrap();
         fs::write(src_runtime.join("plugins").join("vise-vfs.asi"), b"MZcore").unwrap();
         fs::write(src_runtime.join("plugins").join("UserPlugin.asi"), b"MZplugin").unwrap();
 
         let src_cfg = Config {
             paths: Paths {
-                larp_exe: src_runtime.join("tequila.exe"),
+                larp_exe: src_runtime.join("vodka.exe"),
                 data_dir: src_data.clone(),
                 cache_dir: src_cache.clone(),
                 ..Paths::default()
@@ -1123,11 +1079,11 @@ mod tests {
         rs_cfg.theme.preset = "ps5pro".into();
         rs_cfg.save(&rs_base).unwrap();
 
-        let preview = inspect_tequila_profile(&rs_base, &rs_data, Some(&src_profile));
+        let preview = inspect_vodka_profile(&rs_base, &rs_data, Some(&src_profile));
         assert!(preview.found);
         assert_eq!(preview.mods_count, 2); // CustomAddon.dll + UserPlugin.asi (core excluded)
 
-        let report = import_from_tequila(
+        let report = import_from_vodka(
             &rs_base,
             rs_cfg,
             &src_profile,
@@ -1143,9 +1099,9 @@ mod tests {
 
         assert_eq!(report.config.paths.larp_exe, rs_exe);
         assert_eq!(report.config.theme.preset, "ps5pro");
-        assert_eq!(report.config.paths.cache_dir, src_cache);
+        assert_ne!(report.config.paths.cache_dir, src_cache);
         assert!(rs_base.join("mods").join("CustomAddon.dll").is_file());
-        assert!(!rs_base.join("mods").join("Tequila-VietHoa.dll").exists());
+        assert!(!rs_base.join("mods").join("rinphetamin-VietHoa.dll").exists());
         assert!(rs_base.join("plugins").join("UserPlugin.asi").is_file());
         assert!(!rs_base.join("plugins").join("vise-vfs.asi").exists());
         assert!(rs_data.join(DEFAULT_TITLE).join("saves").join("slot1.bin").is_file());

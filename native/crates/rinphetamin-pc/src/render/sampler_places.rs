@@ -421,7 +421,7 @@ mod tests {
     use crate::render::pack::{Pack, tests::real};
     use crate::render::testgpu::Gpu;
 
-    const ASKED: &str = "TEQUILA_TEST_PLACES";
+    const ASKED: &str = "RSSTUDIO_TEST_PLACES";
     /// Somebody else's samplers.
     const OTHERS: [Words; 2] = [[0x15, 1, 1, 1, 0, 1, 1, 0, 0, 0x4000_0000], [0x15, 4, 4, 4, 0, 1, 1, 0, 0, 0x4000_0000]];
 
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a pack (`TEQUILA_TEST_PACK`)"]
+    #[ignore = "needs a pack (`RSSTUDIO_TEST_PACK`)"]
     fn the_games_programs_have_no_other_samplers() {
         let pack = Pack::open(&real()).unwrap();
         let mut each = [0; ORDER.len()];
@@ -496,7 +496,7 @@ mod tests {
         if Gpu::get().is_none() {
             return;
         }
-        let folder = std::env::temp_dir().join(format!("tequila-places-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-places-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let run = |others: &str| {
             let out = Command::new(std::env::current_exe().unwrap())

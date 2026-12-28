@@ -4,7 +4,7 @@
 //! views of itself for that, for making and ending one stops every thread that changes the process's memory. They lie above every address the engine
 //! asks for.
 //!
-//! From Tequila's `crates/larp-hle/src/modules/dstorage/prefetch.rs` (GPL-3.0-or-later). `LARP_DSTORAGE_PREFETCH=0` turns it off.
+//! From R&S Studio's `crates/larp-hle/src/modules/dstorage/prefetch.rs` (GPL-3.0-or-later). `LARP_DSTORAGE_PREFETCH=0` turns it off.
 
 use std::collections::VecDeque;
 use std::ffi::c_void;

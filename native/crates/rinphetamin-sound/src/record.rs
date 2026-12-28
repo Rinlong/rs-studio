@@ -81,7 +81,7 @@ impl Recorder {
                 tracing::warn!("sound: {}: {e}", path.display());
             }
         };
-        if let Err(e) = std::thread::Builder::new().name("tequila sound file".into()).spawn(write) {
+        if let Err(e) = std::thread::Builder::new().name("rsstudio sound file".into()).spawn(write) {
             tracing::warn!("sound: no thread for a recording: {e}");
         }
     }

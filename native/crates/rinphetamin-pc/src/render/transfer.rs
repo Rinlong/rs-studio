@@ -1378,7 +1378,7 @@ mod tests {
     use crate::render::textures::{TARGET, UNORDERED};
 
     fn checked_gpu() -> Option<Gpu> {
-        let debug = std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1");
+        let debug = std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1");
         let Some(gpu) = Gpu::get() else {
             assert!(!debug, "debug verification requested but no D3D12 device");
             return None;
@@ -1405,7 +1405,7 @@ mod tests {
             [numthreads(1,1,1)] void main() { result.Store4(0, uint4(a, b, a, b)); }
         ");
         let Some(code) = code else {
-            assert_ne!(std::env::var("TEQUILA_D3D_DEBUG").as_deref(), Ok("1"), "debug verification requires DXC");
+            assert_ne!(std::env::var("RSSTUDIO_D3D_DEBUG").as_deref(), Ok("1"), "debug verification requires DXC");
             return;
         };
         let signature = rootsig::tests::static_compute();

@@ -1,6 +1,6 @@
 //! `LARP_CULL_TRACE=1` (opt-in, off): once a second, one INFO line
 //! (`cull trace`) with the work the layer itself left out or drew otherwise
-//! than the title asked that second, by reason. Tequila WP-B (pop-in): the
+//! than the title asked that second, by reason. R&S Studio WP-B (pop-in): the
 //! paired before/after captures get a number beside the picture.
 //!
 //! What is counted (per frame, averaged over the report's interval):

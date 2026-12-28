@@ -603,7 +603,7 @@ const COMPACT_SLACK_BLOCKS: u64 = 3;
 /// VODKA v0.7.7's two blocks past the budget (`7132b81`): a sample past the
 /// budget is what starts a recovery.
 ///
-/// While an idle rollback runs (`crate::cardmem::idle_rollback`, Tequila
+/// While an idle rollback runs (`crate::cardmem::idle_rollback`, R&S Studio
 /// v0.4.4 Wave D) the stranded space has stayed past its floor for seconds:
 /// three blocks of slack suffice, whatever the share of the pool. The
 /// rollback ends at its floor, so that much stays for the next textures.

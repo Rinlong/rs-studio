@@ -14,7 +14,7 @@
 //! engine's next frame would wait for them. So that queue only copies what they need (the picture, the interface, depth and movements) and goes on, and
 //! they are made on a queue for computing, while the card draws. They get the same and do the same in the same order: the pictures are the same. Two
 //! sets of [`Pictures`] take turns, so that the window still has the last while the next is made. No frame is begun before the last but one is through
-//! with it: the copies of a frame wait until what the last was made of has been read. `LARP_PC_RENDER_BESIDE=0`: on the engine's queue, as in Tequila.
+//! with it: the copies of a frame wait until what the last was made of has been read. `LARP_PC_RENDER_BESIDE=0`: on the engine's queue, as in R&S Studio.
 use std::sync::{Condvar, Weak};
 use std::time::Duration;
 

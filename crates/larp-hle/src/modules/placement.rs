@@ -588,7 +588,7 @@ fn select_cores(cores: &[(u8, u64)], allowed: u64, preferred: u64, fast: u64, mo
     let title_primary = if split { primaries(title) } else { primary };
     let restrict = |mask: u64| (mask != 0 && mask != allowed).then_some(mask as usize);
     // After larp-more-better (GPL-3.0-or-later) placement_for_topology.
-    // Outside a split, keep Tequila's protection against oversubscribing
+    // Outside a split, keep R&S Studio's protection against oversubscribing
     // small P-core pools. Primary remains an explicit one-thread-per-core opt-in.
     let bound = match mode {
         Mode::Ccd | Mode::Split if split => restrict(title),

@@ -16,7 +16,7 @@ const REARM_COOLDOWN: Duration = Duration::from_secs(2);
 const MOST_FUTILE_REARMS: u32 = 3;
 static MENU_FG_PAUSE: AtomicBool = AtomicBool::new(false);
 
-/// Native Pause/Map/Settings without live preview, in addition to Tequila’s F10 menu.
+/// Native Pause/Map/Settings without live preview, in addition to R&S Studio’s F10 menu.
 pub fn set_menu_fg_pause(paused: bool) {
     MENU_FG_PAUSE.store(paused, Release);
 }
@@ -75,7 +75,7 @@ impl Recovery {
             self.tries = 0;
             return false;
         }
-        // Keep Tequila's recovery after persistent SDK query failures and
+        // Keep R&S Studio's recovery after persistent SDK query failures and
         // its longer cooldown when all three attempts have been exhausted.
         if self.tries >= MOST_FUTILE_REARMS {
             if self.last.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(15)) {

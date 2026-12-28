@@ -13,8 +13,8 @@
 //! the scene, the one that chooses again, the bounds' and the distances the
 //! drawables give.
 //!
-//! From Tequila (`apps/larp/src/tree_quality.rs`), after larp-more-better v0.8.1
-//! ("tree v10", GPL-3.0-or-later). Tequila puts it in only when the settings ask
+//! From R&S Studio (`apps/larp/src/tree_quality.rs`), after larp-more-better v0.8.1
+//! ("tree v10", GPL-3.0-or-later). R&S Studio puts it in only when the settings ask
 //! for more than the title's own quality at the start. Here it is always in,
 //! because the quality can be chosen while the game runs: at the title's own
 //! levels its factor is 1 ([`factor`]) and every number comes out as it was.

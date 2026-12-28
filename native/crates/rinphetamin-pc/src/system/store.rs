@@ -11,7 +11,7 @@
 //! were written.
 //!
 //! A store that is small, or a PC with little memory, would then write all day long: from three fifths of the room on, what is large is kept only
-//! when it is unpacked a second time in a run. (That rule and the stretches are from Tequila's `crates/larp-hle/src/modules/dstorage/store.rs`,
+//! when it is unpacked a second time in a run. (That rule and the stretches are from R&S Studio's `crates/larp-hle/src/modules/dstorage/store.rs`,
 //! GPL-3.0-or-later. `LARP_DSTORAGE_TWO_HIT`: 0 never, 1 always.)
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

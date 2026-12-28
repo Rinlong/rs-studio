@@ -1,5 +1,5 @@
-//! End-to-end Win32 `LoadLibraryW` integration test against the deployed
-//! `C:\Users\rinlo\Downloads\Compressed\tequila-win64\mods\Tequila-VietHoa.dll`.
+//! End-to-end Win32 integration test with a private copy of the deployed DLL and translation pack.
+mod common;
 
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::ffi::OsStrExt;
@@ -72,11 +72,28 @@ fn read_first_dtx_entry(path: &Path) -> (u32, Vec<u8>, String) {
 
 #[test]
 fn load_library_deployed_dll_arms_gate_and_translates_live() {
-    let mods_dir = Path::new(r"C:\Users\rinlo\Downloads\Compressed\tequila-win64\mods");
-    let dll_path = mods_dir.join("Tequila-VietHoa.dll");
-    let log_path = mods_dir.join("Tequila-VietHoa.log");
-    let dtx_path = mods_dir.join(r"NerverDieTeamViethoa\text\data.dtx");
-    assert!(dll_path.is_file(), "deployed Tequila-VietHoa.dll missing");
+    let deployed = common::runtime().join("mods");
+    let pack = "NerverDieTeamViethoa";
+    let mods_dir = std::env::temp_dir().join(format!(
+        "rsstudio-viethoa-e2e-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir(&mods_dir).unwrap();
+    let dll_path = mods_dir.join("rinphetamin-VietHoa.dll");
+    let log_path = mods_dir.join("rinphetamin-VietHoa.log");
+    std::fs::copy(deployed.join("rinphetamin-VietHoa.dll"), &dll_path).expect("copy deployed DLL");
+    for dir in ["text", "movies"] {
+        let dest = mods_dir.join(pack).join(dir);
+        std::fs::create_dir_all(&dest).unwrap();
+        for file in std::fs::read_dir(deployed.join(pack).join(dir)).unwrap() {
+            let file = file.unwrap();
+            if file.file_type().unwrap().is_file() {
+                std::fs::copy(file.path(), dest.join(file.file_name())).unwrap();
+            }
+        }
+    }
+    let dtx_path = mods_dir.join(pack).join("text/data.dtx");
 
     let (sample_key, mut sample_orig, expected_vi) = read_first_dtx_entry(&dtx_path);
     sample_orig.push(0); // NUL-terminate
@@ -170,14 +187,14 @@ fn load_library_deployed_dll_arms_gate_and_translates_live() {
         VirtualProtect(((base + 0x056A_1EC8) & !0xFFF) as *const c_void, 0x2000, PAGE_EXECUTE_READ, &mut old);
     }
 
-    // 2. Load the actual deployed `Tequila-VietHoa.dll` via Win32 `LoadLibraryW`!
+    // 2. Load the actual deployed `rinphetamin-VietHoa.dll` via Win32 `LoadLibraryW`!
     let wide: Vec<u16> = dll_path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
     let hdll = unsafe { LoadLibraryW(wide.as_ptr()) };
-    assert!(!hdll.is_null(), "LoadLibraryW(Tequila-VietHoa.dll) failed");
+    assert!(!hdll.is_null(), "LoadLibraryW(rinphetamin-VietHoa.dll) failed");
 
     unsafe {
         // Verify `DllMain` synchronously armed `0x056A1EC8` (`FF 25 00 00 00 00 ...`)
@@ -194,7 +211,7 @@ fn load_library_deployed_dll_arms_gate_and_translates_live() {
             "MOVIE_ADDRESS_BUILDER must NOT be modified before mainCRTStartup (so prompts::hook succeeds)"
         );
 
-        // 3. Jump into `base + 0x056A1EC8` just like Tequila does!
+        // 3. Jump into `base + 0x056A1EC8` just like R&S Studio does!
         let entry_fn: unsafe extern "system" fn(usize, usize, usize, usize) -> usize =
             std::mem::transmute(base + 0x056A_1EC8);
         let ret = entry_fn(100, 23, 0, 0);
@@ -231,9 +248,9 @@ fn load_library_deployed_dll_arms_gate_and_translates_live() {
         assert_eq!(got_vi, expected_vi, "live LookupInTable detour must return exact Vietnamese string");
     }
 
-    // 5. Verify `Tequila-VietHoa.log` was written cleanly, print it, then remove test log artifact.
-    let log_text = std::fs::read_to_string(&log_path).expect("Tequila-VietHoa.log must be created");
-    println!("--- E2E Tequila-VietHoa.log ---\n{log_text}");
+    // 5. Verify `rinphetamin-VietHoa.log` was written cleanly, print it, then remove test log artifact.
+    let log_text = std::fs::read_to_string(&log_path).expect("rinphetamin-VietHoa.log must be created");
+    println!("--- E2E rinphetamin-VietHoa.log ---\n{log_text}");
     assert!(log_text.contains("tables=2347, strings=579495"));
     assert!(log_text.contains("1 .gfx font(s) active"));
     assert!(log_text.contains("text hit #1:"));
@@ -242,5 +259,5 @@ fn load_library_deployed_dll_arms_gate_and_translates_live() {
         FreeLibrary(hdll);
         VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
     }
-    let _ = std::fs::remove_file(&log_path);
+    std::fs::remove_dir_all(&mods_dir).expect("clean up isolated test files");
 }

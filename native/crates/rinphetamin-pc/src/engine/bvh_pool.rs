@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn retail_sizing_changes_the_pool_and_preserves_the_filter() {
         let laid = super::super::program_tests::lay_out();
         let base = laid.base;

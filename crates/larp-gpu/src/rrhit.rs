@@ -17,7 +17,7 @@
 //! Ported from larp-more-better v0.6.3 (GPL-3.0-or-later, `crates/larp-gpu/src/rrhit.rs`), itself after
 //! rickestrickster/larp v1.3.0-rr-release (GPL-3.0-or-later, `dlssrr.rs` `snapshot_hit_distance`).
 //!
-//! Tequila: the ring is also keyed by the source's format, so the single-channel hit-distance texture
+//! R&S Studio: the ring is also keyed by the source's format, so the single-channel hit-distance texture
 //! `crate::rr` notes (`R16F` / `R32F`, the whole texture active) is snapshotted the same way as the
 //! resolve's `RGBA16F` one; [`crate::rrdecode`] filters either, reading red. Where the resolve's dispatch is
 //! not hooked, [`crate::rr::gather`] takes the snapshot of the noted texture on the evaluation's list.

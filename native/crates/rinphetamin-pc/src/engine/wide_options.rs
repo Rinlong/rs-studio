@@ -1,4 +1,4 @@
-//! `ultrawide\uw-options.ini` beside `tequila.exe`, or beside this program: the classic version's file (`crates/larp-ultrawide/src/options.rs`, after VI-Ultrawide by outcome), made
+//! `ultrawide\uw-options.ini` beside `rinphetamin.exe`, or beside this program: the classic version's file (`crates/larp-ultrawide/src/options.rs`, after VI-Ultrawide by outcome), made
 //! once and never written over. What is empty or missing changes nothing. The window (`display_mode`, `aspect_ratio`) and the upscaler have settings of
 //! their own here, so those lines are not looked at.
 use std::path::Path;
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_file_is_made_once_and_read_as_the_classic_version_does() {
-        let folder = std::env::temp_dir().join(format!("tequila-uw-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-uw-{}", std::process::id()));
         let made = read_in(&folder);
         assert_eq!(made, Options { res: screen(), ..Options::default() });
         let path = folder.join("uw-options.ini");

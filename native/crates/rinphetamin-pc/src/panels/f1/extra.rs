@@ -55,7 +55,7 @@ const SHOWN_HIDDEN: &[(&str, &str)] = &[("1", "look.value.shown"), ("0", "look.v
 /// Darner's stages of a renderer switch (F1 > Advanced): 2 first, its default.
 const STAGES: &[(&str, &str)] = &[("2", "2"), ("1", "1"), ("0", "look.advanced.stage_off")];
 
-/// MAP KEY SPEED's values (`LARP_KEY_STICK_MENU`): the default (1, as in Tequila) first.
+/// MAP KEY SPEED's values (`LARP_KEY_STICK_MENU`): the default (1, as in R&S Studio) first.
 pub const MAP_KEY_SPEEDS: &[(&str, &str)] = &[
     ("", "look.map_key_speed.full"),
     ("0.25", "0.25"),
@@ -293,11 +293,11 @@ pub(super) const STARTS: &[Start] = &[
         first: Some("LARP_HAPTICS_GAIN_DB"),
     },
     Start { key: "mfg_unlocker", store: Store::Menu, values: OFF_ON, first: Some("LARP_MFG_UNLOCKER") },
-    // Automatic tries Streamline where available. Keep an explicit NGX choice as "tequila" (see share).
+    // Automatic tries Streamline where available. Keep an explicit NGX choice as "rsstudio" (see share).
     Start {
         key: "fg_backend",
         store: Store::Menu,
-        values: &[("auto", "menu.choice.auto"), ("tequila", "look.fg_backend.tequila"), ("streamline", "Streamline")],
+        values: &[("auto", "menu.choice.auto"), ("rsstudio", "look.fg_backend.rsstudio"), ("streamline", "Streamline")],
         first: Some("LARP_FG_BACKEND"),
     },
     Start {
@@ -524,7 +524,7 @@ pub(super) const STARTS: &[Start] = &[
     Start {
         key: "screenshot_folder",
         store: Store::Menu,
-        values: &[("tequila", "look.shot_folder.tequila"), ("pictures", "look.shot_folder.pictures"), ("captures", "look.shot_folder.captures")],
+        values: &[("rsstudio", "look.shot_folder.rsstudio"), ("pictures", "look.shot_folder.pictures"), ("captures", "look.shot_folder.captures")],
         first: Some("LARP_SCREENSHOT_DIR"),
     },
     Start {
@@ -956,7 +956,7 @@ fn token_of(o: &Start, value: &str) -> Option<String> {
         },
         // The variable's words (`crate::panels::f1::base::gpu::slfg`) as the row's.
         "LARP_FG_BACKEND" => match v.to_ascii_lowercase().as_str() {
-            "ngx" | "tequila" => Some("tequila".to_owned()),
+            "ngx" | "rsstudio" => Some("rsstudio".to_owned()),
             "streamline" | "sl" => Some("streamline".to_owned()),
             _ => None,
         },

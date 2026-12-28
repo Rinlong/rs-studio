@@ -2,7 +2,7 @@
 //! long it still takes, and two buttons: go on without it (the work stops, what it made is kept, and the next start goes on from there) or quit
 //! (nothing starts).
 //!
-//! The work is done in a process of its own (`tequila native-...`), which prints how far it is ([`step_line`]). That is shown as a bar, and said on
+//! The work is done in a process of its own (`rinphetamin native-...`), which prints how far it is ([`step_line`]). That is shown as a bar, and said on
 //! this process' own output each time another hundredth is done, for the launcher and for a console:
 //!
 //! ```text
@@ -49,7 +49,7 @@ const STEP: &str = "step ";
 pub(super) const STEPS_DONE: &str = "steps done";
 pub(super) const FAILED: &str = "failed: ";
 /// When set by the launcher, progress is written here instead of opening a separate Win32 window.
-pub(super) const EMBED_ENV: &str = "TEQUILA_NATIVE_EMBED_DIR";
+pub(super) const EMBED_ENV: &str = "RSSTUDIO_NATIVE_EMBED_DIR";
 
 pub(super) fn clear_embed() {
     if let Some(dir) = std::env::var_os(EMBED_ENV).filter(|v| !v.is_empty()).map(std::path::PathBuf::from) {
@@ -395,9 +395,11 @@ const fn theme_of(all: [u32; 8]) -> Theme {
 }
 
 const SUNSET: Theme = theme_of([0x07142b, 0x17376e, 0x1e3e78, 0xf3f7ff, 0xa9c2e8, 0xff74be, 0x5eead4, 0xfbbf24]);
-const PRESETS: [(&str, Theme); 8] = [
+const PS5PRO: Theme = theme_of([0x050814, 0x101d3d, 0x1e366b, 0xf5f8ff, 0x9fb6df, 0x00a8ff, 0x38bdf8, 0xfbbf24]);
+const PRESETS: [(&str, Theme); 9] = [
     ("sunset", SUNSET),
-    ("tequila", SUNSET),
+    ("ps5pro", PS5PRO),
+    ("rsstudio", PS5PRO),
     ("ember", theme_of([0x0c0b0a, 0x26221f, 0x2a2522, 0xf5f2ee, 0xa89f96, 0xf97316, 0x4ade80, 0xfbbf24])),
     ("obsidian", theme_of([0x0c0c0c, 0x222222, 0x262626, 0xf2f2f2, 0xa3a3a3, 0xf5f5f5, 0x7fa68a, 0xbfa06c])),
     ("paper", theme_of([0xf7f6f3, 0xe5e2db, 0xdedbd4, 0x141413, 0x52504c, 0x141413, 0x3f6b4b, 0x8f6c2e])),
@@ -969,7 +971,7 @@ mod tests {
 
     #[test]
     fn embed_writes_state_and_handles_actions() {
-        let dir = std::env::temp_dir().join(format!("tequila-win-embed-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-win-embed-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p = after(&[&step_line(1, 2, PIPELINES, (50, 100), Some((40000, 80000)))]);
@@ -996,7 +998,7 @@ mod tests {
         }
     }
 
-    /// Draws every state without a window; with `TEQUILA_TEST_PICTURE` as a bitmap, to look at.
+    /// Draws every state without a window; with `RSSTUDIO_TEST_PICTURE` as a bitmap, to look at.
     #[test]
     fn every_state_is_drawn() {
         use windows_sys::Win32::Foundation::RECT;
@@ -1025,7 +1027,7 @@ mod tests {
             }
             let colours: std::collections::HashSet<u32> = pixels.iter().map(|p| p & 0xff_ffff).collect();
             assert!(colours.len() > 50, "{n}: {}", colours.len());
-            if let Some(to) = std::env::var_os("TEQUILA_TEST_PICTURE") {
+            if let Some(to) = std::env::var_os("RSSTUDIO_TEST_PICTURE") {
                 let mut file = b"BM".to_vec();
                 [54 + 4 * pixels.len() as u32, 0, 54, 40, w as u32, (-h) as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0].iter().for_each(|n| file.extend(n.to_le_bytes()));
                 pixels.iter().for_each(|p| file.extend(p.to_le_bytes()));

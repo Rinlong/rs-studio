@@ -383,7 +383,7 @@ pub(crate) fn on() -> bool {
     upscaler() != OWN
 }
 
-// Tequila 94e3ef8: the first samplers can precede the first dispatch.
+// R&S Studio 94e3ef8: the first samplers can precede the first dispatch.
 // Use only the selected, available DLSS backend and replace the provisional
 // scale as soon as the title sizes its targets (including tile rounding).
 fn dlss_mip_scale(selected: u64, measured: Option<f32>) -> Option<f32> {
@@ -2644,7 +2644,7 @@ fn keep_sr_with_rr() -> Option<bool> {
     *KEEP.get_or_init(|| std::env::var("LARP_DLSS_KEEP_SR").ok().and_then(|s| sr_override(&s)))
 }
 
-// Tequila 94e3ef8: RR can first succeed well after dispatch one. Prepare
+// R&S Studio 94e3ef8: RR can first succeed well after dispatch one. Prepare
 // SR on that creation if there's room and the fallback slot is vacant.
 // Check vacancy under the same lock as creation so a concurrent SR
 // evaluation can never lose its feature or its refusal history.
@@ -3203,7 +3203,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         };
         reap_completed_leases(crate::frame::current(), crate::host::submissions());
         colour_check::record(list, state, color, render);
-        // Tequila 0.4.3: DLSS reads clean copies of the colour and the motion
+        // R&S Studio 0.4.3: DLSS reads clean copies of the colour and the motion
         // vectors; a NaN/Inf texel there spreads through DLSS's history into
         // the black squares seen below Native and in the sky. Both are
         // cleaned in one pass (one flush, one heap bind, one state reset).
@@ -3291,7 +3291,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         let mut rr_draining = false;
         let depth_res = crate::resource::host_resource(title_depth);
         let rr_depth = crate::rr::DepthGuide::of(depth_res, planes, depth_inverted);
-        // Tequila 0.4.4: a refused RR request stays refused until the request
+        // R&S Studio 0.4.4: a refused RR request stays refused until the request
         // changes (`ensure_rr_feature`), so its guides are not converted (five
         // render-size passes) only to be dropped every frame.
         let rr_refused = crate::rr::ready() && {
@@ -3336,7 +3336,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                         if let Err(why) = raw_guides {
                             crate::rrraw::state::boot_refused(frame, why);
                             state.after_foreign(list);
-                            // Tequila has no camera hook: a frame without any camera still goes to Ray
+                            // R&S Studio has no camera hook: a frame without any camera still goes to Ray
                             // Reconstruction (stock hit distance) rather than to DLSS SR, which would show
                             // the raw frame undenoised and restart RR's history on the way back.
                             // So does any frame while no SR feature is at hand (its memory given back, or
@@ -3668,7 +3668,7 @@ fn record_raw_guides(
     let depth = input_resource(list, depth).ok_or("the raw evaluate has no scene depth")?;
     let trace_camera = crate::rrraw::boot_trace_camera(frame, depth, render, title_jitter);
     let trace_matrices = trace_camera.and_then(|camera| raw_trace_camera_matrices(camera, render, planes, fov, depth_inverted));
-    // The pass Tequila reads the title's view from (`rrhit::RESOLVE`) does not run under Beer:
+    // The pass R&S Studio reads the title's view from (`rrhit::RESOLVE`) does not run under Beer:
     // without the trace's own pose, the viewport camera frame generation uses stands in, then the
     // title's view. Both are given left-handed, as the trace's is.
     let viewport = || {

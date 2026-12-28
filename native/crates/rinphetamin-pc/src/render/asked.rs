@@ -138,9 +138,9 @@ mod tests {
         assert_eq!(way(Some([0, 0, 0, 0, 0, 0, 2])), (0xff01, None));
     }
 
-    /// Against the game's program, which is only read: `TEQUILA_TEST_PROGRAM=<its exe>`.
+    /// Against the game's program, which is only read: `RSSTUDIO_TEST_PROGRAM=<its exe>`.
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn the_calls_are_where_they_should_be() {
         let program = crate::engine::program_tests::lay_out();
         for (at, code) in CALLS {

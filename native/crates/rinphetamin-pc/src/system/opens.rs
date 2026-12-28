@@ -4,7 +4,7 @@
 //! them from the drive again. So such a file is opened without that wish, and Windows is told that it is read from front to back unless the engine says
 //! otherwise. (`LARP_FILES_BUFFERED=0`: as the engine asks. What comes by DirectStorage has its own files: `files.rs`.)
 //!
-//! From Tequila's `crates/larp-hle/src/modules/files/opens.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3.
+//! From R&S Studio's `crates/larp-hle/src/modules/files/opens.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3.
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use windows_sys::Win32::Foundation::{GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE};
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn the_gallery_lists_an_empty_profile_then_reads_and_removes_a_photo() {
         // The mount table lives for the process. Keep the other file tests on their own drives.
-        const CHILD: &str = "TEQUILA_TEST_GALLERY_CHILD";
+        const CHILD: &str = "RSSTUDIO_TEST_GALLERY_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn a_file_is_opened_as_ever() {
-        let path = std::env::temp_dir().join(format!("tequila-opens-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("rsstudio-opens-{}", std::process::id()));
         std::fs::write(&path, b"abc").unwrap();
         let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         // SAFETY: a file of the test's. (Past the cache a read of three bytes would be refused.)

@@ -210,7 +210,7 @@ pub(super) unsafe fn install_asked(base: usize) {
     }
     // SAFETY: `LOOK_PULL` is inside the mapped title image.
     if unsafe { *((base + LOOK_PULL) as *const u8) } == 0xE9 {
-        tracing::info!("mouse aiming: LOOK_PULL already hooked (0xE9); skipping Tequila hook and raw-input thread");
+        tracing::info!("mouse aiming: LOOK_PULL already hooked (0xE9); skipping R&S Studio hook and raw-input thread");
         return;
     }
     let Some(aim) = crate::mnk::aim_settings() else { return };
@@ -2285,7 +2285,7 @@ mod tests {
     }
 
 
-    /// End to end: the real `tequila-raw-mouse` thread notices a later
+    /// End to end: the real `rsstudio-raw-mouse` thread notices a later
     /// registration of the mouse and clears `RAW_THREAD_ACTIVE` so the game
     /// window path can take over.
     #[test]

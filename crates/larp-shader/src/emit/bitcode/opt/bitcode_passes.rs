@@ -1,6 +1,6 @@
 //! Exact DXIL integer, guarded-select and register-join passes. Ported from
 //! larp-more-better v0.6.3 `opt/bitcode_passes.rs` (GPL-3.0-or-later) onto
-//! Tequila's in-tree versions, which already track several guards per use,
+//! R&S Studio's in-tree versions, which already track several guards per use,
 //! acyclic joins, heap-view offsets and aligned phis:
 //!
 //! - [`Module::simplify_integer`]: unsigned address range analysis
@@ -22,7 +22,7 @@
 //!   values included) removes `UMin(x, K)` clamps that can never act.
 //!
 //! - Wave 11C known bits ([`Module::known_bits`], ported from
-//!   tequila-smooth v0.4.0 `LARP_W11C_DXIL_OPT`, GPL-3.0-or-later): integer
+//!   the smooth branch v0.4.0 `LARP_W11C_DXIL_OPT`, GPL-3.0-or-later): integer
 //!   operations and compares whose known-zero/known-one bits decide them, and
 //!   `UMin` clamps whose known-zero high bits prove them inactive, inside
 //!   [`Module::simplify_integer`] and [`Module::strip_redundant_u32_clamps`].
@@ -1699,7 +1699,7 @@ fn inverse_pred(p: u8) -> Option<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// Wave 11C known bits. Ported from tequila-smooth v0.4.0
+// Wave 11C known bits. Ported from the smooth branch v0.4.0
 // `opt/bitcode_passes.rs` (`LARP_W11C_DXIL_OPT`), itself adapted from
 // VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later. Only the integer
 // folds are carried over; they run inside `simplify_integer` and

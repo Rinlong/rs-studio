@@ -3,7 +3,7 @@
 //! when a file `now` appears in the folder, the one two frames later and, with one number in that list, so many in a row. With `LARP_CAPTURE_WORLD` also
 //! each 16th before the first frame of 500 draws, and from that on each eighth (`LARP_CAPTURE_WORLD_EVERY`) and the 2nd, 6th, 30th and 80th.
 //!
-//! From Tequila's `crates/larp-gpu/src/capture.rs` (GPL-3.0-or-later). What it dumps besides is of its own translation, and in no build a player gets.
+//! From R&S Studio's `crates/larp-gpu/src/capture.rs` (GPL-3.0-or-later). What it dumps besides is of its own translation, and in no build a player gets.
 //! `LARP_CAPTURE_SCENE` has nothing to do here: that reads the engine's picture because Windows says nothing of a covered window's, and here the
 //! window's buffer is read before it is presented.
 use std::path::PathBuf;

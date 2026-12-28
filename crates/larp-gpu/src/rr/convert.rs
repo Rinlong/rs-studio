@@ -931,7 +931,7 @@ pub(super) fn record(
     {
         words[15] |= FLAG_HIT_SHARED;
     }
-    // Bits 2 and 3 already describe Tequila's depth-aware hit filter.
+    // Bits 2 and 3 already describe R&S Studio's depth-aware hit filter.
     for (i, mask) in masks.iter().enumerate() {
         if let Some((tex, _)) = mask {
             words[15] |= 16 << i;

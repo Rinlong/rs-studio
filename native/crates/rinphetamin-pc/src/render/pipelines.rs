@@ -155,11 +155,11 @@ struct State {
 }
 
 /// So many threads make things ahead while somebody plays.
-// Ememas07/tequila (GPL-3.0-or-later). LARP_IN_PLAY_WORKERS still overrides this cap.
+// Ememas07 (GPL-3.0-or-later). LARP_IN_PLAY_WORKERS still overrides this cap.
 const AHEAD_BESIDE: usize = 2;
 
 /// How many threads the player wants to make pipelines, on a processor of so many (`LARP_PIPELINE_WORKERS`, or by its older names: low, medium, high,
-/// max or a number to 32). From Tequila's `crates/larp-gpu/src/pipeline/make.rs` (GPL-3.0-or-later).
+/// max or a number to 32). From R&S Studio's `crates/larp-gpu/src/pipeline/make.rs` (GPL-3.0-or-later).
 pub(super) fn threads_asked(processors: usize) -> Option<usize> {
     let names = ["LARP_PIPELINE_WORKERS", "LARP_PRELOAD_THREADS", "LARP_PRELOAD_CPU"];
     threads_by(&names.iter().find_map(|name| std::env::var(name).ok())?, processors)
@@ -786,7 +786,7 @@ impl Pipelines {
     }
 
     /// Whether a state a draw ever wanted is taken away. A PC with memory enough keeps those: one that comes back is made from disk, but a draw waits for
-    /// it. (Tequila lets none go by itself either: `LARP_COLD_PSO_EVICT`.)
+    /// it. (R&S Studio lets none go by itself either: `LARP_COLD_PSO_EVICT`.)
     pub(crate) fn drawn_stay(mut self, on: bool) -> Self {
         self.drawn = on;
         self
@@ -2269,7 +2269,7 @@ pub(crate) mod tests {
     // -------------------------------------------------------------------
 
     /// What the pipelines the engine creates and no list has are like: how they differ from those of the list with the same programs.
-    /// (`TEQUILA_TEST_KEPT`: folders of runs with `;` between.)
+    /// (`RSSTUDIO_TEST_KEPT`: folders of runs with `;` between.)
     #[test]
     #[ignore = "needs the pack's list and the folder a run of the game kept"]
     fn what_no_list_has_beside_what_it_has() {
@@ -2287,7 +2287,7 @@ pub(crate) mod tests {
                 ("depth", g.depth_format.0.to_string()), ("samples", format!("{:?}", g.samples)), ("inputs", g.inputs.len().to_string()),
             ]
         };
-        for folder in std::env::var("TEQUILA_TEST_KEPT").expect("the folder of a run").split(';') {
+        for folder in std::env::var("RSSTUDIO_TEST_KEPT").expect("the folder of a run").split(';') {
             let own = created::pipelines(&std::path::Path::new(folder).join("created.bin")).unwrap_or_default();
             let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
             for p in &own {
@@ -2308,15 +2308,15 @@ pub(crate) mod tests {
         }
     }
 
-    /// What every name on this PC's disk belongs to, and what a preparation does not have (`TEQUILA_TEST_KEPT`: the folder of a run, only read;
-    /// `TEQUILA_TEST_PACK`).
+    /// What every name on this PC's disk belongs to, and what a preparation does not have (`RSSTUDIO_TEST_KEPT`: the folder of a run, only read;
+    /// `RSSTUDIO_TEST_PACK`).
     #[test]
     #[ignore = "needs the pack, its list and the folder a run of the game kept"]
     fn what_is_on_disk_and_what_a_preparation_has() {
         use super::super::ahead::{OFTEN, Wanted, in_order, may_fade, met_in, often};
         use super::super::programs::without_depth;
         use std::collections::HashSet;
-        let folder = std::path::PathBuf::from(std::env::var("TEQUILA_TEST_KEPT").expect("the folder of a run"));
+        let folder = std::path::PathBuf::from(std::env::var("RSSTUDIO_TEST_KEPT").expect("the folder of a run"));
         let list = std::fs::read(folder.join(compiled::LIST)).expect("the list of what is kept");
         let disk: HashSet<Name> = list[compiled::HEAD..].chunks_exact(48).map(|e| Name::from_le_bytes(e[..16].try_into().unwrap())).collect();
         let gpu = crate::render::testgpu::Gpu::get().expect("a card");
@@ -2934,7 +2934,7 @@ pub(crate) mod tests {
 
     #[test]
     fn turn_releases_only_completed_states_and_joins_the_bounded_worker() {
-        const CHILD: &str = "TEQUILA_TEST_PSO_DROP";
+        const CHILD: &str = "RSSTUDIO_TEST_PSO_DROP";
         let Ok(mode) = std::env::var(CHILD) else {
             for mode in ["default", "0"] {
                 let mut run = std::process::Command::new(std::env::current_exe().unwrap());
@@ -3202,8 +3202,8 @@ pub(crate) mod tests {
     /// tests deliberately submit invalid PSOs. Give them their own queue so
     /// another test cannot consume their diagnostics or mistake them for its own.
     fn separate_refusals(test: &str) -> bool {
-        const CHILD: &str = "TEQUILA_TEST_REFUSALS";
-        if std::env::var("TEQUILA_D3D_DEBUG").as_deref() != Ok("1") || std::env::var_os(CHILD).is_some() {
+        const CHILD: &str = "RSSTUDIO_TEST_REFUSALS";
+        if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() != Ok("1") || std::env::var_os(CHILD).is_some() {
             return false;
         }
         let name = format!("render::pipelines::tests::{test}");
@@ -3947,7 +3947,7 @@ pub(crate) mod tests {
     }
 
     fn watched() -> bool {
-        std::env::var_os("TEQUILA_D3D_DEBUG").is_some()
+        std::env::var_os("RSSTUDIO_D3D_DEBUG").is_some()
     }
 
     /// Makes `these` on eight threads and adds how it went.
@@ -3980,7 +3980,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The device a run is on: the card, or Windows' own in software (`TEQUILA_WARP`, 1 or 0, against what the run takes by itself).
+    /// The device a run is on: the card, or Windows' own in software (`RSSTUDIO_WARP`, 1 or 0, against what the run takes by itself).
     ///
     /// What makes a pipeline right or wrong (its root signature, its programs, how they fit, its state) D3D12 checks by itself before the
     /// driver sees it, so the software device tells it as well, in a twentieth of the time. And it leaves nothing on the disk: the driver
@@ -3989,7 +3989,7 @@ pub(crate) mod tests {
     fn chosen_device(software: bool) -> ID3D12Device {
         // (Also for the software device: it turns the debug layer on where that is asked for.)
         let device = device().expect("a D3D12 device");
-        let software = std::env::var("TEQUILA_WARP").map_or(software, |v| v != "0");
+        let software = std::env::var("RSSTUDIO_WARP").map_or(software, |v| v != "0");
         let device = if software { software_device() } else { device };
         // SAFETY: plain questions.
         let on = unsafe { factory().EnumAdapterByLuid::<IDXGIAdapter1>(device.GetAdapterLuid()).unwrap().GetDesc1().unwrap() };
@@ -4077,7 +4077,7 @@ pub(crate) mod tests {
 
     /// Every program of the pack that traces rays, on the card (the software device traces none).
     #[test]
-    #[ignore = "needs a pack with programs that trace rays (`TEQUILA_TEST_PACK`)"]
+    #[ignore = "needs a pack with programs that trace rays (`RSSTUDIO_TEST_PACK`)"]
     fn the_programs_that_trace_rays_are_made() {
         let device = chosen_device(false);
         let pack = Arc::new(Pack::open(&real()).unwrap());
@@ -4094,7 +4094,7 @@ pub(crate) mod tests {
     /// The title's own programs that `LARP_SHADER_REPLACE=0` puts in the place of ours, on the card: the compute ones by their form, and the pipelines of
     /// the pixel ones (`LARP_SHADER_REPLACE=0` for this test).
     #[test]
-    #[ignore = "needs the pack (`TEQUILA_TEST_PACK`) and the list of the game's pipelines beside it"]
+    #[ignore = "needs the pack (`RSSTUDIO_TEST_PACK`) and the list of the game's pipelines beside it"]
     fn the_titles_own_programs_are_made() {
         use super::super::{pack::TITLES, theirs};
         let device = chosen_device(false);
@@ -4116,13 +4116,13 @@ pub(crate) mod tests {
         assert!(compute > 100 && !seen.is_empty());
     }
 
-    /// (d) All of the game's pipelines, on the software device. `TEQUILA_PART=2/10`: the second tenth; `TEQUILA_QUAD=1`: with the quad
-    /// mask; `TEQUILA_KIND=compute`: those of kinds that begin so; `TEQUILA_EACH=programs`: one of each set of programs, `=states`: one of
+    /// (d) All of the game's pipelines, on the software device. `RSSTUDIO_PART=2/10`: the second tenth; `RSSTUDIO_QUAD=1`: with the quad
+    /// mask; `RSSTUDIO_KIND=compute`: those of kinds that begin so; `RSSTUDIO_EACH=programs`: one of each set of programs, `=states`: one of
     /// each graphics state with each set of targets a pixel program writes.
     ///
     /// The software device is not for everything. For some programs it needs half a minute and seven gigabytes, most of those mesh programs, and
     /// it goes on with its work behind the pipelines' making, so that a long run fills the memory: run it in parts. For the mesh programs the
-    /// card is the better one (`TEQUILA_WARP=0`), first each set of programs and then each state: what D3D12 looks at is how the programs fit
+    /// card is the better one (`RSSTUDIO_WARP=0`), first each set of programs and then each state: what D3D12 looks at is how the programs fit
     /// their signature and each other, the state in itself, and the state against what the pixel program writes. (The driver keeps some
     /// 130 KB on the disk for each new set of programs.)
     #[test]
@@ -4131,8 +4131,8 @@ pub(crate) mod tests {
         // (So many at a time: a state takes memory for as long as it is kept.)
         const AT_A_TIME: usize = 500;
         let asked = |name: &str| std::env::var(name).unwrap_or_default();
-        let (quad, wanted, each) = (!asked("TEQUILA_QUAD").is_empty(), asked("TEQUILA_KIND"), asked("TEQUILA_EACH"));
-        let (part, of) = asked("TEQUILA_PART").split_once('/').map_or((1, 1), |(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()));
+        let (quad, wanted, each) = (!asked("RSSTUDIO_QUAD").is_empty(), asked("RSSTUDIO_KIND"), asked("RSSTUDIO_EACH"));
+        let (part, of) = asked("RSSTUDIO_PART").split_once('/').map_or((1, 1), |(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()));
         let device = chosen_device(true);
         let pack = Arc::new(Pack::open(&real()).unwrap());
         let all = created::pipelines(&created::real()).unwrap();

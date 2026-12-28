@@ -236,7 +236,7 @@ fn for_console(small: bool, who: Who, output: [i32; 2], part: f32) -> f32 {
     if small && part >= 0.98 && !whole { PART } else { part }
 }
 
-/// How large the engine draws for an output so large. (All of it from Tequila's `dlss.rs`, the most that is lit after larp-more-better v0.6.3.)
+/// How large the engine draws for an output so large. (All of it from R&S Studio's `dlss.rs`, the most that is lit after larp-more-better v0.6.3.)
 fn drawn(who: Who, output: [i32; 2], part: f32) -> [i32; 2] {
     let part = for_console(small(), who, output, part);
     // One part for both sides, so that the picture keeps its shape.

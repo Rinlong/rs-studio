@@ -5,7 +5,7 @@
 //! run empty but for one, or each frame would be shown two late.
 //!
 //! Not with generated pictures or Frame Warp, whose presents have a time of their own. `LARP_VSYNC_HOLD=0`: a present waits for one refresh. From
-//! Tequila's `crates/larp-gpu/src/host/vblanks.rs`, which has it from larp-more-better v0.6.3 (GPL-3.0-or-later).
+//! R&S Studio's `crates/larp-gpu/src/host/vblanks.rs`, which has it from larp-more-better v0.6.3 (GPL-3.0-or-later).
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -211,7 +211,7 @@ mod tests {
         Duration::from_micros((1_000_000 + n / 2) / n)
     }
 
-    /// The cases of Tequila's own tests.
+    /// The cases of R&S Studio's own tests.
     #[test]
     fn a_limit_that_divides_the_rate_stays_for_so_many() {
         for (rate, limit, n) in [((60, 1), 30, 2), ((60_000, 1001), 30, 2), ((120, 1), 60, 2), ((120, 1), 40, 3), ((120, 1), 30, 4), ((120_000, 1001), 40, 3)] {

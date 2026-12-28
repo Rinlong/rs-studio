@@ -372,7 +372,7 @@ unsafe impl Sync for Clock {}
 
 static CLOCK: OnceLock<Option<Clock>> = OnceLock::new();
 
-/// 0: no clock is wanted. (`LARP_CARD_TIMES=1` is Tequila's name for the first report.)
+/// 0: no clock is wanted. (`LARP_CARD_TIMES=1` is R&S Studio's name for the first report.)
 pub(crate) fn wanted() -> u32 {
     static WANTED: OnceLock<u32> = OnceLock::new();
     let says = |name| std::env::var(name).ok();

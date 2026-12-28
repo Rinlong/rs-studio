@@ -2,13 +2,13 @@
 //!
 //! The engine counts how far each of them is and keeps that in a table; what it then sends to the console's online library arrives nowhere here. The
 //! one function that puts a new count into the table is looked at on its way in: the achievement's number and its percent. They are kept in the file
-//! Tequila keeps them in ([`kept`]), so a player has one list whichever of its two ways the game runs in.
+//! R&S Studio keeps them in ([`kept`]), so a player has one list whichever of its two ways the game runs in.
 //!
 //! What the engine reports in the first minute of all is what the save had already: it is written down and not announced.
 //!
-//! Only with `LARP_ACHIEVEMENTS=1`, as in Tequila: none of this without it. `LARP_ACHIEVEMENT_TOASTS=on|off`: say it when one is got, or never; without it another program's notices of them
+//! Only with `LARP_ACHIEVEMENTS=1`, as in R&S Studio: none of this without it. `LARP_ACHIEVEMENT_TOASTS=on|off`: say it when one is got, or never; without it another program's notices of them
 //! come first. `LARP_ACHIEVEMENT_PROGRESS=1`: say a quarter, a half and three quarters too. `LARP_ACHIEVEMENT_VOLUME=0..100`: of the sound (50).
-//! (List and rules from Darner, `darner-hle` `achievements.rs`; file, notices and sound from Tequila, `larp-hle` `achievements/`; GPL-3.0-or-later.)
+//! (List and rules from Darner, `darner-hle` `achievements.rs`; file, notices and sound from R&S Studio, `larp-hle` `achievements/`; GPL-3.0-or-later.)
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -53,7 +53,7 @@ static TEXTS: [(&str, &str); 9] = [
     ("ru", include_str!("../../../locales/ru.json")),
 ];
 
-/// Other programs that say it when one is got. (Tequila's list.)
+/// Other programs that say it when one is got. (R&S Studio's list.)
 const NOTIFIERS: [&std::ffi::CStr; 6] =
     [c"achievements.dll", c"achievements-with-graphics.dll", c"local_achievements.dll", c"vicetrack.dll", c"rage9_ach_notifier.dll", c"meritline.dll"];
 
@@ -327,7 +327,7 @@ pub(crate) fn wanted() -> bool {
 ///
 /// # Safety
 /// The program of this build ([`crate::title::BUILD`]) is mapped at `base` and nothing of it runs yet.
-/// `storage`: the folder of the game's own files, beside which Tequila has the file.
+/// `storage`: the folder of the game's own files, beside which R&S Studio has the file.
 pub(crate) unsafe fn install(base: usize, storage: &Path) {
     if !wanted() {
         return tracing::info!("achievements: none are kept (LARP_ACHIEVEMENTS=1 keeps them)");

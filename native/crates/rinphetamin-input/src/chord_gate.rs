@@ -3,7 +3,7 @@
 //! They begin with a button that alone opens the map or pauses the game. One of those pressed alone waits a moment: if the combination comes, the
 //! game never sees it, and otherwise it gets the press late (a tap too, held long enough to count). From Darner's `chord_gate.rs`.
 //!
-//! Only with `LARP_OVERLAY_PAD_CHORD=1`, as in Tequila: without it the game gets View and Menu at once, and they only close it. (The pause menu has an entry for the menu.)
+//! Only with `LARP_OVERLAY_PAD_CHORD=1`, as in R&S Studio: without it the game gets View and Menu at once, and they only close it. (The pause menu has an entry for the menu.)
 
 use std::time::{Duration, Instant};
 

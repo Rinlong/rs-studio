@@ -187,7 +187,7 @@ pub(crate) fn on() -> bool {
 /// `larp-submit-ahead` rather than on the title's thread. Unset: the worker
 /// when [`DEFAULT_ON`], else the title's thread (latency as in 0.4.3);
 /// `worker` opts in, any other value keeps the title's thread, to A/B
-/// smoothness against latency. Adapted from tequila-smooth Wave 12D, after
+/// smoothness against latency. Adapted from the smooth branch Wave 12D, after
 /// NEAT v0.2.0 50a7f84, GPL-3.0-or-later.
 fn wait_here(asked: Option<&str>, default: bool) -> bool {
     asked.map_or(default, |v| v.trim().eq_ignore_ascii_case("worker"))

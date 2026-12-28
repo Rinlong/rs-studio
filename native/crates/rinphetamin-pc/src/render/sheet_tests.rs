@@ -78,7 +78,7 @@ fn a_contact_sheet_shows_what_is_in_the_textures() {
     };
     assert!(done, "{}", d.r.line());
 
-    let folder = std::env::temp_dir().join(format!("tequila-sheet-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("rsstudio-sheet-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     ask(&folder.join("s1"));
     let mut sheets = Sheets::default();

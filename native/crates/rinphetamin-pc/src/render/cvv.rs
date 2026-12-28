@@ -260,7 +260,7 @@ mod tests {
 
     fn test_gpu() -> Option<Gpu> {
         let gpu = Gpu::get();
-        if std::env::var("TEQUILA_D3D_DEBUG").is_ok_and(|v| v == "1") {
+        if std::env::var("RSSTUDIO_D3D_DEBUG").is_ok_and(|v| v == "1") {
             assert!(gpu.as_ref().is_some_and(|g| g.device.cast::<ID3D12InfoQueue>().is_ok()), "D3D12 debug layer unavailable");
         }
         gpu

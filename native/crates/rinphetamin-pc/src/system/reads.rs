@@ -157,7 +157,7 @@ pub(super) const SOMETIME: usize = 2;
 ///
 /// What is urgent is done in the order it came in: the engine reads its textures into a ring of sixteen places and gives them back in that order. It
 /// asks only for the oldest of those. So when it asks for something else, it waits for that, and what it asked for first goes before the oldest,
-/// [`Lanes::BEFORE`] times in a row at the most. (From Tequila's `crates/larp-hle/src/modules/dstorage.rs`, GPL-3.0-or-later, which has it from VODKA
+/// [`Lanes::BEFORE`] times in a row at the most. (From R&S Studio's `crates/larp-hle/src/modules/dstorage.rs`, GPL-3.0-or-later, which has it from VODKA
 /// v0.9.1. `LARP_DSTORAGE_BARRIER_PRIO=0`: only in the order.)
 struct Lanes {
     waiting: [VecDeque<Underway>; 3],
@@ -385,7 +385,7 @@ impl<T: Into<String>> From<T> for Wrong {
 }
 
 /// The first so many bytes of a buffer, which grows for them. Where the PC has no memory left for that, `free` gives back what can be done without, and
-/// it is tried once more; none: there is none then either. (From Tequila's `crates/larp-hle/src/modules/dstorage.rs`, GPL-3.0-or-later.)
+/// it is tried once more; none: there is none then either. (From R&S Studio's `crates/larp-hle/src/modules/dstorage.rs`, GPL-3.0-or-later.)
 fn part(buffer: &mut Vec<u8>, bytes: usize, free: impl FnOnce()) -> Option<&mut [u8]> {
     if buffer.len() < bytes {
         // Doubling a 9 MiB buffer for a 10 MiB read would make tidy discard it immediately.

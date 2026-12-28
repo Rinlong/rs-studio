@@ -1036,12 +1036,12 @@ function scheduleColorSave(): void {
 const runtime = { told: false, workers: 0, async: 'waiting', direct: false, ahead: false, cpuDetile: false }
 /** Whether the line says any of it. (Those of the native engine do not.) */
 function observeRuntime(text: string): boolean {
-  if (!/(?:R&S Studio|rinphetamin|Tequila) runtime |on larp-submit-ahead|LARP_(?:REBAR_FAST_PATH|(?:HEAP|OBJECT)_DIRECT)/.test(text)) return false
-  if (/(?:R&S Studio|rinphetamin|Tequila) runtime /.test(text)) runtime.told = true
-  const workers = text.match(/(?:R&S Studio|rinphetamin|Tequila) runtime workers=([5-8])\b/)
+  if (!/(?:R&S Studio|rinphetamin) runtime |on larp-submit-ahead|LARP_(?:REBAR_FAST_PATH|(?:HEAP|OBJECT)_DIRECT)/.test(text)) return false
+  if (/(?:R&S Studio|rinphetamin) runtime /.test(text)) runtime.told = true
+  const workers = text.match(/(?:R&S Studio|rinphetamin) runtime workers=([5-8])\b/)
   if (workers) runtime.workers = Number(workers[1])
-  if (/(?:R&S Studio|rinphetamin|Tequila) runtime async_work=disabled/.test(text)) runtime.async = 'off'
-  if (/(?:R&S Studio|rinphetamin|Tequila) runtime async_work=observed/.test(text)) runtime.async = 'active'
+  if (/(?:R&S Studio|rinphetamin) runtime async_work=disabled/.test(text)) runtime.async = 'off'
+  if (/(?:R&S Studio|rinphetamin) runtime async_work=observed/.test(text)) runtime.async = 'active'
   if (text.includes('title queue calls run in order on larp-submit-ahead')) runtime.ahead = true
   if (/LARP_REBAR_FAST_PATH:.*cpu_detile=true/.test(text)) runtime.cpuDetile = true
   if (/LARP_(HEAP|OBJECT)_DIRECT=1.*?\b(?!0+(?:\.0+)? %)[0-9.]+ % in place/.test(text)) runtime.direct = true
@@ -2129,7 +2129,7 @@ function renderQuickGraphicsInner(): string {
           <small class="quick-hint">Hybrid P/E-core scheduling · Zero-freeze RR · RAM PSO cache · Native 3D mouse-look fix</small>
         </div>
         <div class="quick-pair">
-          <span class="teq-engine-badge"><span class="dot ok"></span>Active</span>
+          <span class="studio-engine-badge"><span class="dot ok"></span>Active</span>
           <button type="button" class="btn sm" data-jump-settings="advanced">Configure</button>
         </div>
       </div>
@@ -4126,7 +4126,6 @@ function renderKeybindsTab(): string {
 /** Attribution kept concise in accordance with GPL-3.0. */
 const CREDITS: [string, string][] = [
   ['R&S Studio', 'rinphetamin (UI, PS5 Pro Design, VietHoa Overhaul, Profiles & Vodka Mod Core)'],
-  ['Core engine upstream', 'Tequila (recompdev · Xmarc)'],
   ['Base, shader translator and launcher', 'VODKA (skuza-oss, ≤ v0.9.2)'],
   ['Stability, Max Ray Tracing, DualSense audio', 'larp-more-better (≤ v0.8.1)'],
   ['Native PC renderer', 'Hustler (CoinTosser) · Darner (TrustNo1, v2026.12.23.01–24.04) · LarpSandwich Native (MochaMishu)'],
@@ -4225,13 +4224,12 @@ function drawSettingsTabContent(): void {
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
-                <span class="setting-label">Migrate from Tequila</span>
+                <span class="setting-label">Import profile</span>
               </div>
-              <p class="setting-desc">Bring your saves, settings, keybinds, shader cache &amp; mods from VODKA, Tequila or LMB (copy-only, automatic backup).</p>
+              <p class="setting-desc">Bring your saves, settings, keybinds &amp; mods from VODKA or LMB (copy-only, automatic backup).</p>
             </div>
             <div class="setting-control-cell">
               <button type="button" class="btn sm primary" data-action="open-vodka-migrate">${icons.download}<span>Import from VODKA</span></button>
-              <button type="button" class="btn sm" data-action="open-tequila-migrate">${icons.download}<span>Import from Tequila</span></button>
               <button type="button" class="btn sm" data-action="open-lmb-migrate">${icons.download}<span>Import from LMB</span></button>
             </div>
           </div>
@@ -6042,7 +6040,7 @@ let nativeResult = ''
 let shaderToolResult = ''
 let nativeAsked = false
 let savesExtra: string | null = null
-type MigrateSource = 'tequila' | 'vodka' | 'lmb'
+type MigrateSource = 'vodka' | 'lmb'
 let migrateSource: MigrateSource = 'vodka'
 let migrateModalOpen = false
 let vodkaPreview: VodkaProfilePreview | null = null
@@ -6060,14 +6058,6 @@ let vodkaReport: VodkaImportReport | null = null
 let vodkaError: string | null = null
 
 function migrateMeta(src: MigrateSource): { name: string; hint: string; inspectCmd: string; importCmd: string } {
-  if (src === 'tequila') {
-    return {
-      name: 'Tequila',
-      hint: '%APPDATA%\\app.tequila.launcher',
-      inspectCmd: 'inspect_tequila_profile',
-      importCmd: 'import_from_tequila',
-    }
-  }
   if (src === 'lmb') {
     return {
       name: 'LMB',
@@ -6096,7 +6086,7 @@ function drawMigrateModal(): void {
     <div class="rs-migrate-head">
       <div>
         <h2 class="rs-migrate-title" id="migrate-modal-title">Transfer Data &amp; Mods</h2>
-        <p class="rs-migrate-sub">Copy saves, settings, keybinds, shader cache &amp; mods from VODKA, Tequila, or LMB (copy-only, automatic backup).</p>
+        <p class="rs-migrate-sub">Copy saves, settings, keybinds &amp; mods from VODKA or LMB (copy-only, automatic backup).</p>
       </div>
       <button type="button" class="rs-migrate-close" data-action="close-migrate-modal" aria-label="Close"${vodkaImporting ? ' disabled' : ''}>×</button>
     </div>
@@ -6371,30 +6361,10 @@ function renderVodkaMigration(): string {
   const meta = migrateMeta(migrateSource)
   const srcName = meta.name
   const srcHint = meta.hint
-  const pickLabel =
-    migrateSource === 'tequila'
-      ? 'Pick Tequila folder'
-      : migrateSource === 'lmb'
-        ? 'Pick LMB folder'
-        : 'Pick VODKA folder'
-  const migrateTitle =
-    migrateSource === 'tequila'
-      ? 'Migrate from Tequila'
-      : migrateSource === 'lmb'
-        ? 'Migrate from LMB'
-        : 'Migrate from VODKA'
-  const detectedLabel =
-    migrateSource === 'tequila'
-      ? 'Tequila detected'
-      : migrateSource === 'lmb'
-        ? 'LMB detected'
-        : 'VODKA detected'
-  const importBtnLabel =
-    migrateSource === 'tequila'
-      ? 'Import Selected from Tequila'
-      : migrateSource === 'lmb'
-        ? 'Import Selected from LMB'
-        : 'Import Selected from VODKA'
+  const pickLabel = migrateSource === 'lmb' ? 'Pick LMB folder' : 'Pick VODKA folder'
+  const migrateTitle = migrateSource === 'lmb' ? 'Migrate from LMB' : 'Migrate from VODKA'
+  const detectedLabel = migrateSource === 'lmb' ? 'LMB detected' : 'VODKA detected'
+  const importBtnLabel = migrateSource === 'lmb' ? 'Import Selected from LMB' : 'Import Selected from VODKA'
   const hasAny = Boolean(p?.found)
   const savesAvail = Boolean(p && p.saveFiles > 0)
   const settingsAvail = Boolean(p?.hasSettingsIni)
@@ -6524,7 +6494,6 @@ function renderVodkaMigration(): string {
       <div class="runtimes-top-actions">
         <div class="segmented" role="radiogroup" aria-label="Source launcher">
           <button type="button" class="seg-btn" data-action="migrate-src-vodka" aria-pressed="${migrateSource === 'vodka'}">VODKA</button>
-          <button type="button" class="seg-btn" data-action="migrate-src-tequila" aria-pressed="${migrateSource === 'tequila'}">Tequila</button>
           <button type="button" class="seg-btn" data-action="migrate-src-lmb" aria-pressed="${migrateSource === 'lmb'}">LMB</button>
         </div>
         <button type="button" class="btn sm" data-action="vodka-rescan"${vodkaImporting ? ' disabled' : ''}>${icons.refresh}<span>Refresh</span></button>
@@ -7170,16 +7139,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         drawMigrateModal()
       }
       break
-    case 'open-tequila-migrate':
-      migrateSource = 'tequila'
-      vodkaCustomDir = null
-      vodkaOptionsInit = false
-      vodkaReport = null
-      vodkaError = null
-      migrateModalOpen = true
-      drawMigrateModal()
-      void refreshVodkaPreview().then(() => syncMigrateViews())
-      break
     case 'open-vodka-migrate':
       migrateSource = 'vodka'
       vodkaCustomDir = null
@@ -7200,14 +7159,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       drawMigrateModal()
       void refreshVodkaPreview().then(() => syncMigrateViews())
       break
-    case 'migrate-src-tequila':
-      migrateSource = 'tequila'
-      vodkaCustomDir = null
-      vodkaOptionsInit = false
-      vodkaReport = null
-      vodkaError = null
-      syncMigrateViews()
-      void refreshVodkaPreview().then(() => syncMigrateViews())
       break
     case 'migrate-src-vodka':
       migrateSource = 'vodka'
@@ -8802,7 +8753,7 @@ function mountShell(): void {
     { id: 'Console', shortLabel: 'Log', icon: icons.console },
   ]
   app.innerHTML = `
-    <div class="app-frame teq-shell rs-ps5e-shell" id="app-frame" data-tab="${tab}" data-home-mode="${currentHomeMode()}">
+    <div class="app-frame studio-shell rs-ps5e-shell" id="app-frame" data-tab="${tab}" data-home-mode="${currentHomeMode()}">
       <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
       <div class="ps5-ambient-stage" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
 

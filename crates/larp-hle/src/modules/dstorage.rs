@@ -2239,7 +2239,7 @@ fn fail_with_read(request: &Request, hr: HRESULT, why: &str, read: Option<usize>
 /// Reads, inflates and/or unpacks, and writes one request; how it was
 /// served.
 /// `prefetch`: the running read (it holds its file) and the next read of its lane, to hint
-/// to the system while this one is written (Tequila `LARP_DSTORAGE_PREFETCH`, on by default).
+/// to the system while this one is written (R&S Studio `LARP_DSTORAGE_PREFETCH`, on by default).
 fn execute(
     request: &Request,
     into: Option<&Destination>,
@@ -3117,7 +3117,7 @@ mod queue_tests {
         for class in 0..3 {
             let (mut lanes, status) = realtime_barrier(1, true);
             lanes.lanes.get_mut(&1).unwrap().class = class;
-            // Under Tequila's urgent-first tie-break at clock == 0, put the
+            // Under R&S Studio's urgent-first tie-break at clock == 0, put the
             // lower class strictly ahead so it is the weighted winner.
             lanes.clock[3] = 1;
             assert!(!is_complete(status.array, 0));
@@ -3149,7 +3149,7 @@ mod queue_tests {
         assert_eq!(status.state().result(0, || 20), E_PENDING);
         lanes.lanes.insert(3, Lane::new(1, 8));
         // Put High strictly ahead of Realtime at the start so it runs first
-        // despite Tequila's urgent-first tie-break when clocks are equal.
+        // despite R&S Studio's urgent-first tie-break when clocks are equal.
         lanes.clock[3] = 1;
         // High reads cost 30 ticks each, just under the 32-tick realtime reads.
         for _ in 0..4 {

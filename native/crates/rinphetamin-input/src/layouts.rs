@@ -189,7 +189,7 @@ impl Layout {
     /// As Darner's files name it.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Usual => "tequila",
+            Self::Usual => "rsstudio",
             Self::Classic => "classic",
             Self::Modern => "modern",
             Self::Custom => "custom",
@@ -285,6 +285,6 @@ mod tests {
 
     #[test]
     fn a_layouts_name() {
-        assert_eq!(["tequila", " Classic", "default", "none"].map(Layout::parse), [Some(Layout::Usual), Some(Layout::Classic), Some(Layout::Modern), None]);
+        assert_eq!(["rsstudio", " Classic", "default", "none"].map(Layout::parse), [Some(Layout::Usual), Some(Layout::Classic), Some(Layout::Modern), None]);
     }
 }

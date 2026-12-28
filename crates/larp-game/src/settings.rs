@@ -183,7 +183,7 @@ impl Target {
 }
 
 /// What DLSS 5's model is told of its work ([`Target::NrLevel`]). From Beer 0.15.6's rows for it
-/// (`dlss_nr_intensity`, `_structure`, `_tone`, `_skin`; GPL-3.0-or-later), with the defaults Tequila always gave it.
+/// (`dlss_nr_intensity`, `_structure`, `_tone`, `_skin`; GPL-3.0-or-later), with the defaults R&S Studio always gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NrLevel {
     /// How much of its change the picture gets.

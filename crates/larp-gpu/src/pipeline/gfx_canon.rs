@@ -61,7 +61,7 @@ fn try_map(up: &HostShader, ps: Option<&HostShader>, stores: bool) -> Result<Lay
     }
     let pixel = D3D12_SHADER_VISIBILITY_PIXEL;
     let mut root = Layout::default();
-    // Tequila's translator commonly emits 17-20 words plus promoted
+    // R&S Studio's translator commonly emits 17-20 words plus promoted
     // views. The fixed LMB prefix would exceed 64 DWORDs on many of these.
     // Canonicalize by the actual register set instead. Register order is
     // independent of discovery order, and there are no padding descriptors.

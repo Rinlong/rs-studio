@@ -729,7 +729,7 @@ mod tests {
         assert_eq!(rel32(entry, 19, 0), wait.rva);
         assert_eq!(entry.rva + entry.expected.len(), SITE_LOCK.rva);
         assert_eq!(push.rva, SITE_LOCK.rva + 5);
-        // Verify that the sentinel check overlaps Tequila's fallback hook.
+        // Verify that the sentinel check overlaps R&S Studio's fallback hook.
         assert_eq!(push.rva + 80, SITE_UNLOCK.rva);
         assert_eq!(&push.expected[80..], &SITE_UNLOCK.expected);
         // The queue words `lpt_wake_wave` reads, and the ring's length.
@@ -4927,7 +4927,7 @@ fn light_wait(role: usize, need: u8, timeout: Option<std::time::Duration>) {
         if let Some(timeout) = timeout {
             // A single deadline covers spurious wakes and every producer.
             (g, _) = wake.wait_timeout_while(g, timeout, waiting).unwrap_or_else(|e| e.into_inner());
-            // Keep Tequila's deadline for missing producers, but never let
+            // Keep R&S Studio's deadline for missing producers, but never let
             // C lock a target while a claimed A1 is still using it. Narrow
             // the wake mask so A1's exit alone suffices after this deadline.
             if g.epoch == epoch && need & PART_A1_DONE != 0 && g.a1_claimed {
@@ -6557,7 +6557,7 @@ fn install_lpt_scheduler(blake3_hex: &str, s: &Subrender, base: usize, threads: 
         }
 
         // The sentinel byte check includes SITE_UNLOCK. Verify before
-        // installing Tequila's unlock hooks, which remain the fallback.
+        // installing R&S Studio's unlock hooks, which remain the fallback.
         if lpt_wave_ok && subrender_defer_wake_enabled() {
             let placed = verify_byte_checks(base, &DEFER_WAKE_CHECKS)
                 .and_then(|()| install_sites(base, &[(SITE_WAVE_WAIT, call(lpt_wave_wait as *const () as usize))]));
@@ -7069,18 +7069,18 @@ fn asked(most: usize) -> Option<usize> {
 /// title runs.
 pub fn recording_threads(blake3_hex: &str, base: usize) {
     let Some(s) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.subrender) else {
-        tracing::warn!("hook: none for this build (recording threads); the title keeps its {BUILT}. Tequila runtime workers={BUILT}");
+        tracing::warn!("hook: none for this build (recording threads); the title keeps its {BUILT}. R&S Studio runtime workers={BUILT}");
         return;
     };
     // Eight at most: a recording thread's context takes a bit of a byte.
     let Some(threads) = asked((BUILT + s.added.len().min(larp_loader::MAX_ADDED)).min(8)) else {
         install_lpt_scheduler(blake3_hex, s, base, BUILT);
-        tracing::info!("Tequila runtime workers={BUILT}");
+        tracing::info!("R&S Studio runtime workers={BUILT}");
         return;
     };
     let added = &s.added[..threads - BUILT];
     let Some(tls) = larp_loader::title_tls_index() else {
-        tracing::warn!("recording threads: the title's TLS index is not known; the title keeps its {BUILT}. Tequila runtime workers={BUILT}");
+        tracing::warn!("recording threads: the title's TLS index is not known; the title keeps its {BUILT}. R&S Studio runtime workers={BUILT}");
         return;
     };
     let highest = *s.added.iter().max().unwrap_or(&0);
@@ -7096,7 +7096,7 @@ pub fn recording_threads(blake3_hex: &str, base: usize) {
     let homes = match unsafe { larp_loader::move_data(base, &moved) } {
         Ok(homes) => homes,
         Err(e) => {
-            tracing::warn!("recording threads: the title's arrays not moved: {e}; the title keeps its {BUILT}. Tequila runtime workers={BUILT}");
+            tracing::warn!("recording threads: the title's arrays not moved: {e}; the title keeps its {BUILT}. R&S Studio runtime workers={BUILT}");
             return;
         }
     };
@@ -7115,10 +7115,10 @@ pub fn recording_threads(blake3_hex: &str, base: usize) {
             larp_hle::settings::force_async_compute_off();
             install_lpt_scheduler(blake3_hex, s, base, threads);
             tracing::info!(
-                "Tequila runtime workers={threads} recording threads: {threads} (index bytes {added:?} for the added ones), {replayed} setters reach each; async compute off (synced with settings)"
+                "R&S Studio runtime workers={threads} recording threads: {threads} (index bytes {added:?} for the added ones), {replayed} setters reach each; async compute off (synced with settings)"
             );
         }
-        Err(e) => tracing::warn!("recording threads: {e}; the title keeps its {BUILT}. Tequila runtime workers={BUILT}"),
+        Err(e) => tracing::warn!("recording threads: {e}; the title keeps its {BUILT}. R&S Studio runtime workers={BUILT}"),
     }
 }
 

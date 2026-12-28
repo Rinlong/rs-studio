@@ -83,7 +83,7 @@ fn post(f: impl FnOnce(&mut Batch)) {
     let inbox = INBOX.get_or_init(Inbox::default);
     if !STARTED.get_or_init(|| {
         std::thread::Builder::new()
-            .name("tequila-achievements".into())
+            .name("rsstudio-achievements".into())
             .spawn(move || run(inbox))
             .map_err(|error| tracing::warn!(%error, "could not start achievement worker"))
             .is_ok()
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn quiet_deadline_persists_without_a_second_post_and_leaves_mod_file_intact() {
-        let dir = std::env::temp_dir().join(format!("tequila-quiet-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-quiet-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let txt = dir.join("achievements.txt");
         std::fs::write(&txt, "1\t100\n# external\n").unwrap();

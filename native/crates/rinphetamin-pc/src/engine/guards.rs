@@ -1,5 +1,5 @@
 //! Faults of the engine's that are put right as they happen, by the handler of crashes (`larp_loader`): nothing of its code is changed for them.
-//! Each is on unless its variable turns it off, as in Tequila (`apps/larp/src/run.rs`).
+//! Each is on unless its variable turns it off, as in R&S Studio (`apps/larp/src/run.rs`).
 
 fn off(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| v.trim() == "0")

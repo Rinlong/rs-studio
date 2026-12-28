@@ -476,8 +476,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("discord-dev", "https://discord.com/developers/applications"),
 ];
 
-/// The folder `tequila.exe` runs from (its runtimes, the MFG ini), or the
-/// launcher's own folder when tequila.exe is not chosen yet.
+/// The folder `rinphetamin.exe` runs from (its runtimes, the MFG ini), or the
+/// launcher's own folder when rinphetamin.exe is not chosen yet.
 fn runtime_root(state: &Launcher, config: &Config) -> PathBuf {
     process::runtime_dir(&config.paths.larp_exe).unwrap_or_else(|_| state.base.clone())
 }
@@ -519,7 +519,7 @@ async fn native_state(config: Config) -> Reply<native::State> {
 fn game_running(state: State<'_, Launcher>) -> bool {
     match state.runner.kind() {
         Some(process::Kind::Play) => true,
-        // (That `tequila.exe` is at work for the launcher.)
+        // (That `rinphetamin.exe` is at work for the launcher.)
         Some(_) => native::running(),
         None => game_state::sample(None, None).is_some(),
     }
@@ -704,36 +704,12 @@ fn inspect_vodka_profile(
 }
 
 #[tauri::command]
-fn inspect_tequila_profile(
-    state: State<'_, Launcher>,
-    data_dir: PathBuf,
-    custom_dir: Option<PathBuf>,
-) -> migrate::VodkaProfilePreview {
-    migrate::inspect_tequila_profile(&state.base, &data_dir, custom_dir.as_deref())
-}
-
-#[tauri::command]
 fn inspect_lmb_profile(
     state: State<'_, Launcher>,
     data_dir: PathBuf,
     custom_dir: Option<PathBuf>,
 ) -> migrate::VodkaProfilePreview {
     migrate::inspect_lmb_profile(&state.base, &data_dir, custom_dir.as_deref())
-}
-
-#[tauri::command]
-async fn import_from_tequila(
-    state: State<'_, Launcher>,
-    config: Config,
-    source_dir: PathBuf,
-    options: migrate::VodkaImportOptions,
-) -> Reply<migrate::VodkaImportReport> {
-    let access = if options.saves { SaveAccess::Replace } else { SaveAccess::Inspect };
-    save_operation(state, access, move |state| {
-        let _settings = state.settings_io.lock().unwrap();
-        migrate::import_from_tequila(&state.base, config, &source_dir, &options)
-    })
-    .await
 }
 
 #[tauri::command]
@@ -821,7 +797,7 @@ fn support_bundle(state: State<'_, Launcher>) -> Reply<SupportBundle> {
         let hardware = hardware::detect();
         let env = state.runner.last_launch_env();
         let (text, saved_to) =
-            support::collect(&state.base, &hardware, &env, env!("TEQUILA_BUILD_ID"))?;
+            support::collect(&state.base, &hardware, &env, env!("RSSTUDIO_BUILD_ID"))?;
         Ok(SupportBundle { text, saved_to })
     })())
 }
@@ -845,7 +821,7 @@ async fn send_dev_logs(
             &config,
             &hardware,
             &env,
-            env!("TEQUILA_BUILD_ID"),
+            env!("RSSTUDIO_BUILD_ID"),
             failed,
             &exit_message,
             &exp,
@@ -858,9 +834,9 @@ async fn send_dev_logs(
 }
 
 /// The build's identity (`build.rs`), kept in the executable as
-/// `TEQUILA-BUILD-ID:<id>;`.
+/// `RSSTUDIO-BUILD-ID:<id>;`.
 #[used]
-static BUILD_ID: &str = concat!("TEQUILA-BUILD-ID:", env!("TEQUILA_BUILD_ID"), ";");
+static BUILD_ID: &str = concat!("RSSTUDIO-BUILD-ID:", env!("RSSTUDIO_BUILD_ID"), ";");
 
 // Adapted from VODKA v0.8.1 (da4549a), GPL-3.0-or-later.
 fn portable_directory(dir: &Path) -> bool {
@@ -868,7 +844,7 @@ fn portable_directory(dir: &Path) -> bool {
     [
         "rinphetamin-portable.txt",
         "rs-studio-portable.txt",
-        "tequila-portable.txt",
+        "rsstudio-portable.txt",
         "vodka-portable.txt",
         "launcher-config.json",
     ]
@@ -880,7 +856,7 @@ fn portable_directory(dir: &Path) -> bool {
 fn portable_markers_and_existing_config_each_enable_portable_mode() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    for name in ["tequila-portable.txt", "vodka-portable.txt", "launcher-config.json"] {
+    for name in ["rsstudio-portable.txt", "vodka-portable.txt", "launcher-config.json"] {
         let path = dir.join(name);
         fs::write(&path, b"").unwrap();
         assert!(portable_directory(dir), "{name}");
@@ -893,7 +869,7 @@ fn portable_markers_and_existing_config_each_enable_portable_mode() {
 fn portable_mode_requires_a_marker_file_or_config() {
     let tmp = tempfile::tempdir().unwrap();
     assert!(!portable_directory(tmp.path()));
-    fs::create_dir(tmp.path().join("tequila-portable.txt")).unwrap();
+    fs::create_dir(tmp.path().join("rsstudio-portable.txt")).unwrap();
     fs::write(tmp.path().join("launcher-config.json.bak"), b"").unwrap();
     assert!(!portable_directory(tmp.path()));
 }
@@ -902,7 +878,7 @@ fn portable_mode_requires_a_marker_file_or_config() {
 #[test]
 fn portable_marker_accepts_mixed_case_on_windows() {
     let tmp = tempfile::tempdir().unwrap();
-    fs::write(tmp.path().join("Tequila-Portable.TXT"), b"").unwrap();
+    fs::write(tmp.path().join("RSStudio-Portable.TXT"), b"").unwrap();
     assert!(portable_directory(tmp.path()));
 }
 
@@ -1031,8 +1007,6 @@ fn main() {
             set_launcher_language,
             inspect_vodka_profile,
             import_from_vodka,
-            inspect_tequila_profile,
-            import_from_tequila,
             inspect_lmb_profile,
             import_from_lmb,
             mods::list_mods,

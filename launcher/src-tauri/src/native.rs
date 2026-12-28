@@ -1,8 +1,8 @@
-//! The native version: the game as a Windows program of its own, which `tequila.exe` makes in the
-//! folder `native` beside itself and starts (`apps/larp/src/native.rs`). `tequila.exe` may exit
+//! The native version: the game as a Windows program of its own, which `rinphetamin.exe` makes in the
+//! folder `native` beside itself and starts (`apps/larp/src/native.rs`). `rinphetamin.exe` may exit
 //! while that program goes on, so the launcher looks for the program itself.
 //!
-//! The program is found by where it lies, not by its name alone: it is called `tequila.exe` too.
+//! The program is found by where it lies, not by its name alone: it is called `rinphetamin.exe` too.
 
 use std::{
     fs, io,
@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::config::{Config, ENGINE_NATIVE};
 
 pub const FOLDER: &str = "native";
-/// The game's program, as `tequila.exe` names it.
+/// The game's program, as `rinphetamin.exe` names it.
 pub const PROGRAM: &str = "rinphetamin.exe";
 const MAKER: &str = "rinphetamin-native.exe";
 const LIBRARY: &str = "rinphetamin_native.dll";
@@ -57,29 +57,29 @@ const SPARE: u64 = 4 << 30;
 /// The build of the game the native program is made from: the BLAKE3 of its executable (`native/`'s `title::BUILD`).
 pub const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
-/// `tequila.exe` prints this line where the classic version starts because the player asked for it (`CHOSEN` there).
+/// `rinphetamin.exe` prints this line where the classic version starts because the player asked for it (`CHOSEN` there).
 pub const CLASSIC_CHOSEN: &str = "native: classic chosen by the player";
-/// What `tequila.exe` says before the reason it starts the classic version instead.
+/// What `rinphetamin.exe` says before the reason it starts the classic version instead.
 pub const NOT_USED: &str = "native: not used:";
-/// So long the game may take to end by itself once its `tequila.exe` is gone: one second for the engine, eight for the
+/// So long the game may take to end by itself once its `rinphetamin.exe` is gone: one second for the engine, eight for the
 /// saves (`native/`'s `system::ending`), and some to spare. It is ended only after that.
 pub const ENDS_WITHIN: Duration = Duration::from_secs(12);
 
 pub const RUNNING: &str = "The native game is still running. Close it first.";
 
-/// The native log's name goes by that of `tequila.exe`'s own (`<name>-native.log`).
+/// The native log's name goes by that of `rinphetamin.exe`'s own (`<name>-native.log`).
 pub const START_LOG: &str = "rinphetamin.log";
 
 pub fn chosen(config: &Config) -> bool {
     config.launch.engine == ENGINE_NATIVE
 }
 
-/// The folder of the native version beside `exe` (`tequila.exe`).
+/// The folder of the native version beside `exe` (`rinphetamin.exe`).
 pub fn folder(exe: &Path) -> Option<PathBuf> {
     exe.parent().filter(|dir| dir.is_absolute()).map(|dir| dir.join(FOLDER))
 }
 
-/// Whether `path` is the game's program of a native folder: `native\tequila.exe` with its maker or library beside it.
+/// Whether `path` is the game's program of a native folder: `native\rinphetamin.exe` with its maker or library beside it.
 fn is_program(path: &Path) -> bool {
     let named = |part: Option<&std::ffi::OsStr>, want: &str| {
         part.and_then(|p| p.to_str()).is_some_and(|p| p.eq_ignore_ascii_case(want))
@@ -124,7 +124,7 @@ pub fn is_of_known_build(pid: u32) -> bool {
     sys::program(pid).is_some_and(|program| is_made_from(&program, BUILD))
 }
 
-/// What `tequila.exe` was started as, from its command line, when it only prepares something for the native version.
+/// What `rinphetamin.exe` was started as, from its command line, when it only prepares something for the native version.
 fn is_helper(command_line: &str) -> bool {
     // (The program's own path may hold spaces, and is quoted then.)
     let rest = match command_line.trim_start().strip_prefix('"') {
@@ -336,7 +336,7 @@ fn clean_unless(config: &Config, running: bool) -> Result<u64> {
     Ok(freed)
 }
 
-/// Has the process that makes pipelines behind the last game stop, and waits for it: it holds `tequila.exe` and the
+/// Has the process that makes pipelines behind the last game stop, and waits for it: it holds `rinphetamin.exe` and the
 /// files of the folder.
 pub fn stop_later(folder: &Path) -> Result<()> {
     let (lock, stop) = (folder.join(LATER_LOCK), folder.join(LATER_STOP));
@@ -420,7 +420,7 @@ mod sys {
         fn NtQueryInformationProcess(process: *mut c_void, class: u32, to: *mut c_void, size: u32, used: *mut u32) -> i32;
     }
 
-    /// The processes called `tequila.exe`: (process, parent).
+    /// The processes called `rinphetamin.exe`: (process, parent).
     fn processes() -> Vec<(u32, u32)> {
         // SAFETY: the snapshot is owned and closed here; the entry has its size written in it, as asked for.
         unsafe {
@@ -492,7 +492,7 @@ mod sys {
         program(pid).is_some_and(|path| is_program(&path))
     }
 
-    /// Whether the process is a `tequila.exe` that only prepares something for the native version.
+    /// Whether the process is a `rinphetamin.exe` that only prepares something for the native version.
     pub fn is_helper_process(pid: u32) -> bool {
         open(pid, QUERY_LIMITED).and_then(|p| command_line(&p)).is_some_and(|line| is_helper(&line))
     }
@@ -532,7 +532,7 @@ mod sys {
     }
 
     /// The native game that runs, of the folder `of` or of any. The same program also compiles pipelines, without a
-    /// game: then it was started by a helper of `tequila.exe`.
+    /// game: then it was started by a helper of `rinphetamin.exe`.
     pub fn game(of: Option<&Path>) -> Option<Game> {
         processes().into_iter().find_map(|(pid, parent)| {
             let process = open(pid, QUERY_LIMITED | SYNCHRONIZE | TERMINATE)?;
@@ -552,8 +552,8 @@ mod sys {
         processes().into_iter().any(|(pid, parent)| is_native_process(pid) && !is_helper_process(parent))
     }
 
-    /// What `tequila.exe` (`pid`) has started and still runs: the makers of the pack and of the pipelines. Not the game,
-    /// which ends by itself when `tequila.exe` does.
+    /// What `rinphetamin.exe` (`pid`) has started and still runs: the makers of the pack and of the pipelines. Not the game,
+    /// which ends by itself when `rinphetamin.exe` does.
     pub fn helpers_of(pid: u32) -> Vec<Game> {
         let all = processes();
         let mut family = vec![pid];
@@ -589,7 +589,7 @@ mod sys {
             let own = open(std::process::id(), QUERY_LIMITED).unwrap();
             assert_eq!(image(&own).unwrap().canonicalize().unwrap(), std::env::current_exe().unwrap().canonicalize().unwrap());
             let line = command_line(&own).unwrap();
-            assert!(line.contains("rinphetamin") || line.contains("tequila"), "{line}");
+            assert!(line.contains("rinphetamin"), "{line}");
             assert!(!is_helper_process(std::process::id()) && !is_native_process(std::process::id()));
         }
 
@@ -703,16 +703,16 @@ mod tests {
     #[test]
     fn helpers_are_told_from_games_by_their_first_argument() {
         for line in [
-            r#""C:\My Games\tequila.exe" native-later a b"#,
-            r"C:\Games\tequila.exe native-prepare x",
-            r#""C:\Games\tequila.exe"  "native-make" "D:\native game\x.exe""#,
+            r#""C:\My Games\rinphetamin.exe" native-later a b"#,
+            r"C:\Games\rinphetamin.exe native-prepare x",
+            r#""C:\Games\rinphetamin.exe"  "native-make" "D:\native game\x.exe""#,
         ] {
             assert!(is_helper(line), "{line}");
         }
         for line in [
-            r#""C:\Games\tequila.exe" run "C:\native-games\game_scarlett_master.exe" --execute"#,
-            r"C:\native-x\tequila.exe",
-            r#""C:\native-x\tequila.exe""#,
+            r#""C:\Games\rinphetamin.exe" run "C:\native-games\game_scarlett_master.exe" --execute"#,
+            r"C:\native-x\rinphetamin.exe",
+            r#""C:\native-x\rinphetamin.exe""#,
             "",
         ] {
             assert!(!is_helper(line), "{line}");
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn the_program_says_which_build_it_was_made_from() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("tequila.exe");
+        let path = temp.path().join("rinphetamin.exe");
         // A header, two sections and what `native/` writes at the beginning of its own.
         let mut file = vec![0u8; 0x400];
         file[..2].copy_from_slice(b"MZ");
@@ -786,7 +786,7 @@ mod tests {
         assert!(!is_made_from(&std::env::current_exe().unwrap(), BUILD) && !is_made_from(&temp.path().join("none"), BUILD));
     }
 
-    /// The names and numbers `tequila.exe` and the native program have, where this checkout has their sources.
+    /// The names and numbers `rinphetamin.exe` and the native program have, where this checkout has their sources.
     #[test]
     fn what_the_starter_says_is_what_the_launcher_expects() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -880,15 +880,15 @@ mod tests {
         assert!(!crate::game_state::runs_classic(child.id()));
         // It was not made from the game of that build, so nothing is read out of it.
         assert!(!is_of_known_build(child.id()));
-        // Stop ends what `tequila.exe` has started, but for the game: that is to save first.
+        // Stop ends what `rinphetamin.exe` has started, but for the game: that is to save first.
         assert!(!helpers_of(std::process::id()).iter().any(|helper| helper.pid == child.id()));
         found.stop().unwrap();
         child.wait().unwrap();
         assert!(found.ended().unwrap().is_some());
         assert!(game(Some(&native)).is_none());
 
-        // The same program started by a helper of `tequila.exe` compiles pipelines: no game.
-        let starter = temp.path().join("tequila.exe");
+        // The same program started by a helper of `rinphetamin.exe` compiles pipelines: no game.
+        let starter = temp.path().join("rinphetamin.exe");
         fs::copy(&shell, &starter).unwrap();
         let program = native.join(PROGRAM);
         let mut helper = {

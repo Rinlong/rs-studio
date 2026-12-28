@@ -180,7 +180,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Two ends of the game Darner's players met, kept from happening.)
     record_guard::install(crate::title::BUILD, base);
     record_room::install(crate::title::BUILD, base);
-    // (And those Tequila's met: pools that run empty, lists that run in a circle, an object that is gone, a repair asked for without end.)
+    // (And those R&S Studio's met: pools that run empty, lists that run in a circle, an object that is gone, a repair asked for without end.)
     guards::install(base);
     // SAFETY: by contract.
     unsafe {

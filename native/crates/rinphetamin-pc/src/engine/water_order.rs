@@ -63,7 +63,7 @@
 //! Host-side ordering of the title's own code: no GDK counterpart.
 //!
 //! From larp-more-better v0.8.1 (`crates/larp-hle/src/water_order.rs`, GPL-3.0-or-later), where
-//! it is on by default. Here from Tequila (the same path), where it is off by default; on here.
+//! it is on by default. Here from R&S Studio (the same path), where it is off by default; on here.
 
 use std::cell::Cell;
 use std::marker::PhantomData;

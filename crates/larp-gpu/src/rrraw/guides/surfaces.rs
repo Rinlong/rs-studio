@@ -1342,7 +1342,7 @@ mod tests {
     fn rrraw_surfaces_bracket_enters_unordered_access_and_restores_the_exact_layout() {
         let mut f = Fixture::new();
         let texture = f.texture([1, 1], DXGI_FORMAT_R32_UINT, 4, &[0; 4], READ, true);
-        // Tequila keeps unscoped barriers by default (VODKA_SCOPED_BARRIERS),
+        // R&S Studio keeps unscoped barriers by default (VODKA_SCOPED_BARRIERS),
         // so the resting access/sync come from barriers::around itself.
         let rest = |layout: u32| {
             let [e, l] = barriers::around(&texture, [0; 6], layout, barriers::ACCESS_SHADER_RESOURCE);

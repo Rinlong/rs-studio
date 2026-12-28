@@ -13,7 +13,7 @@
 //! A frame with nothing to be made of (a menu, a film, a load), one that somebody takes a picture of, and those under a menu of ours are shown alone:
 //! DLSS's pictures are off for such a present, and the first behind it has nothing before it. `LARP_MENU_FG_PAUSE=0`: they go on under our menus.
 //!
-//! The rules are those of Tequila's `crates/larp-gpu/src/dlssfg.rs` and `slfg.rs` (GPL-3.0-or-later).
+//! The rules are those of R&S Studio's `crates/larp-gpu/src/dlssfg.rs` and `slfg.rs` (GPL-3.0-or-later).
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::super::dlss_inputs::{says, screen_opt2};

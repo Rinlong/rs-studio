@@ -69,7 +69,7 @@ fn cargo_binary_finds_compiled_replacements_without_an_override() {
 fn incomplete_promoted_replacement_falls_back_to_translation() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let source = root.join("../../target/shader-replace");
-    let dir = std::env::temp_dir().join(format!("tequila-promotions-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rsstudio-promotions-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let name = "2dc364df5d3278b8.compute.dxil";
     let shader = dir.join(name);

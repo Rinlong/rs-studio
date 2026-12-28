@@ -16,7 +16,7 @@ use windows::core::Interface;
 
 use super::dlss::{ONE, held, well};
 
-const FORWARDER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tequila_nvngx.dll"));
+const FORWARDER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rsstudio_nvngx.dll"));
 pub(super) const SIZE: u64 = 276_162_560;
 const SHA256: [u8; 32] = [
     0xcd, 0xfa, 0x6c, 0x1e, 0xc7, 0x84, 0x86, 0x71, 0x82, 0x16, 0x4c, 0x78, 0x36, 0xf3, 0x24, 0xf0, 0x87, 0xb5, 0xc9, 0xf3, 0x74, 0xd0, 0xc9, 0xfe, 0x46,
@@ -67,7 +67,7 @@ pub(super) fn wanted() -> bool {
 /// Loaded once, from `file`, or why not.
 pub(super) fn get(device: &ID3D12Device, file: Option<PathBuf>) -> Result<&'static Direct, String> {
     static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
-    DIRECT.get_or_init(|| load(device, &file.ok_or("Tequila's file is not there")?)).as_ref().map_err(Clone::clone)
+    DIRECT.get_or_init(|| load(device, &file.ok_or("R&S Studio's file is not there")?)).as_ref().map_err(Clone::clone)
 }
 
 fn load(device: &ID3D12Device, file: &Path) -> Result<Direct, String> {
@@ -77,11 +77,11 @@ fn load(device: &ID3D12Device, file: &Path) -> Result<Direct, String> {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut open, &mut bytes).map_err(|e| say(&e.to_string()))?;
     if !known(&bytes) {
-        return Err(say("it is not the file Tequila knows"));
+        return Err(say("it is not the file R&S Studio knows"));
     }
     drop(bytes);
     // (Beside this program: the player's folder with the file stays as it is.)
-    let ours = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("tequila_nvngx.dll");
+    let ours = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("rsstudio_nvngx.dll");
     if std::fs::read(&ours).ok().as_deref() != Some(FORWARDER) {
         std::fs::write(&ours, FORWARDER).map_err(|e| format!("{} is not written: {e}", ours.display()))?;
     }
@@ -89,11 +89,11 @@ fn load(device: &ID3D12Device, file: &Path) -> Result<Direct, String> {
     // SAFETY: the exports by their declarations, here and in `forward/nvngx.rs`.
     let (init, direct) = unsafe {
         (
-            std::mem::transmute::<usize, Init>(export(ours, c"tequila_nr_init")?),
+            std::mem::transmute::<usize, Init>(export(ours, c"rsstudio_nr_init")?),
             Direct {
-                create: (std::mem::transmute::<usize, Create>(export(ours, c"tequila_nr_create")?), export(library, c"NVSDK_NGX_D3D12_CreateFeature")?),
-                evaluate: (std::mem::transmute::<usize, Evaluate>(export(ours, c"tequila_nr_evaluate")?), export(library, c"NVSDK_NGX_D3D12_EvaluateFeature")?),
-                release: (std::mem::transmute::<usize, Release>(export(ours, c"tequila_nr_release")?), export(library, c"NVSDK_NGX_D3D12_ReleaseFeature")?),
+                create: (std::mem::transmute::<usize, Create>(export(ours, c"rsstudio_nr_create")?), export(library, c"NVSDK_NGX_D3D12_CreateFeature")?),
+                evaluate: (std::mem::transmute::<usize, Evaluate>(export(ours, c"rsstudio_nr_evaluate")?), export(library, c"NVSDK_NGX_D3D12_EvaluateFeature")?),
+                release: (std::mem::transmute::<usize, Release>(export(ours, c"rsstudio_nr_release")?), export(library, c"NVSDK_NGX_D3D12_ReleaseFeature")?),
             },
         )
     };

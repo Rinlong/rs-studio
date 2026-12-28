@@ -7,7 +7,7 @@
 // scope without altering floating-point math or Radeon branch workarounds.
 //
 // Entries marked "open-world 4080" are the live RTX 4080 open-world auto-tune winners
-// (tequila-perf 8bac973), each re-measured against the prior entry or the Auto default.
+// (rsstudio-perf 8bac973), each re-measured against the prior entry or the Auto default.
 &[
     // --- Compute Shader Profiles ---
     (0x922e1d0ee1e19a85, OptProfile::BalancedRemat),     // open-world 4080: -0.012 ms vs NoHoist

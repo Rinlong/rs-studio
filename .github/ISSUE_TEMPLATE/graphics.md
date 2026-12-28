@@ -10,7 +10,7 @@ Include the scene, approximate time from loading and whether it repeats. If the 
 
 **System and settings**
 
-- TEQUILA version
+- R&S STUDIO version
 - GPU, driver version and Windows version
 - CPU and RAM
 - Console profile and render resolution shown by the overlay

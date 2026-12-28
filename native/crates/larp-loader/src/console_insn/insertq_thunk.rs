@@ -1,5 +1,5 @@
 // Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later
-// Ported to Tequila in Wave 13B: `configure` runs from `patch_clzero_loops`
+// Ported to R&S Studio in Wave 13B: `configure` runs from `patch_clzero_loops`
 // (image load, before title code) rather than from crash.rs.
 //
 //! `insertq` done natively: where it first faults, the instruction becomes a

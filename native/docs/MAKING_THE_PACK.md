@@ -4,9 +4,9 @@
 has. `render.pipelines` holds the engine's pipelines: the programs' hashes and the states they draw with. This is about the pack.
 
 The format, the contract and the first maker are Darner's (`darner-pack`, GPL-3.0-or-later), and "the ready pack" and "measured" of 2026-12-23 below are
-his numbers. **Tequila's maker** (`crates/larp-pack`) differs in what stands under "Tequila's pack", which comes first where the two do not agree.
+his numbers. **R&S Studio's maker** (`crates/larp-pack`) differs in what stands under "R&S Studio's pack", which comes first where the two do not agree.
 
-## Tequila's pack
+## R&S Studio's pack
 
 `make-pack <the game's folder> <render.pack> [--check] [--threads n] [--amd | --other]` builds it with the translator (`crates/larp-shader`) and the
 programs written by hand (`shaders/replace`) of the classic version, so both draw the same picture.
@@ -146,7 +146,7 @@ Little endian. `HUSTLER2`, number of programs (u32), nought (u32). For each prog
   `created-shaders.bin` and the names in `shaders/replace` use the same one. So a container out of `shaders.rpf` must be the same bytes, header
   and all, as the one the engine hands over.
 * **Form**: 0 the program as it is, 2 one half of a joined pair (below): its code alone, without binding data; what it binds stands with form 0. 3 the same of
-  a packed pair (above). 80 to 95 are Tequila's second forms (above). 1, 16, 32, 48, 64 and 128 are in the ready file too (144 programs); the
+  a packed pair (above). 80 to 95 are R&S Studio's second forms (above). 1, 16, 32, 48, 64 and 128 are in the ready file too (144 programs); the
   reader skips them, so they need not be made.
 * **Code**: a DXIL container, shader model 6.6, with its digest set.
 
@@ -253,7 +253,7 @@ From the game's files alone: 25,985 different containers, of which 25,728 are pr
 * 257 containers are not made. None of them is in the ready pack or in a pipeline of the list: most are of stages the renderer does not have or hold no
   program; some are ray programs that read the game's memory by address and of which there is no version of ours.
 * The renderer's reader reads all of them, every register they declare is in their root signatures, and nothing is in those that no program declares.
-  All 99,168 pipelines of the list get a signature (`TEQUILA_TEST_PACK`, `TEQUILA_TEST_LIST` and the ignored tests of `tequila-pc`).
+  All 99,168 pipelines of the list get a signature (`RSSTUDIO_TEST_PACK`, `RSSTUDIO_TEST_LIST` and the ignored tests of `rinphetamin-pc`).
 * Windows' software device makes the pipelines of all 2,454 sets with a vertex program. It refuses 1,310 of 2,682 compute programs, and as many (1,311)
   of the ready pack: it has no waves of 32 and traces no rays.
 

@@ -38,7 +38,7 @@ pub struct Card {
     pub amd: bool,
     /// The most lanes of a wave.
     pub lanes: u32,
-    /// It works with 16-bit floats by itself (`Native16BitShaderOpsSupported`): Tequila's measured tuning of single programs wants that.
+    /// It works with 16-bit floats by itself (`Native16BitShaderOpsSupported`): R&S Studio's measured tuning of single programs wants that.
     pub half: bool,
     pub blackwell: bool,
     pub rdna2: bool,
@@ -221,7 +221,7 @@ pub fn set_card(card: Card) {
     emit::set_host_nvidia(card.nvidia);
     emit::set_host_amd(card.amd);
     emit::set_host_max_wave(card.lanes);
-    // (The rest of what Tequila's classic renderer tells the translator of a card, `larp-gpu`'s `host.rs`.)
+    // (The rest of what R&S Studio's classic renderer tells the translator of a card, `larp-gpu`'s `host.rs`.)
     emit::set_host_native_16bit(card.half);
     emit::set_host_blackwell(card.blackwell);
     emit::set_host_rdna2(card.rdna2);

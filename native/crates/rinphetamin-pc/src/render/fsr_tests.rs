@@ -106,7 +106,7 @@ fn the_engine_s_calls_go_on_with_our_device_list_and_textures() {
 
 #[test]
 fn the_player_s_upscaler_takes_the_place_of_amd_s_in_a_copy() {
-    let root = std::env::temp_dir().join(format!("tequila-fsr-own-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rsstudio-fsr-own-{}", std::process::id()));
     let (home, amd) = (root.join("home"), root.join("fsr"));
     std::fs::create_dir_all(&amd).unwrap();
     std::fs::write(amd.join(LIBRARY), "loader").unwrap();

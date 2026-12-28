@@ -75,7 +75,7 @@ impl Opt {
     }
 }
 
-/// Tequila's F10 special case: a frame reset does not rebuild all the lighting.
+/// R&S Studio's F10 special case: a frame reset does not rebuild all the lighting.
 pub(crate) fn when_of(def: &Setting) -> When {
     match def.key {
         "global_illumination_quality" => When::Start("changing GI during play can cause moving lights"),
@@ -226,7 +226,7 @@ fn meant(of: &Setting, text: &str) -> Option<f64> {
         Target::Ours(Ours::AudioCores) if word == "auto" => Some(0.0),
         // larp-gpu's framewarp::parse_reach_env, shared by the panel and renderer.
         Target::FrameWarpReach => text.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| f64::from(v.clamp(0.5, 15.0))),
-        // Tequila's larp-hle::settings::env_value: these names are not boolean switches.
+        // R&S Studio's larp-hle::settings::env_value: these names are not boolean switches.
         Target::FrameGenerator | Target::Upscaler | Target::FrameGeneration | Target::Reflex => match (of.target, text) {
             (Target::FrameGeneration, "0") | (Target::Upscaler, "0") => Some(0.0),
             (Target::FrameGeneration, "1" | "2") => Some(1.0),
@@ -303,7 +303,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             }
             continue;
         };
-        // (As in Tequila: the size is given at the start, not in this file.)
+        // (As in R&S Studio: the size is given at the start, not in this file.)
         if o.def.at_launch() {
             if !e.value.eq_ignore_ascii_case("default") {
                 let by = o.def.env.unwrap_or_default();
@@ -330,7 +330,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     opts
 }
 
-/// Not in a new file, which has the same options as Tequila's own: it stands there from the first choice in the menu on. (The launcher's presets take it
+/// Not in a new file, which has the same options as R&S Studio's own: it stands there from the first choice in the menu on. (The launcher's presets take it
 /// out again: `NATIVE_QUALITY` in its settings.rs.)
 fn once_chosen(of: &Setting) -> bool {
     of.target == Target::RrPreset
@@ -557,7 +557,7 @@ fn poll_external_settings() {
     }
 }
 
-/// The player's own folder: where the settings are, and beside them the saves. (Tequila has no other one: `LARP_DATA_DIR`, which its launcher names,
+/// The player's own folder: where the settings are, and beside them the saves. (R&S Studio has no other one: `LARP_DATA_DIR`, which its launcher names,
 /// else a folder `data` beside the program, else `%LOCALAPPDATA%\larp\data`; `larp-core` finds it.)
 pub(crate) fn home() -> Option<PathBuf> {
     state().as_ref().and_then(|s| Some(s.path.parent()?.to_owned()))
@@ -667,14 +667,14 @@ fn tell(o: &Opt) {
         Target::Sharpening => crate::render::sharpen::ask(value),
         Target::Sharpener => crate::render::sharpen::ask_kind(value.map_or(0, |v| v as u32)),
         Target::Ours(what) => tell_ours(what, value),
-        of @ (Target::PanelScale | Target::PanelOpacity | Target::PerfAlerts) => crate::panels::tequila::settings_are(of, value),
+        of @ (Target::PanelScale | Target::PanelOpacity | Target::PerfAlerts) => crate::panels::studio::settings_are(of, value),
         Target::BeerRr => crate::render::raw::ask(value == Some(1.0)),
         // Fields of the engine's settings go to it with them ([`applying`], [`changing`]); so does how far things are drawn. The figures have one side.
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale | Target::PanelSide => {}
     }
 }
 
-/// Rain that falls: by the row `weather`, else by `rain_fix`, else as the launcher says, which has it on unless `LARP_RAIN_FIX` is off, as Tequila
+/// Rain that falls: by the row `weather`, else by `rain_fix`, else as the launcher says, which has it on unless `LARP_RAIN_FIX` is off, as R&S Studio
 /// does. (Every weather in turn is a change of the engine's code: `engine::weathers`.)
 fn tell_rain(of: Target, value: Option<f64>) {
     static SAID: Mutex<[Option<f64>; 2]> = Mutex::new([None; 2]);
@@ -714,13 +714,13 @@ fn tell_ours(what: Ours, value: Option<f64>) {
     }
 }
 
-/// Which folder pictures of the screen go to, as the file names it: `tequila`, `pictures` or `captures`. (`LARP_SCREENSHOT_DIR` comes before it, and may
+/// Which folder pictures of the screen go to, as the file names it: `rsstudio`, `pictures` or `captures`. (`LARP_SCREENSHOT_DIR` comes before it, and may
 /// name any folder.)
 pub fn screenshot_folder() -> &'static str {
     match wanted(Target::Ours(Ours::ScreenshotFolder)) {
         Some(1.0) => "pictures",
         Some(2.0) => "captures",
-        _ => "tequila",
+        _ => "rsstudio",
     }
 }
 
@@ -820,7 +820,7 @@ fn in_vain(target: Target, (width, height): (u32, u32)) -> bool {
 
 /// This program has nothing for it to change (yet).
 fn idle(of: &Setting) -> bool {
-    // (The figures are always on the left, as Tequila has them. And what has one choice is no choice.)
+    // (The figures are always on the left, as R&S Studio has them. And what has one choice is no choice.)
     matches!(of.target, Target::PanelSide) || of.choices.len() < 2
 }
 
@@ -1541,7 +1541,7 @@ mod tests {
     #[test]
     fn a_saved_restart_choice_survives_a_failed_save_and_only_runs_after_reload() {
         let _alone = alone();
-        let folder = std::env::temp_dir().join(format!("tequila-restart-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-restart-{}", std::process::id()));
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("settings.ini");
         let key = "global_illumination_quality";
@@ -1706,7 +1706,7 @@ mod tests {
     #[test]
     fn the_output_is_kept_by_windows_name_for_it_and_that_of_people() {
         let _alone = alone();
-        let folder = std::env::temp_dir().join(format!("tequila-output-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-output-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("settings.ini");
         const ID: &str = "{0.0.0.00000000}.{5e7f0000-0000-4000-8000-000000000001}";
@@ -1735,7 +1735,7 @@ mod tests {
 
     /// One file for both ways to run the game: what this program does not know stays as it is, and so does the size of the picture.
     #[test]
-    fn a_file_of_tequilas_is_read_and_kept() {
+    fn a_file_of_studio_is_read_and_kept() {
         let theirs = "[picture]\nresolution = 2560x1440\ndraw_scale = 70%\nupscaler = xess\nupscaler_mode = auto\nframe_generation = 4x\nframe_warp = on\nframe_warp_reach = 2.5\nbeer_rr = off\n\
             hdr_paper_white = 203\npanel_opacity = 65%\nperf_alerts = always\nrain_fix = off\nsomething_new = 7\n[untested]\ntex_lod_scale_global = 2\n[layer]\npipeline_cache_dir = D:\\a\n";
         let mut all = opts(theirs);
@@ -1807,7 +1807,7 @@ mod tests {
     /// The model of Ray Reconstruction is still the chosen one at the next start.
     #[test]
     fn the_model_of_ray_reconstruction_is_kept() {
-        let folder = std::env::temp_dir().join(format!("tequila-rr-preset-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-rr-preset-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("settings.ini");
         assert!(!file::default_text().contains("rr_preset"));
@@ -1820,7 +1820,7 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// Every option Tequila's own file has stands in a new one, in the same section and order, and nothing of the size.
+    /// Every option R&S Studio's own file has stands in a new one, in the same section and order, and nothing of the size.
     #[test]
     fn a_new_file_has_every_option_at_its_default() {
         let text = file::default_text();
@@ -1833,7 +1833,7 @@ mod tests {
 
     #[test]
     fn a_choice_changes_one_line_of_the_players_file() {
-        let folder = std::env::temp_dir().join(format!("tequila-settings-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rs-studio-settings-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("settings.ini");
         // None yet: all of it is written, and reads as nothing set.
@@ -2038,7 +2038,7 @@ mod tests {
 
     #[test]
     fn what_the_card_was_lost_with_is_off_at_the_next_start_and_only_then() {
-        let at = std::env::temp_dir().join(format!("tequila-lost-{}", std::process::id()));
+        let at = std::env::temp_dir().join(format!("rsstudio-lost-{}", std::process::id()));
         std::fs::create_dir_all(&at).unwrap();
         let path = at.join("settings.ini");
         std::fs::write(&path, "neural_rendering = on\nvignette = on\n").unwrap();

@@ -1,5 +1,5 @@
 //! One thing of the engine's settings that does not come by itself, seen to once a frame, where the engine asks whether its settings are to change. As
-//! Tequila does it in `larp-hle` `settings.rs`. (How far things keep their detail is another: [`crate::engine::draw_distance`].)
+//! R&S Studio does it in `larp-hle` `settings.rs`. (How far things keep their detail is another: [`crate::engine::draw_distance`].)
 //!
 //! * **The first picture in HDR** is sometimes too dark, because the engine missed its first HDR settings; giving it the same ones again changes
 //!   nothing. So after two seconds of the world the black level goes one step on for a moment, and back ([`Step`]). `LARP_HDR_REFRESH=0`: not.

@@ -1,5 +1,5 @@
 // The picture, or how it moved, without what is no number: an upscaler spreads one such texel over its block and keeps it (src/render/dlss_inputs.rs).
-// From Tequila's crates/larp-gpu/src/dlss/sanitize.rs (GPL-3.0-or-later).
+// From R&S Studio's crates/larp-gpu/src/dlss/sanitize.rs (GPL-3.0-or-later).
 //
 //   dxc -T cs_6_0 -E main -Fo clean.dxil clean.hlsl
 #include "clean.hlsli"

@@ -117,7 +117,7 @@ fn game() -> &'static Game {
 #[cfg(test)]
 fn game() -> &'static Game {
     GAME.get_or_init(|| {
-        let folder = std::env::temp_dir().join(format!("tequila-system-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-system-{}", std::process::id()));
         Game {
             id: 0x1234_ABCD,
             folder: folder.join("game"),
@@ -218,9 +218,9 @@ pub(crate) fn pool_frame() {
 }
 
 /// How much of the world the game should aim for with a card of `bytes`, of which Windows gives it `given` (0: it does not say): with 10 GiB and more what
-/// it aims for by itself; with less than 7 a third; between them half, capped at 3,328 MiB (Ememas07/tequila, GPL-3.0-or-later),
+/// it aims for by itself; with less than 7 a third; between them half, capped at 3,328 MiB (Ememas07, GPL-3.0-or-later),
 /// and never above two thirds of that. `wine`: a card of NVIDIA's under Wine, whose driver there ends the game when it maps too much: a third of any,
-/// 3,000 MiB at the most. (From Tequila's `crates/larp-gpu/src/pager.rs`, GPL-3.0-or-later.)
+/// 3,000 MiB at the most. (From R&S Studio's `crates/larp-gpu/src/pager.rs`, GPL-3.0-or-later.)
 /// LARP_PC_8GB_STREAM_LIMIT=0 restores the previous automatic 4,000 MiB cap.
 fn small_card(bytes: u64, given: u64, wine: bool, reduced: bool) -> Option<u64> {
     const MIB: u64 = 1 << 20;
@@ -294,7 +294,7 @@ fn registration() -> u64 {
 mod tests {
     use super::small_card;
 
-    /// The figures of Tequila's own test for it (`crates/larp-gpu/src/pager.rs`).
+    /// The figures of R&S Studio's own test for it (`crates/larp-gpu/src/pager.rs`).
     #[test]
     fn a_small_card_aims_for_less_of_the_world() {
         const MIB: u64 = 1 << 20;

@@ -6,7 +6,7 @@
 //! **Nothing calls [`arm`] yet.** The engine's own programs would smooth such a picture badly: it belongs to a renderer that has the raw programs and
 //! guides of `crates/larp-gpu/src/rrraw.rs`, holds the engine's upscaling off and its reflections at Ultra, and says before the engine runs that it does.
 //!
-//! From Tequila (`crates/larp-hle/src/rrtitle.rs`), after larp-more-better v0.8.1 (GPL-3.0-or-later). Its look at which upscaler the engine takes is not
+//! From R&S Studio (`crates/larp-hle/src/rrtitle.rs`), after larp-more-better v0.8.1 (GPL-3.0-or-later). Its look at which upscaler the engine takes is not
 //! here: the renderer answers that itself (`render::upscaler`).
 use std::sync::atomic::{AtomicBool, Ordering::*};
 

@@ -31,7 +31,7 @@
 //! no other pool's size changes. The wait changes no code of the title: it
 //! is in the handler of the assert's exception.
 //!
-//! From Tequila (`apps/larp/src/jobpool.rs`), GPL-3.0-or-later.
+//! From R&S Studio (`apps/larp/src/jobpool.rs`), GPL-3.0-or-later.
 
 use super::image;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};

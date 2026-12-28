@@ -756,13 +756,13 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
     assert!(said.is_empty(), "{}", said.join(" | "));
 }
 
-/// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `TEQUILA_DLSSG=1` (the library stays for the
-/// whole process), on a card that has it; `TEQUILA_DLSSG=neural`: of what neural rendering makes of ours; `TEQUILA_DLSSG=fsr`: AMD's library makes
+/// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `RSSTUDIO_DLSSG=1` (the library stays for the
+/// whole process), on a card that has it; `RSSTUDIO_DLSSG=neural`: of what neural rendering makes of ours; `RSSTUDIO_DLSSG=fsr`: AMD's library makes
 /// them (`LARP_FSR_PATH`: where it is). The last ten come while somebody else's present takes long.
 #[test]
 fn dlss_makes_pictures_between_those_of_a_window() {
     use super::super::{dlss, generate, neural, nvidia_files};
-    let how = std::env::var("TEQUILA_DLSSG").unwrap_or_default();
+    let how = std::env::var("RSSTUDIO_DLSSG").unwrap_or_default();
     let (neural_too, by_amd) = (how == "neural", how == "fsr");
     if how != "1" && !neural_too && !by_amd {
         return;
@@ -777,7 +777,7 @@ fn dlss_makes_pictures_between_those_of_a_window() {
         println!("{:?}", dlss::prepare(&gpu.device, &nvidia_files::folders()));
     }
     neural::ask(neural_too);
-    generate::ask(std::env::var("TEQUILA_DLSSG_EACH").ok().and_then(|n| n.parse().ok()).unwrap_or(1));
+    generate::ask(std::env::var("RSSTUDIO_DLSSG_EACH").ok().and_then(|n| n.parse().ok()).unwrap_or(1));
     let each = generate::wanted().unwrap();
     assert!(each > 0);
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
@@ -842,12 +842,12 @@ fn dlss_makes_pictures_between_those_of_a_window() {
     assert!(said.is_empty(), "{}", said.join(" | "));
 }
 
-/// Intel's own swap chain stands in for a window's, makes pictures between ours, and goes again. Only with `TEQUILA_XEFG=1`, and `LARP_XESS_PATH` for
+/// Intel's own swap chain stands in for a window's, makes pictures between ours, and goes again. Only with `RSSTUDIO_XEFG=1`, and `LARP_XESS_PATH` for
 /// the folder with `libxess_fg.dll` and `libxell.dll`.
 #[test]
 fn xess_makes_pictures_between_those_of_a_window() {
     use super::super::{generate, xefg};
-    if std::env::var("TEQUILA_XEFG").is_ok_and(|v| v == "1") {
+    if std::env::var("RSSTUDIO_XEFG").is_ok_and(|v| v == "1") {
         const SIZE: [u32; 2] = [1280, 720];
         let gpu = Gpu::get().unwrap();
         let textures = Arc::new(Textures::new(&gpu.device).unwrap());
@@ -1002,9 +1002,9 @@ fn on_display(window: usize, [width, height]: [u32; 2]) -> Vec<[u8; 3]> {
 }
 
 /// NVIDIA's Streamline makes the window's buffers and shows pictures of its own between ours, with everything where it belongs: also with black beside the
-/// picture, with Frame Warp, in ten bits a colour, and after AMD's and Intel's had their turn. Only with `TEQUILA_STREAMLINE=1`, alone in its process (it
+/// picture, with Frame Warp, in ten bits a colour, and after AMD's and Intel's had their turn. Only with `RSSTUDIO_STREAMLINE=1`, alone in its process (it
 /// stays), and `LARP_STREAMLINE_DIR` for the folder of its files; the others come if `LARP_FSR_PATH` and `LARP_XESS_PATH` say where theirs are.
-/// `TEQUILA_STREAMLINE_EACH`: so many to a frame, with `LARP_MFG_UNLOCKER` more than the card has by itself.
+/// `RSSTUDIO_STREAMLINE_EACH`: so many to a frame, with `LARP_MFG_UNLOCKER` more than the card has by itself.
 #[test]
 fn streamline_makes_pictures_between_those_of_a_window() {
     use super::super::fsrfg::tests::{fill, half};
@@ -1012,7 +1012,7 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     use super::super::warp::tests::{TO_THE_RIGHT, test_view};
     use super::super::{dlss, fsr, nvidia_files, reflex, unlock, xefg};
     use std::sync::atomic::Ordering::Relaxed;
-    if std::env::var("TEQUILA_STREAMLINE").map_or(true, |v| v != "1") {
+    if std::env::var("RSSTUDIO_STREAMLINE").map_or(true, |v| v != "1") {
         return;
     }
     const SIZE: [u32; 2] = [1280, 720];
@@ -1032,7 +1032,7 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     assert!(streamline::active(), "its line in the log says why");
     [None, Some("sl.common.dll"), Some("sl.pcl.dll")].into_iter().for_each(asks_us);
     println!("{:?}; {:?}", dlss::prepare(&gpu.device, &nvidia_files::folders()), generate::offers());
-    let each = std::env::var("TEQUILA_STREAMLINE_EACH").ok().and_then(|n| n.parse().ok()).unwrap_or(1u32);
+    let each = std::env::var("RSSTUDIO_STREAMLINE_EACH").ok().and_then(|n| n.parse().ok()).unwrap_or(1u32);
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
     let make = |object: usize, format, flags| textures.of(object, &[3, 0, 0, 0, SIZE[0], 0, SIZE[1], 1 | 1 << 16, format, 1, 0, 0, flags, 0]).unwrap();
     let copy = |format| super::super::passes::texture(&gpu.device, SIZE, format).unwrap();

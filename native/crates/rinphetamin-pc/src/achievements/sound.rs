@@ -1,6 +1,6 @@
 // Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later (862f596).
 //! The sound of an unlocked trophy, and its playback by Windows on a thread of
-//! its own. Ours are `trophy.wav`, three soft notes made for Tequila, and
+//! its own. Ours are `trophy.wav`, three soft notes made for R&S Studio, and
 //! `trophy-gold.wav`, one step more and a wider chord for the few worth most; the
 //! first as the cup lands. A player's own comes first: `<data>/achievement-sound.wav`
 //! (or `<data>/<title_id>/achievement-sound.wav`).

@@ -2,7 +2,7 @@
 //! as in the first person, each thing goes as far as its depth says.
 //!
 //! What a turn brings into view shows the picture before where that had it, else the edge mirrored and blurred. What comes into view behind something
-//! near is kept in a picture half as large, from frame to frame. From Tequila's `crates/larp-gpu/src/framewarp.rs` (GPL-3.0-or-later).
+//! near is kept in a picture half as large, from frame to frame. From R&S Studio's `crates/larp-gpu/src/framewarp.rs` (GPL-3.0-or-later).
 use std::sync::Arc;
 
 use windows::Win32::Graphics::Direct3D12::*;

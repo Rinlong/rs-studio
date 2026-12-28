@@ -1,11 +1,11 @@
-//! What a player has to make NVIDIA's libraries do more on a card than they offer for it, as Tequila loads it (`crates/larp-gpu/src/streamline.rs`,
+//! What a player has to make NVIDIA's libraries do more on a card than they offer for it, as R&S Studio loads it (`crates/larp-gpu/src/streamline.rs`,
 //! GPL-3.0-or-later). None of it comes with this program.
 //!
 //! - `LARP_MFG_UNLOCKER`, the path of a library (the launcher's option): loaded before anything of NVIDIA's. DLSS then makes up to three pictures to a
 //!   frame whatever it says of the card, unless `LARP_MFG_STREAMLINE_MOST=1`.
 //! - `LARP_DLSS_INT8`, `LARP_DLSS_INT8_DIR`, `LARP_DLSS_INT8_FG`: the package with models in whole numbers for an RTX 20 or 30.
 //!
-//! Tequila also passes over a check in the loaded `nvngx_dlssg.dll` on an RTX 40 by itself (`framewarp/mfg.rs`), after which Streamline still offers
+//! R&S Studio also passes over a check in the loaded `nvngx_dlssg.dll` on an RTX 40 by itself (`framewarp/mfg.rs`), after which Streamline still offers
 //! such a card one picture to a frame. Tried here on an RTX 4080, the library then makes the same picture, the one half way, three times: that is left out.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::*};
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn the_options_say_what_they_say_in_tequila() {
+    fn the_options_say_what_they_say_in_rsstudio() {
         assert!([None, Some("auto"), Some("0"), Some("On")].into_iter().all(|v| unlocker(v.map(str::to_owned)).is_none()));
         assert_eq!(unlocker(Some(r"C:\t\mfg\MFGUnlocker.dll".into())), Some(r"C:\t\mfg\MFGUnlocker.dll".into()));
         assert_eq!((int8_modes("Auto-Precision"), int8_modes("preset-l-performance")), (Some(["Auto-INT8", "Mixed"]), Some(["L-PERF", "Performance"])));

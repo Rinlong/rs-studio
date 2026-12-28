@@ -1,5 +1,5 @@
 //! Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later.
-//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for Tequila DXIL.
+//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for R&S Studio DXIL.
 //! Conditional host shift-table loads and groupshared storage reduction.
 use super::{
     Attr, Bin, Cast, Const, Inst, MdDef, Module, Op, Term, TypeDef, V, for_each_operand,

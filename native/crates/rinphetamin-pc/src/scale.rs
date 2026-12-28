@@ -5,7 +5,7 @@
 //! `LARP_PC_SCALE=1` it draws every pixel of the output, and its upscaler is left with what it does besides, the smoothing of edges. The
 //! title makes its targets for the number it finds, so it is changed before the title runs.
 //!
-//! As in Tequila's larp-hle settings, `scaling_mode` goes to the title's ratio field alone. It must not also change this upscaler or ask for a second reset.
+//! As in R&S Studio's larp-hle settings, `scaling_mode` goes to the title's ratio field alone. It must not also change this upscaler or ask for a second reset.
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 use larp_game::hooks::Function;

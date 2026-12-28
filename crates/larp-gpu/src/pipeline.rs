@@ -741,7 +741,7 @@ impl Shader {
     }
 
     /// The sibling's held DXIL (never shed).
-    #[allow(dead_code)] // Beer RR: read by the raw hot swap, not ported to Tequila
+    #[allow(dead_code)] // Beer RR: read by the raw hot swap, not ported to R&S Studio
     pub(crate) fn rr_raw_dxil(&self) -> Option<Arc<[u8]>> {
         let t = self.rr_raw_translated()?;
         t.dxil.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(Arc::clone)
@@ -1330,7 +1330,7 @@ pub(crate) fn quad_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     p.quad.get_or_init(|| p.host.quad()).ready()
 }
 
-/// `LARP_QUAD_PREWARM` (Tequila default `masked`; `0`/`off` restores
+/// `LARP_QUAD_PREWARM` (R&S Studio default `masked`; `0`/`off` restores
 /// VODKA's opt-in behaviour): which draws queue their pipeline's quad mask
 /// variant ahead of the title's first fade with it ([`prewarm_quad`]).
 ///
@@ -2316,7 +2316,7 @@ mod quad_prewarm_tests {
 
     #[test]
     fn quad_prewarm_defaults_to_masked_and_honours_explicit_overrides() {
-        // Tequila default: masked, so the first in-world fade finds its
+        // R&S Studio default: masked, so the first in-world fade finds its
         // variant queued ahead instead of compiling it on the spot.
         assert_eq!(parse_quad_prewarm(None), QuadPrewarm::Masked);
         assert_eq!(parse_quad_prewarm(Some("")), QuadPrewarm::Masked);

@@ -64,7 +64,7 @@ static DOWN: AtomicU8 = AtomicU8::new(Spot::None as u8);
 /// It is to be painted anew, and has been told so.
 static STALE: AtomicBool = AtomicBool::new(false);
 /// When set by the launcher, progress is written into this directory instead of opening a Win32 window.
-const EMBED_ENV: &str = "TEQUILA_NATIVE_EMBED_DIR";
+const EMBED_ENV: &str = "RSSTUDIO_NATIVE_EMBED_DIR";
 static EMBED: AtomicBool = AtomicBool::new(false);
 static LAST_ACTION_CHECK: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_STATE_WRITE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -398,7 +398,7 @@ pub(super) fn em(window: HWND) -> f32 {
 
 fn make() -> Option<HWND> {
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (class, name) = (wide("tequila-waiting"), wide("Grand Theft Auto VI"));
+    let (class, name) = (wide("rs-studio-waiting"), wide("Grand Theft Auto VI"));
     // SAFETY: plain creations, with texts that have an end; the window belongs to this thread.
     unsafe {
         let module = GetModuleHandleW(null());
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn embed_mode_writes_state_reads_actions_and_opens_no_window() {
-        let dir = std::env::temp_dir().join(format!("tequila-wait-embed-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-wait-embed-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         write_embed(&dir, &Now { part: 0.42, left: Some(Duration::from_secs(120)), begins: false, hastens: false }, true);
@@ -574,7 +574,7 @@ mod tests {
         assert_eq!(spot([100.0, 260.0], 20.0, true), Spot::None);
     }
 
-    /// The window itself, as Windows has it: what is pressed on it is heard, and it goes when it is told to. (With `TEQUILA_TEST_PICTURE` it is
+    /// The window itself, as Windows has it: what is pressed on it is heard, and it goes when it is told to. (With `RSSTUDIO_TEST_PICTURE` it is
     /// written into that file, to be looked at.)
     #[test]
     fn the_window_hears_what_is_pressed_and_goes_when_it_is_told_to() {
@@ -586,7 +586,7 @@ mod tests {
         let middle = |[[x, y], [w, h]]: [[f32; 2]; 2]| (((y + h / 2.0) * em) as isize) << 16 | ((x + w / 2.0) * em) as isize;
         // SAFETY: messages for a window of this process; they are answered before this goes on.
         let send = |message, wparam, lparam| unsafe { SendMessageW(window, message, wparam, lparam) };
-        if let Ok(path) = std::env::var("TEQUILA_TEST_PICTURE") {
+        if let Ok(path) = std::env::var("RSSTUDIO_TEST_PICTURE") {
             let ([w, h], texels) = paint(&page(&now().0, Spot::Button), em).unwrap();
             let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
             std::fs::write(path, [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();

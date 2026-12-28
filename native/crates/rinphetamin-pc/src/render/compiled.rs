@@ -8,7 +8,7 @@
 //!
 //! Both are written at their ends only, a blob before its entry. So what a run leaves that is killed is whole up to some entry, and what
 //! stands behind that one is cut off when the files are opened next. Of two entries with a name the later counts.
-//! Concurrent pipeline index lookups adapted from Ememas07/tequila (GPL-3.0-or-later).
+//! Concurrent pipeline index lookups adapted from Ememas07 (GPL-3.0-or-later).
 use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
 use std::os::windows::fs::{FileExt, OpenOptionsExt};

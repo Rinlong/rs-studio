@@ -157,7 +157,7 @@ export function syncLiquidGlass(): void {
   const boxes: [box: HTMLElement, piece: HTMLElement, target: HTMLElement | null, name: string][] = []
   const tabs = document.querySelector<HTMLElement>('.top-tabs')
   if (tabs) boxes.push([tabs, pieceIn(tabs, 'top-tab-glass'), tabs.querySelector('.top-tab[aria-selected="true"]'), 'tabs'])
-  document.querySelectorAll<HTMLElement>('.teq-shell .segmented').forEach((group, index) => {
+  document.querySelectorAll<HTMLElement>('.studio-shell .segmented').forEach((group, index) => {
     boxes.push([group, pieceIn(group, 'seg-glass-thumb'), group.querySelector('.seg-btn[aria-pressed="true"]'), nameOf(group, index)])
     group.classList.add('has-glass-thumb')
   })

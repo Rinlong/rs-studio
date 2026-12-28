@@ -1,19 +1,19 @@
-//! Native mods: every `.dll` and `.asi` in Tequila's `mods` folder (beside `tequila.exe`, or beside this program), and before it in `LARP_MODS_DIR`,
-//! is loaded before the title starts. Ported from Tequila's `apps/larp/src/mods.rs` and Darner's. `LARP_NO_MODS=1` turns it off.
+//! Native mods: every `.dll` and `.asi` in R&S Studio's `mods` folder (beside `rinphetamin.exe`, or beside this program), and before it in `LARP_MODS_DIR`,
+//! is loaded before the title starts. Ported from R&S Studio's `apps/larp/src/mods.rs` and Darner's. `LARP_NO_MODS=1` turns it off.
 //!
-//! The folder is managed with `larp-modman` (`tequila-mods`, the launcher): `load-order.txt` in a mods folder sets the order, the mods in `disabled\`
+//! The folder is managed with `larp-modman` (`rinphetamin-mods`, the launcher): `load-order.txt` in a mods folder sets the order, the mods in `disabled\`
 //! are reported and never loaded, and `all-off.txt` turns mods off.
 //!
-//! A classic drop-in proxy beside `tequila.exe` (`xinput1_4.dll`, `winmm.dll`, `dinput8.dll`, `version.dll`), one folder up from this program,
+//! A classic drop-in proxy beside `rinphetamin.exe` (`xinput1_4.dll`, `winmm.dll`, `dinput8.dll`, `version.dll`), one folder up from this program,
 //! is loaded by its full path before them ([`load_root_proxies`]).
 //! `LARP_HOST_NAME=<file name>` ([`host_name`]): the main module goes by that
 //! name while all of this loads.
 //!
 //! Classic-to-Native mod compatibility (LARP_MOD_COMPAT=0 restores the legacy loader and disables hook chaining):
-//! - Registered DLL search directories include `<tequila_root>` and every active mods folder via `AddDllDirectory`.
-//! - When loading mods from `<tequila_root>` (not `native\`), `PEB.Ldr` `FullDllName` is temporarily redirected to `<tequila_root>\tequila.exe`
+//! - Registered DLL search directories include `<rsstudio_root>` and every active mods folder via `AddDllDirectory`.
+//! - When loading mods from `<rsstudio_root>` (not `native\`), `PEB.Ldr` `FullDllName` is temporarily redirected to `<rsstudio_root>\rinphetamin.exe`
 //!   (`LARP_MOD_COMPAT_PATH=0` disables; `LARP_HOST_NAME` always takes precedence).
-//! - If VISE (`vise_core.dll`) is loaded or present beside `<tequila_root>\tequila.exe`, hands it the mapped HUSTLER2 `(base, mapped_size_of_image)`
+//! - If VISE (`vise_core.dll`) is loaded or present beside `<rsstudio_root>\rinphetamin.exe`, hands it the mapped HUSTLER2 `(base, mapped_size_of_image)`
 //!   via `vise_core_set_game_image` (and calls `vise_core_bootstrap` when loaded directly without `xinput1_4.dll`).
 //! - When VISE is NOT present and non-VISE classic mods are about to load, `LARP_MOD_PE_COMPAT` (default `auto`) restores the
 //!   original title `OptionalHeader.SizeOfImage` and `AddressOfEntryPoint` in memory so classic 1.0.2.1 scanners match the native process.
@@ -23,15 +23,15 @@
 //! to that host, which loads them itself once it has loaded; if it fails to
 //! load, they are loaded here as without it.
 //!
-//! Homestead goes first, and the others wait until it has found the game ([`homestead`]; `TEQUILA_HOMESTEAD_START=0` turns that off).
+//! Homestead goes first, and the others wait until it has found the game ([`homestead`]; `RSSTUDIO_HOMESTEAD_START=0` turns that off).
 //!
-//! With a mod loaded, our changes to how the engine's threads wait and wake are left out ([`JOB_HOOKS`]): most `.asi` mods clash with them, as Tequila's
+//! With a mod loaded, our changes to how the engine's threads wait and wake are left out ([`JOB_HOOKS`]): most `.asi` mods clash with them, as R&S Studio's
 //! testers found (0.4.3). `LARP_MODS_KEEP_JOB_HOOKS=1` keeps them, and so does a switch of theirs that the player sets for that one;
 //! `LARP_MODS_DISABLE_JOB_HOOKS=<name>,..` leaves out only those, to find the one that clashes.
 //!
 //! The game's program is there already when a mod loads. If one changes a place in it that we change too, ours finds other bytes there and the game does
 //! not start: then [`blamed`] names the proxies and the mods.
-//! Classic proxy and VISE compatibility adapted from Ememas07/tequila (GPL-3.0-or-later).
+//! Classic proxy and VISE compatibility adapted from Ememas07 (GPL-3.0-or-later).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ static LOADED: OnceLock<Loaded> = OnceLock::new();
 /// Plugin hosts that load the `.asi` files beside them themselves.
 const ASI_HOSTS: &[&str] = &["vicehook.dll"];
 
-/// Classic drop-in proxy DLLs beside root `tequila.exe` (one folder above `native\`).
+/// Classic drop-in proxy DLLs beside root `rinphetamin.exe` (one folder above `native\`).
 const ROOT_PROXIES: &[&str] = &["xinput1_4.dll", "winmm.dll", "dinput8.dll", "version.dll"];
 
 /// What happened to one mod file in [`load_folders`].
@@ -288,7 +288,7 @@ fn patch_pe_header_bytes(head: &mut [u8], original_size_of_image: u32, original_
 /// Patches only the in-memory PE optional header's `SizeOfImage` in `head`
 /// (leaving `AddressOfEntryPoint` untouched) so `.pcdata` stays inside the
 /// advertised image bounds after mod loaders finish scanning.
-/// Ported from Ememas07/tequila PR #66 (`411b8f3`, GPL-3.0-or-later).
+/// Ported from Ememas07 PR #66 (`411b8f3`, GPL-3.0-or-later).
 #[cfg(test)]
 fn patch_pe_size_of_image_bytes(head: &mut [u8], size_of_image: u32) -> Result<(), String> {
     let e_lfanew = u32::from_le_bytes(head.get(0x3c..0x40).ok_or("header too small")?.try_into().unwrap()) as usize;
@@ -390,7 +390,7 @@ impl Drop for PeSizeRestore {
 }
 
 /// Checks if VISE (`vise_core.dll`) is already loaded (via `xinput1_4.dll`) or exists beside root
-/// `tequila.exe`, hands it the mapped `(base, mapped_size_of_image)` via `vise_core_set_game_image`,
+/// `rinphetamin.exe`, hands it the mapped `(base, mapped_size_of_image)` via `vise_core_set_game_image`,
 /// and calls `vise_core_bootstrap(root_dir)` if it was loaded directly without the proxy.
 /// Returns `true` if VISE is active in the process.
 #[cfg(windows)]
@@ -417,7 +417,7 @@ fn vise_handoff(base: usize, root_dir: Option<&Path>, vise_proxy_loaded: bool) -
         let candidate = root.join("vise_core.dll");
         if candidate.is_file() {
             let _path_guard = if compat_path_enabled() && host_name::configured().is_none() {
-                Some(host_name::apply_path(&root.join("tequila.exe")))
+                Some(host_name::apply_path(&root.join("rinphetamin.exe")))
             } else {
                 None
             };
@@ -425,10 +425,10 @@ fn vise_handoff(base: usize, root_dir: Option<&Path>, vise_proxy_loaded: bool) -
                 Ok(()) => {
                     core = unsafe { GetModuleHandleW(core_name.as_ptr()) };
                     loaded_directly = !core.is_null();
-                    tracing::info!(path = %candidate.display(), "mods: loaded vise_core.dll directly from tequila root");
+                    tracing::info!(path = %candidate.display(), "mods: loaded vise_core.dll directly from rsstudio root");
                 }
                 Err(code) => {
-                    tracing::warn!(path = %candidate.display(), error = code, "mods: failed to load vise_core.dll from tequila root");
+                    tracing::warn!(path = %candidate.display(), error = code, "mods: failed to load vise_core.dll from rsstudio root");
                 }
             }
         }
@@ -605,29 +605,29 @@ fn error_meaning(code: u32) -> Option<&'static str> {
     }
 }
 
-/// The folder of this program's parts beside `tequila.exe`.
+/// The folder of this program's parts beside `rinphetamin.exe`.
 const NATIVE: &str = "native";
 
-/// The folder `tequila.exe` is in: the one above `program`, this program's, if that is called [`NATIVE`]; else this program stands where it would.
-fn tequilas(program: &Path) -> Option<&Path> {
+/// The folder `rinphetamin.exe` is in: the one above `program`, this program's, if that is called [`NATIVE`]; else this program stands where it would.
+fn rsstudios(program: &Path) -> Option<&Path> {
     if program.file_name().is_some_and(|name| name.eq_ignore_ascii_case(NATIVE)) { program.parent() } else { Some(program) }
 }
 
-/// The folder `name` that lies beside `tequila.exe`, or else beside this program; where neither has it, the first.
+/// The folder `name` that lies beside `rinphetamin.exe`, or else beside this program; where neither has it, the first.
 pub(crate) fn beside(name: &str) -> Option<PathBuf> {
     let program = std::env::current_exe().ok()?.parent()?.to_owned();
     Some(beside_of(&program, name, Path::is_dir))
 }
 
 fn beside_of(program: &Path, name: &str, there: impl Fn(&Path) -> bool) -> PathBuf {
-    let [tequilas, own] = [tequilas(program).unwrap_or(program), program].map(|dir| dir.join(name));
-    if !there(&tequilas) && there(&own) { own } else { tequilas }
+    let [rsstudios, own] = [rsstudios(program).unwrap_or(program), program].map(|dir| dir.join(name));
+    if !there(&rsstudios) && there(&own) { own } else { rsstudios }
 }
 
-/// The folders mods are read from, in order, each once: `named` (`LARP_MODS_DIR`); `mods` beside `tequila.exe`; and `mods` beside this program, whose
+/// The folders mods are read from, in order, each once: `named` (`LARP_MODS_DIR`); `mods` beside `rinphetamin.exe`; and `mods` beside this program, whose
 /// folder is `program`.
 fn dirs_of(named: Option<PathBuf>, program: Option<&Path>) -> Vec<PathBuf> {
-    let beside = [program.and_then(tequilas), program].into_iter().flatten().map(|dir| dir.join("mods"));
+    let beside = [program.and_then(rsstudios), program].into_iter().flatten().map(|dir| dir.join("mods"));
     let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in named.into_iter().chain(beside) {
         if !dirs.contains(&dir) {
@@ -638,15 +638,15 @@ fn dirs_of(named: Option<PathBuf>, program: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// Loads classic drop-in proxy DLLs (`xinput1_4.dll`, `winmm.dll`, `dinput8.dll`, `version.dll`)
-/// that lie beside root `tequila.exe` (one folder above `native\`), skipping any that also exist
+/// that lie beside root `rinphetamin.exe` (one folder above `native\`), skipping any that also exist
 /// inside `native\` (which Windows loads directly). Returns `(loaded_names, xinput_loaded)`.
 fn load_root_proxies(program: &Path, compat: bool, compat_path: bool) -> (Vec<String>, bool) {
-    let Some(root) = tequilas(program).filter(|&dir| dir != program) else {
+    let Some(root) = rsstudios(program).filter(|&dir| dir != program) else {
         return (Vec::new(), false);
     };
     let mut loaded = Vec::new();
     let mut xinput_loaded = false;
-    let root_exe = root.join("tequila.exe");
+    let root_exe = root.join("rinphetamin.exe");
     for name in if compat { ROOT_PROXIES } else { &["winmm.dll"] } {
         let proxy = root.join(name);
         if !proxy.is_file() || program.join(name).is_file() {
@@ -655,26 +655,26 @@ fn load_root_proxies(program: &Path, compat: bool, compat_path: bool) -> (Vec<St
         let _path_guard = if compat_path { Some(host_name::apply_path(&root_exe)) } else { None };
         match load_library_ex(&proxy, compat) {
             Ok(()) => {
-                tracing::info!(path = %proxy.display(), "mods: classic root proxy beside tequila.exe loaded");
+                tracing::info!(path = %proxy.display(), "mods: classic root proxy beside rinphetamin.exe loaded");
                 loaded.push((*name).to_owned());
                 if name.eq_ignore_ascii_case("xinput1_4.dll") {
                     xinput_loaded = true;
                 }
             }
             Err(code) => {
-                tracing::warn!(path = %proxy.display(), error = code, "mods: classic root proxy beside tequila.exe failed to load");
+                tracing::warn!(path = %proxy.display(), error = code, "mods: classic root proxy beside rinphetamin.exe failed to load");
             }
         }
     }
     (loaded, xinput_loaded)
 }
 
-/// Loads classic root proxies beside `tequila.exe`, hands off to VISE if present (or enables
+/// Loads classic root proxies beside `rinphetamin.exe`, hands off to VISE if present (or enables
 /// classic PE header compat otherwise), and loads the `.dll` and `.asi` mods ([`dirs_of`],
 /// [`load_folders`]) unless `LARP_NO_MODS=1`.
 pub fn load_mods(original_size_of_image: u32, original_entry_rva: u32) {
     let program = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned()));
-    let root_dir = program.as_deref().and_then(tequilas).map(Path::to_owned);
+    let root_dir = program.as_deref().and_then(rsstudios).map(Path::to_owned);
     let folder = |variable: &str| std::env::var_os(variable).filter(|value| !value.is_empty()).map(PathBuf::from);
     let dirs = dirs_of(folder("LARP_MODS_DIR"), program.as_deref());
     if larp_modman::env_off() {
@@ -694,15 +694,15 @@ pub fn load_mods(original_size_of_image: u32, original_entry_rva: u32) {
         }
     }
     let mut homestead = homestead::layout(program.as_deref(), &dirs).filter(|_| compat);
-    if homestead.is_some() && std::env::var("TEQUILA_HOMESTEAD_START").is_ok_and(|v| asks_off(&v)) {
-        tracing::info!("mods: Homestead is loaded in its turn, and nobody waits for it (TEQUILA_HOMESTEAD_START=0)");
+    if homestead.is_some() && std::env::var("RSSTUDIO_HOMESTEAD_START").is_ok_and(|v| asks_off(&v)) {
+        tracing::info!("mods: Homestead is loaded in its turn, and nobody waits for it (RSSTUDIO_HOMESTEAD_START=0)");
         homestead = None;
     }
     if let Some(layout) = homestead {
         tracing::info!(
             ?layout,
             "mods: Homestead goes first, whatever load-order.txt says (the file stays as it is), and the other mods wait until it has found the game, 3 s at \
-             most; TEQUILA_HOMESTEAD_START=0 turns this off"
+             most; RSSTUDIO_HOMESTEAD_START=0 turns this off"
         );
     }
     let bridge = homestead == Some(homestead::Layout::Bridge);
@@ -743,7 +743,7 @@ pub fn load_mods(original_size_of_image: u32, original_entry_rva: u32) {
         }
     }
 
-    let root_exe = root_dir.as_deref().map(|root| root.join("tequila.exe"));
+    let root_exe = root_dir.as_deref().map(|root| root.join("rinphetamin.exe"));
     let mut start = homestead.map(|_| homestead::Start::before(&dirs[0]));
     let load_one = |path: &Path| -> Result<(), u32> {
         let outside_native = match (program.as_deref(), path.parent()) {
@@ -822,7 +822,7 @@ fn with_mods(why: String, loaded: &Loaded) -> String {
     if named.is_empty() { why } else { format!("{why}. Loaded before failure ({})", named.join("; ")) }
 }
 
-/// Our changes that clash with most `.asi` mods. (Of Tequila's list `LARP_PHASE_AWARE_SPIN` is missing: there is no such change here.)
+/// Our changes that clash with most `.asi` mods. (Of R&S Studio's list `LARP_PHASE_AWARE_SPIN` is missing: there is no such change here.)
 const JOB_HOOKS: &[&str] = &["LARP_JOB_FUTEX", "LARP_PC_JOB_LOOK", "LARP_TTAS_SPINFIX", "LARP_JOIN_WAKE", "LARP_JOINWAKE_5DF640", "LARP_SYSDEP_LINKED_RECHECK"];
 
 /// Those that act only through another: to ask for the first keeps the second.
@@ -905,17 +905,17 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[test]
-    fn the_folders_are_tequilas_wherever_this_program_lies() {
+    fn the_folders_are_studio_wherever_this_program_lies() {
         let below = dirs_of(None, Some(Path::new("root/bin/native")));
         assert_eq!(below, ["root/bin/mods", "root/bin/native/mods"].map(PathBuf::from));
-        // Where `tequila.exe` would be: beside it is its own, once.
+        // Where `rinphetamin.exe` would be: beside it is its own, once.
         let beside = dirs_of(Some("mine".into()), Some(Path::new("root/bin")));
         assert_eq!(beside, ["mine", "root/bin/mods"].map(PathBuf::from));
         assert!(dirs_of(None, None).is_empty());
     }
 
     #[test]
-    fn what_lies_beside_tequila_is_found_from_the_folder_below_it() {
+    fn what_lies_beside_rsstudio_is_found_from_the_folder_below_it() {
         let of = |program: &str, there: &[&str]| {
             let there: Vec<PathBuf> = there.iter().map(PathBuf::from).collect();
             super::beside_of(Path::new(program), "ultrawide", |dir| there.contains(&dir.to_owned()))
@@ -1038,7 +1038,7 @@ mod tests {
 
     impl Temp {
         pub(super) fn new(test: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("tequila-mods-{test}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("rinphetamin-mods-{test}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Temp(dir)

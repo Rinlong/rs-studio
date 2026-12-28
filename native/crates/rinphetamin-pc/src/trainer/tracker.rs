@@ -64,7 +64,7 @@ pub(super) fn keys_known() -> bool {
     }
     if !LOOKING.swap(true, Ordering::AcqRel) {
         let b = base();
-        let _ = std::thread::Builder::new().name("tequila-tracker-types".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("rsstudio-tracker-types".into()).spawn(move || {
             let started = std::time::Instant::now();
             let (keys, scanned, whole) = find_keys(b);
             tracing::info!(

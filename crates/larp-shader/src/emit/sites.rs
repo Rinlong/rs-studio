@@ -7,7 +7,7 @@
 //! instructions that lower to a ray query on a host structure built by `larp-gpu`.
 //! Substitution requires both the program proof and compatible host bindings. Five
 //! programs pick a structure from the heap and a sixth needs per-lane descriptor
-//! loads. Tequila currently handles these through its hardware RT replacements.
+//! loads. R&S Studio currently handles these through its hardware RT replacements.
 //!
 //! A site, in the program's console code (byte offsets):
 //! - **E**, the block the walk's loop is entered at from outside it, and **X**, the block
@@ -1220,7 +1220,7 @@ struct End<'a> {
     vcc_kept: bool,
 }
 
-// Tequila keeps heap-selected acceleration structures alive only for replacement
+// R&S Studio keeps heap-selected acceleration structures alive only for replacement
 // shaders. Its resource tracker also lacks the per-lane descriptor reads required
 // by own_lanes. Reject the entire entry, including files from LARP_SITES_LOCAL.
 fn host_compatible(entry: &Entry) -> Result<(), String> {

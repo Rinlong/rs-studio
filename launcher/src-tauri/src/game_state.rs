@@ -1,4 +1,4 @@
-//! Read-only inspection of a running `tequila.exe` process for Discord Rich Presence.
+//! Read-only inspection of a running `rinphetamin.exe` process for Discord Rich Presence.
 //!
 //! All offsets below are for retail build `1.0.2.1` (`b99f876b`) and are only read
 //! after confirming the target process maps `larp-image-b99f876b*.dll`, or is the native
@@ -349,9 +349,9 @@ mod win {
         let mut ok = unsafe { Process32FirstW(snap.0, &mut entry) };
         while ok != 0 {
             let name = utf16_z_to_string(&entry.sz_exe_file).to_ascii_lowercase();
-            // (Not a `tequila.exe` that only prepares the native version, nor its program at that work.)
+            // (Not a `rinphetamin.exe` that only prepares the native version, nor its program at that work.)
             let pid = entry.th32_process_id;
-            if matches!(name.as_str(), "rinphetamin.exe" | "tequila.exe" | "vodka.exe" | "larp.exe")
+            if matches!(name.as_str(), "rinphetamin.exe" | "vodka.exe" | "larp.exe")
                 && !crate::native::is_native_process(pid)
                 && !crate::native::is_helper_process(pid)
             {

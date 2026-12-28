@@ -1,6 +1,6 @@
 //! `LARP_DSTORAGE_LOW_IO_PRIO=1`: what is read ahead of its time, and is no texture, is read at Windows' low rank for the disk, so other programs'
-//! reads go first. Off since Tequila 0.5: at speed the lights of far buildings came late with it. Not under Wine, which knows no such rank. From
-//! Tequila's `crates/larp-hle/src/modules/dstorage.rs` (GPL-3.0-or-later).
+//! reads go first. Off since R&S Studio 0.5: at speed the lights of far buildings came late with it. Not under Wine, which knows no such rank. From
+//! R&S Studio's `crates/larp-hle/src/modules/dstorage.rs` (GPL-3.0-or-later).
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};

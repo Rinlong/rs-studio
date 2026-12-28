@@ -597,12 +597,12 @@ const RECORD_WORK: u32 = 1 << 26;
 /// far inside 32 bits for the clamp's sums.
 const MOST_HEADROOM: u32 = 3;
 
-/// Tequila default for [`headroom`] since 0.3.0 (the extended draw distance).
+/// R&S Studio default for [`headroom`] since 0.3.0 (the extended draw distance).
 const DEFAULT_HEADROOM: u32 = 1;
 
 /// `LARP_INDIRECT_HEADROOM=N` (default 1, 0 = off, at most 3): the list's
 /// budget ([`BUDGET`]) and a draw record's vertex instances
-/// ([`RECORD_WORK`]) times 2^N. Tequila WP-B: with an extended draw
+/// ([`RECORD_WORK`]) times 2^N. R&S Studio WP-B: with an extended draw
 /// distance an instanced vegetation list could reach the bounds, which cut
 /// its last records or instances (`LARP_CULL_TRACE` counts the runs that
 /// spent the whole budget). A list of garbage records runs up to 2^N times
@@ -892,7 +892,7 @@ pub(crate) enum Bound {
 /// it was listed, so no part re-runs groups from zero.
 ///
 /// The full-resolution GI, reflection, volumetric, alpha, transmission and
-/// 1-RPP shadow passes past the original eleven come from tequila-smooth
+/// 1-RPP shadow passes past the original eleven come from the smooth branch
 /// Wave 12E, after NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer
 /// 0b50429 + f4a371c): at native 2160p each passes 65,535 groups in x and
 /// was truncated when executed as made. The trail and in-scattering passes
@@ -1064,7 +1064,7 @@ const BOUNDED: &[(&str, Bound)] = &[
 /// RT lighting dispatches that normally bypass the clamp. Adapted from
 /// shadow9owo's iceboerg00/larp-amd#873 (82e580c). Keep sorted by hash.
 /// RaytraceVBuffer_ShaderBinning (and `_WithFar`) moved to [`OVER`]
-/// (tequila-smooth Wave 12E): they are executed in parts instead.
+/// (the smooth branch Wave 12E): they are executed in parts instead.
 const GUARDED: &[&str] = &[
     "0f9382de73901605", // ScreenProbes_TraceRays_BVH_Shared_ShaderBinning
     "117143a278e9a631", // ScreenSpaceBentConesCheckerboard

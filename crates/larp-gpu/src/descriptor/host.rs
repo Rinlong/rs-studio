@@ -6002,7 +6002,7 @@ pub(crate) fn clear_list_memo(list: usize) {
     COPY_MEMO.with(|m| m.borrow_mut().clear_for(list));
 }
 
-/// Keep Tequila's upload refusal distinct from a missing mapping. Piece
+/// Keep R&S Studio's upload refusal distinct from a missing mapping. Piece
 /// addresses use their own ownership lookup and must always take precedence.
 #[track_caller]
 fn find_in_list(address: u64, len: u64) -> MakeResult<crate::shadow::Found> {

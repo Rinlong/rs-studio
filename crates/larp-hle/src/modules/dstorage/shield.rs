@@ -3,7 +3,7 @@
 //! Admission is per read. Already admitted reads can overrun the allowance.
 //!
 //! From VODKA v0.9.1 (68313d96, 96bb2da8, 16a865df, 39914895),
-//! GPL-3.0-or-later. Tequila: a read counts as aged by its boost.
+//! GPL-3.0-or-later. R&S Studio: a read counts as aged by its boost.
 
 use super::{Destination, Job, ReadBoost, set_worker_priority};
 use std::cell::Cell;

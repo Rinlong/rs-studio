@@ -73,11 +73,11 @@
 //! counted for `crate::cardmem` ([`reserved`]), which prices their growth
 //! since its last look at the card.
 //!
-//! **4 MiB card heaps on every card** (Tequila v0.4.4 Wave C; VODKA v0.7.7
+//! **4 MiB card heaps on every card** (R&S Studio v0.4.4 Wave C; VODKA v0.7.7
 //! `f6426ea`'s producer-segregated 4 MiB copy slabs, GPL-3.0-or-later). The
 //! 8 MiB heaps VODKA v0.8.0 `reuse_capacity` made on cards over 12 GiB at
 //! level 0 let one surviving copy keep twice the bytes ("Copies" at about
-//! 1,500 MB on 16 GB cards against 759 MB in Tequila v0.4.0, whose card heaps
+//! 1,500 MB on 16 GB cards against 759 MB in R&S Studio v0.4.0, whose card heaps
 //! were 4 MiB). Placing in a heap made already costs microseconds whatever
 //! its size, and the smaller heaps empty and go back sooner.
 

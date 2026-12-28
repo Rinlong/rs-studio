@@ -163,12 +163,12 @@ $buildEnv = @{
     CARGO_ENCODED_RUSTFLAGS             = $rustFlags
     CARGO_PROFILE_RELEASE_LTO           = $Lto
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $codegenUnits
-    TEQUILA_BUILD_ID                    = $buildId
+    RSSTUDIO_BUILD_ID                    = $buildId
 }
 
 $dxc = Find-Dxc
-$d3d12Candidates = @($env:TEQUILA_D3D12CORE, (Join-Path $repo 'D3D12\D3D12Core.dll'))
-$pipelineCandidates = @($env:TEQUILA_NATIVE_LIST, (Join-Path $repo 'render.pipelines'))
+$d3d12Candidates = @($env:RSSTUDIO_D3D12CORE, (Join-Path $repo 'D3D12\D3D12Core.dll'))
+$pipelineCandidates = @($env:RSSTUDIO_NATIVE_LIST, (Join-Path $repo 'render.pipelines'))
 if ($InstallDir) {
     $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
     $d3d12Candidates += (Join-Path $InstallDir 'native\D3D12\D3D12Core.dll')
@@ -228,13 +228,13 @@ if (-not $SkipClassic) {
     $classicEnv['DXC'] = $dxc
     $hasNativeOutputs = (Test-Path -LiteralPath $nativeDll -PathType Leaf) -and (Test-Path -LiteralPath $nativeExe -PathType Leaf)
     if ((-not $SkipNative) -or $hasNativeOutputs) {
-        $classicEnv['TEQUILA_NATIVE_DIR'] = $nativeOutput
+        $classicEnv['RSSTUDIO_NATIVE_DIR'] = $nativeOutput
     }
     if ($d3d12Core) {
-        $classicEnv['TEQUILA_NATIVE_D3D12'] = $d3d12Core
+        $classicEnv['RSSTUDIO_NATIVE_D3D12'] = $d3d12Core
     }
     if ($hasValidPipelineList) {
-        $classicEnv['TEQUILA_NATIVE_LIST'] = $renderPipelines
+        $classicEnv['RSSTUDIO_NATIVE_LIST'] = $renderPipelines
     }
     Invoke-Step $repo $classicEnv {
         cargo build --release -p larp --features native-pack --bin rinphetamin

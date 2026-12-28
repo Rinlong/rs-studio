@@ -64,7 +64,7 @@ pub(crate) mod rrhit;
 pub use rrhit::set_full_res_reflections;
 // Beer RR (`LARP_RR_RAW_TITLE=beer`, off by default): driven by the draw path and
 // the DLSS evaluate. The surface guide layers and the hooks/full title modes are
-// not wired in Tequila, so parts of the module stay unused.
+// not wired in R&S Studio, so parts of the module stay unused.
 #[allow(dead_code)]
 pub mod rrraw;
 mod pix;

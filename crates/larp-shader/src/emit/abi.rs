@@ -27,7 +27,7 @@ use crate::ir::Block;
 /// `LARP_COMPACT_TABLES` (on by default): three or more promoted table SRVs
 /// on consecutive registers share one table (one root DWORD) instead of a
 /// table each. Only promoted tables are touched, so with table promotion
-/// off (Tequila's default) nothing changes. From the Tequila 0.2.0 waves
+/// off (R&S Studio's default) nothing changes. From the R&S Studio 0.2.0 waves
 /// branch (nerofrizzy, 86cb4e1, GPL-3.0); its root-budget trim is not taken.
 pub(crate) fn compact_bundle(views: &[(u8, u8, u32, u8)], existing: u8, allow_raw: bool) -> u8 {
     static COMPACT: OnceLock<bool> = OnceLock::new();

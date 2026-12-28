@@ -58,7 +58,7 @@ static TRUEKEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// before anything here reads the bindings.
 pub fn yield_to_truekeys(why: &str) {
     TRUEKEYS.store(true, Ordering::Release);
-    tracing::info!("input: Tequila's own mouse and keyboard are off, TrueKeys has them ({why}); LARP_TRUEKEYS=0 gives them back");
+    tracing::info!("input: R&S Studio's own mouse and keyboard are off, TrueKeys has them ({why}); LARP_TRUEKEYS=0 gives them back");
 }
 
 /// Whether [`yield_to_truekeys`] was called.
@@ -83,7 +83,7 @@ fn report_truekeys() {
         if calls_other_than(code, LOOKUP_CALL, LOOKUP) {
             tracing::info!("TrueKeys: started (its own log is truekeys.log in the game's folder)");
         } else {
-            tracing::warn!("TrueKeys: it is there but did not start; its truekeys.log may say why. LARP_TRUEKEYS=0 gives the mouse and keyboard back to Tequila");
+            tracing::warn!("TrueKeys: it is there but did not start; its truekeys.log may say why. LARP_TRUEKEYS=0 gives the mouse and keyboard back to R&S Studio");
         }
     });
 }

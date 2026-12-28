@@ -1,14 +1,14 @@
-//! Where the title's own programs run in the place of Tequila's: the pack has both (`docs/MAKING_THE_PACK.md`, form 82).
+//! Where the title's own programs run in the place of R&S Studio's: the pack has both (`docs/MAKING_THE_PACK.md`, form 82).
 //!
-//! The switches are Tequila's. `LARP_SHADER_REPLACE=0` (or `off`) asks for all of them, unless a folder has that name; a folder says nothing here, for
+//! The switches are R&S Studio's. `LARP_SHADER_REPLACE=0` (or `off`) asks for all of them, unless a folder has that name; a folder says nothing here, for
 //! the programs in it are made for the classic version's bindings. `LARP_SHADER_REPLACE_SKIP=<hash>,<hash>` asks for some, and
 //! `LARP_STEADY_SHADOW_EDGES=0` for the four that draw the edge of the sun's shadow. `LARP_PC_RENDER_TITLES` is the native version's own word: `1`, or hashes
-//! with `+` between them. On NVIDIA's Blackwell cards the drivers 616 to 620 make one of Tequila's programs wrong; there the title's runs.
+//! with `+` between them. On NVIDIA's Blackwell cards the drivers 616 to 620 make one of R&S Studio's programs wrong; there the title's runs.
 //!
 //! The mesh programs written for the native version alone (`shaders/native`, form 83) stand beside the title's own, which have the usual form.
 //! `LARP_NATIVE_MESHES=0` asks for those, and so do the words above.
 //!
-//! From Tequila's `crates/larp-gpu/src/shader_replace.rs` (GPL-3.0-or-later).
+//! From R&S Studio's `crates/larp-gpu/src/shader_replace.rs` (GPL-3.0-or-later).
 //!
 //! What they need is compiled before play like all else: the names of kept pipelines come from the programs' code, and what says that nothing is
 //! missing goes by [`named`] too.
@@ -133,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn tequilas_switches_say_which_programs_are_the_titles() {
+    fn studio_switches_say_which_programs_are_the_titles() {
         assert_eq!(of(&[]), Asked::default());
         assert_eq!(of(&[("LARP_SHADER_REPLACE", r"C:\replace")]), Asked::default(), "the launcher always names a folder");
         assert_eq!(of(&[("LARP_SHADER_REPLACE", "off")]), Asked::default(), "a folder of that name");

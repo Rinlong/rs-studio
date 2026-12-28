@@ -12,7 +12,7 @@
 //!
 //! A frame's depth and camera come from [`generate`], as those for generated pictures do. With DLSS making those, the engine's picture is turned before
 //! they are made, about the eye alone, and DLSS is told of the turn by a field of where everything went. From Darner's `dlss/framewarp.rs` and
-//! Tequila's `crates/larp-gpu/src/framewarp.rs` (GPL-3.0-or-later).
+//! R&S Studio's `crates/larp-gpu/src/framewarp.rs` (GPL-3.0-or-later).
 use std::any::Any;
 use std::ffi::{CString, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::*};
@@ -102,7 +102,7 @@ fn edge(value: Option<&str>) -> u32 {
     value.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(96).min(256) / 8 * 8
 }
 
-/// Tequila's word for the library is `ngx`; any other word asks for ours.
+/// R&S Studio's word for the library is `ngx`; any other word asks for ours.
 fn nvidia_said(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim().eq_ignore_ascii_case("ngx"))
 }
@@ -252,7 +252,7 @@ pub(crate) fn status() -> String {
     ];
     let now = NOW.load(Relaxed);
     if now == Now::Turns as u8 {
-        let by = if BY_NVIDIA.load(Relaxed) { "NVIDIA's library" } else { "Tequila's own warp" };
+        let by = if BY_NVIDIA.load(Relaxed) { "NVIDIA's library" } else { "R&S Studio's own warp" };
         return format!("On: {by} turned the last picture by {:.2}°, for {:.1} ms.", f32::from_bits(DEGREES.load(Relaxed)), f32::from_bits(AGE.load(Relaxed)));
     }
     WORDS.get(usize::from(now)).copied().unwrap_or_default().into()

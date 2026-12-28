@@ -229,7 +229,7 @@ pub(crate) fn down() -> Keys {
 
 /// What this frame is given, `down` being down: the presses since the frame before are in it.
 /// Returns `(raw_for_keyboard, filtered_for_mnk)`. When `mnk::refused()` is true,
-/// `filtered_for_mnk` is empty so Tequila's pad-mapper stays off, while
+/// `filtered_for_mnk` is empty so R&S Studio's pad-mapper stays off, while
 /// `raw_for_keyboard` still carries raw keyboard keys for `KEY_TABLES` and the
 /// `GameInput` shim.
 pub(crate) fn frame_with_raw(down: Keys, keep: Keep) -> (Keys, Keys) {

@@ -16,7 +16,7 @@
 //! - **Live denoiser preset (`LARP_RT_ULTRA=auto|crisp|max|raw|rr|off`):** off when unset (always-on
 //!   Q3/SR_DESTROY crash guards remain active).
 //!
-//! From Tequila (`crates/larp-hle/src/rtultra.rs`). What is different here:
+//! From R&S Studio (`crates/larp-hle/src/rtultra.rs`). What is different here:
 //! - The three Q3 remap ranges and the limit of the probes' spacing are `small.rs`'s
 //!   (`reflections`, `probes`). The guard here only rewrites a vector that is still
 //!   degenerate ([`degenerate`]), so the two compose: the two Q3 roughness rows and the six

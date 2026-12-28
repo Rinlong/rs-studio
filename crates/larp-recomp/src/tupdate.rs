@@ -100,7 +100,7 @@ fn flag(name: &str) -> bool {
 ///
 /// `patch(at, old, new)` publishes each edit: it must compare `old` against
 /// the live bytes at `at` and write `new` only on a match. Upstream calls
-/// `larp_loader::patch` here; in Tequila the loader passes it in, since the
+/// `larp_loader::patch` here; in R&S Studio the loader passes it in, since the
 /// loader depends on this crate.
 ///
 /// # Safety
@@ -345,7 +345,7 @@ mod tests {
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    /// Stand-in for the loader's `patch` (Tequila injects it): writes `new`
+    /// Stand-in for the loader's `patch` (R&S Studio injects it): writes `new`
     /// at `at` only where the live bytes equal `old`.
     fn test_patch(at: usize, old: &[u8], new: &[u8]) -> Result<(), String> {
         if old.len() != new.len() {
@@ -559,7 +559,7 @@ mod tests {
                 ("stream_bit_test_or", 0x4d9edf0, 0x4d9edf0 + 96),
             ]
         );
-        // Tequila's sync.rs has no TARGET_RANGES table: its public detour
+        // R&S Studio's sync.rs has no TARGET_RANGES table: its public detour
         // RVAs, each a 5-byte `jmp rel32`.
         use crate::sync::{
             CRIT_SECTION_LOCK_FAST_RVA, CRIT_SECTION_LOCK_RVA, CRIT_SECTION_UNLOCK_RVA,

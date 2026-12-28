@@ -1,5 +1,5 @@
 // Max Ray Tracing (Beer RR): the raw samples of what is mirrored, weighed as the engine's own passes would have on average (src/render/raw.rs).
-// From Tequila's crates/larp-gpu/src/rrraw/energy.rs (GPL-3.0-or-later).
+// From R&S Studio's crates/larp-gpu/src/rrraw/energy.rs (GPL-3.0-or-later).
 //
 //   dxc -T cs_6_0 -E main -Fo raw_energy.dxil raw_energy.hlsl
 uint pack_title_rgb9e5(float3 color) {

@@ -19,7 +19,7 @@
 //! With instrumentation disabled the driver calls each pass directly.
 //!
 //! [`PassConfig`] is the switch snapshot one `optimise` run reads (LMB's
-//! `PassConfig::resolve`), over Tequila's own switches: Tequila's driver
+//! `PassConfig::resolve`), over R&S Studio's own switches: R&S Studio's driver
 //! keeps its `OptConfig`/profile/tune-table layering for everything else.
 
 use std::fmt::Write as _;

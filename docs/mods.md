@@ -2,14 +2,14 @@
 
 > **Warning. Mods are native code with full access to your PC.** A mod runs inside the game
 > process with your user account's rights: it can read, change and delete your files and use
-> the network. Only install mods from sources you trust. Tequila does not check, sandbox or
+> the network. Only install mods from sources you trust. R&S Studio does not check, sandbox or
 > sign mods, and it downloads nothing.
 
-A mod is a `.dll` or `.asi` file in the `mods` folder beside `tequila.exe`. Graphics, audio and
+A mod is a `.dll` or `.asi` file in the `mods` folder beside `rinphetamin.exe`. Graphics, audio and
 input proxy DLLs (such as `dxgi.dll`, `xinput1_4.dll` and `winmm.dll`) load early before the
 game image is mapped; native mods and plugin hosts (`ViceHook.dll`, trainers and `.asi` plugins)
-load after the title image, TLS rewrites, import binding and Tequila's hooks are in place, right
-before the title starts. Tequila's job-system CPU hooks clash with most ASI
+load after the title image, TLS rewrites, import binding and R&S Studio's hooks are in place, right
+before the title starts. R&S Studio's job-system CPU hooks clash with most ASI
 mods, so they are off while mods are loaded, which is a little slower.
 `LARP_MODS_KEEP_JOB_HOOKS=1` keeps them on if your mods run well with them;
 `LARP_MODS_DISABLE_JOB_HOOKS=<list>` (for example `LARP_TTAS_SPINFIX`) turns off only the ones
@@ -19,8 +19,8 @@ the next start.
 ## The mods folder
 
 ```
-tequila.exe
-tequila-mods.exe          the command line (optional)
+rinphetamin.exe
+rinphetamin-mods.exe          the command line (optional)
 mods\
   example.dll             enabled
   trainer.asi             enabled
@@ -33,11 +33,11 @@ mods\
 The engine also loads mods from the folder named by `LARP_MODS_DIR`, if set, before the
 `mods` folder. When two folders hold a file with the same name, only the first is loaded.
 
-Tequila never writes into the game folder. If `tequila.exe` sits inside the game folder (the
+R&S Studio never writes into the game folder. If `rinphetamin.exe` sits inside the game folder (the
 one with `game_scarlett_master.exe`, or a folder under it), the command line and the launcher
-can list the mods but refuse to change them. Move `tequila.exe` into a folder of its own.
+can list the mods but refuse to change them. Move `rinphetamin.exe` into a folder of its own.
 The same refusal applies when `mods`, `mods\disabled` or `mods\removed` is a link or junction
-that leads into the game folder, and Tequila never writes a file through a link. These checks run
+that leads into the game folder, and R&S Studio never writes a file through a link. These checks run
 when a change starts; a link created while it runs is not seen. Mod file names that Windows
 reserves for devices (`CON`, `NUL`, `COM1`, `LPT1` and so on) or that end in a dot or a space
 are refused.
@@ -47,7 +47,7 @@ are refused.
 | How | What it does |
 |---|---|
 | Disable one mod | Moves it to `mods\disabled\`. Enabling moves it back. |
-| `mods\all-off.txt` | While the file exists, no mod is loaded. `tequila-mods off` / `on`, `mods-all-off.cmd` / `mods-all-on.cmd` and the launcher create and delete it. |
+| `mods\all-off.txt` | While the file exists, no mod is loaded. `rinphetamin-mods off` / `on`, `mods-all-off.cmd` / `mods-all-on.cmd` and the launcher create and delete it. |
 | `LARP_NO_MODS=1` | Environment variable: no mod is loaded. The tools cannot unset it for you. |
 
 The off file is not called `DISABLED` because Windows ignores case, so that name would clash
@@ -89,7 +89,7 @@ handled after the other mods, whatever the order says. If the host loads, they a
 ## Command line
 
 ```
-tequila-mods [--dir <mods folder>] <command>
+rinphetamin-mods [--dir <mods folder>] <command>
 
   list                       show every mod, its state and its load position
   enable <name>              move a mod back from mods\disabled
@@ -102,7 +102,7 @@ tequila-mods [--dir <mods folder>] <command>
 ```
 
 `<name>` is the file name with its extension, such as `example.dll`. Without `--dir`, the
-folder is `mods` beside `tequila-mods.exe`. `LARP_MODS_DIR` is not read; pass it to `--dir`
+folder is `mods` beside `rinphetamin-mods.exe`. `LARP_MODS_DIR` is not read; pass it to `--dir`
 if you want to manage that folder. The exit code is 0 on success, 1 on a file error and 2 on
 a wrong command line.
 
@@ -115,13 +115,13 @@ To build it:
 cargo build --release -p larp-modman
 ```
 
-The program is `target\release\tequila-mods.exe`.
+The program is `target\release\rinphetamin-mods.exe`.
 
 ## Double-click scripts
 
-In `scripts\mods\`. Copy them beside `tequila.exe`.
+In `scripts\mods\`. Copy them beside `rinphetamin.exe`.
 
-| Script | Does | Needs `tequila-mods.exe` beside it |
+| Script | Does | Needs `rinphetamin-mods.exe` beside it |
 |---|---|---|
 | `mods-list.cmd` | Lists the mods | yes |
 | `mods-open-folder.cmd` | Opens the `mods` folder, creating it first | no |
@@ -130,10 +130,10 @@ In `scripts\mods\`. Copy them beside `tequila.exe`.
 
 ## Launcher
 
-The **Mods** tab lists the mods beside the configured `tequila.exe`, with a switch for each,
+The **Mods** tab lists the mods beside the configured `rinphetamin.exe`, with a switch for each,
 **Add mod…**, **Remove**, buttons to load a mod earlier or later, **Open folder**,
 **Refresh** and a switch for all mods. It shows a notice when `LARP_NO_MODS=1` is set, which
-the game would inherit from the launcher, and is read only when `tequila.exe` is inside the
+the game would inherit from the launcher, and is read only when `rinphetamin.exe` is inside the
 game folder. It does not manage the `LARP_MODS_DIR` folder.
 
 ## Log lines
@@ -163,5 +163,5 @@ summary line.
 
 ## If the game crashes or will not start
 
-Run `mods-all-off.cmd` (or `tequila-mods off`) and start again. If that fixes it, turn mods
+Run `mods-all-off.cmd` (or `rinphetamin-mods off`) and start again. If that fixes it, turn mods
 back on and disable them one at a time to find the one responsible.

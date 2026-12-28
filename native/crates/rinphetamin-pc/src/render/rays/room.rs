@@ -211,7 +211,7 @@ mod tests {
 
     /// The engine's own code: at Low, one car too many leaves nothing for those behind it; with the change they are all in.
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn a_car_too_many_at_low_no_longer_takes_the_others_room() {
         /// Objects and geometries taken in a frame, and for how many geometries there is room.
         const OBJECTS: usize = 0x0840_DC50;

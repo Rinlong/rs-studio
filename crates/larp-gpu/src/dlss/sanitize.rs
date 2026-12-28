@@ -15,7 +15,7 @@
 //! through. `LARP_DLSS_SANITIZE=0` (or `off`, `false`, `no`) binds the title's
 //! textures as before, with nothing recorded, made or looked up.
 //!
-//! Tequila 0.4.4 (ADS stutter / VRAM, Fluxer 2026-12-18):
+//! R&S Studio 0.4.4 (ADS stutter / VRAM, Fluxer 2026-12-18):
 //! - Each kind keeps [`RING`] copies, one after another.
 //! - Colour and motion vectors are cleaned together ([`record_pair`]): one
 //!   barrier flush, one descriptor heap bind, one pipeline bind and one

@@ -13,7 +13,6 @@ use crate::config::{Config, LaunchOptions};
 use crate::settings::{self, Values};
 
 const FORMAT: &str = "rs-studio-settings";
-const LEGACY_FORMAT: &str = "tequila-settings";
 const VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 1 << 20;
 const MAX_SETTINGS: usize = 1000;
@@ -51,7 +50,7 @@ pub struct SettingsFile {
     pub format: String,
     pub version: u32,
     /// The R&S Studio version that wrote the file, for the reader's information.
-    #[serde(rename = "rsStudio", alias = "tequila", default)]
+    #[serde(rename = "rsStudio", default)]
     pub rs_studio: String,
     #[serde(default)]
     pub launch: Map<String, Value>,
@@ -132,7 +131,7 @@ pub fn parse(bytes: &[u8]) -> Result<SettingsFile> {
     let file: SettingsFile = serde_json::from_slice(bytes)
         .context("This is not an R&S Studio settings file")?;
     ensure!(
-        file.format == FORMAT || file.format == LEGACY_FORMAT,
+        file.format == FORMAT,
         "This is not an R&S Studio settings file"
     );
     ensure!(
@@ -294,11 +293,6 @@ mod tests {
     fn rejects_foreign_and_unsafe_files() {
         assert!(parse(b"{}").is_err());
         assert!(parse(br#"{"format":"other","version":1}"#).is_err());
-        assert!(parse(br#"{"format":"tequila-settings","version":99}"#).is_err());
-        assert!(parse(br#"{"format":"tequila-settings","version":1,"settings":{"a\nb":"1"}}"#).is_err());
-        assert!(parse(br#"{"format":"tequila-settings","version":1,"settings":{"hdr":"on\n[x]"}}"#).is_err());
-        let legacy = parse(br#"{"format":"tequila-settings","version":1,"tequila":"0.9.3","settings":{"upscaler":"dlss"}}"#).unwrap();
-        assert_eq!(legacy.rs_studio, "0.9.3");
         assert!(parse(br#"{"format":"rs-studio-settings","version":99}"#).is_err());
         assert!(parse(br#"{"format":"rs-studio-settings","version":1,"settings":{"a\nb":"1"}}"#).is_err());
         assert!(parse(br#"{"format":"rs-studio-settings","version":1,"settings":{"hdr":"on\n[x]"}}"#).is_err());

@@ -735,7 +735,7 @@ mod tests {
             &config,
             &hardware,
             &[],
-            env!("TEQUILA_BUILD_ID"),
+            env!("RSSTUDIO_BUILD_ID"),
             false,
             "Play finished (live v0.9.5 telemetry verification test)",
             "smooth",

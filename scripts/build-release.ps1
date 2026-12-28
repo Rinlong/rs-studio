@@ -15,7 +15,7 @@ The native version (native/, a workspace of its own) is built into <TargetDir>\n
 .PARAMETER D3D12Core
 Microsoft's D3D12Core.dll of the Agility SDK 1.620.2, with its LICENSE.txt beside it. It goes into
 native\D3D12 of the package, where the game's program looks for it. Defaults to
-TEQUILA_D3D12CORE, then D3D12\D3D12Core.dll in the checkout. Never downloaded here: the launcher's
+RSSTUDIO_D3D12CORE, then D3D12\D3D12Core.dll in the checkout. Never downloaded here: the launcher's
 Runtimes page or scripts\get-runtimes.ps1 installs one.
 .PARAMETER Lto
 How the programs are linked: fat, as every published build is, or thin, which takes minutes instead of
@@ -24,7 +24,7 @@ the better part of an hour and is for trying the package only. The closing line 
 A list of the engine's pipelines for rinphetamin.exe to carry (apps/larp/src/native/list.rs), made with
 "rinphetamin pipeline-list <file> --carry --from <render.pipelines>". With it a player's first native session has
 them compiled before play; without it only those that need no list, and the first session stutters. It
-holds hashes of the game's programs and states, none of the programs. Defaults to TEQUILA_NATIVE_LIST.
+holds hashes of the game's programs and states, none of the programs. Defaults to RSSTUDIO_NATIVE_LIST.
 .PARAMETER PgoGenerateDir
 Optional folder for an instrumented LLVM PGO training build of rinphetamin.exe (`-Cprofile-generate=<dir>`
 plus `--cfg pgo_flush` so counters flush every 30s before TerminateProcess). Mutually exclusive with -PgoProfile.
@@ -44,9 +44,9 @@ Packages a checkout with uncommitted changes, including untracked files (test bu
 [CmdletBinding()]
 param(
     [string]$TargetDir = $env:CARGO_TARGET_DIR,
-    [string]$D3D12Core = $env:TEQUILA_D3D12CORE,
+    [string]$D3D12Core = $env:RSSTUDIO_D3D12CORE,
     [ValidateSet('fat', 'thin')][string]$Lto = 'fat',
-    [string]$PipelineList = $env:TEQUILA_NATIVE_LIST,
+    [string]$PipelineList = $env:RSSTUDIO_NATIVE_LIST,
     [string]$PgoGenerateDir = '',
     [string]$PgoProfile = '',
     [switch]$SkipBuild,
@@ -107,10 +107,10 @@ function Find-Makensis {
     throw 'NSIS makensis.exe could not be found. Install NSIS, set MAKENSIS, or pass -SkipInstaller.'
 }
 
-# The build IDs (`TEQUILA-BUILD-ID:<commit12>-<yyyyMMddHHmmss>;`) found in an executable's bytes.
+# The build IDs (`RSSTUDIO-BUILD-ID:<commit12>-<yyyyMMddHHmmss>;`) found in an executable's bytes.
 function Get-BuildIds([byte[]]$Bytes) {
     $text = [Text.Encoding]::GetEncoding(28591).GetString($Bytes)
-    @([regex]::Matches($text, 'TEQUILA-BUILD-ID:([0-9a-f]{12}-[0-9]{14});') | ForEach-Object { $_.Groups[1].Value } |
+    @([regex]::Matches($text, 'RSSTUDIO-BUILD-ID:([0-9a-f]{12}-[0-9]{14});') | ForEach-Object { $_.Groups[1].Value } |
         Select-Object -Unique)
 }
 
@@ -138,7 +138,11 @@ function Invoke-Build([string]$Dir, [hashtable]$Env, [scriptblock]$Command) {
     $previous = @{}
     foreach ($name in $Env.Keys) {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-        [Environment]::SetEnvironmentVariable($name, $Env[$name], 'Process')
+        if ($null -eq $Env[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $Env[$name], 'Process')
+        }
     }
     Push-Location -LiteralPath $Dir
     # cargo and pnpm report progress on stderr; with output redirected, Windows PowerShell
@@ -150,7 +154,11 @@ function Invoke-Build([string]$Dir, [hashtable]$Env, [scriptblock]$Command) {
     } finally {
         Pop-Location
         foreach ($name in $previous.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            if ($null -eq $previous[$name]) {
+                Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            }
         }
     }
 }
@@ -198,12 +206,12 @@ $version = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.toml')
 $versions = [ordered]@{
     'launcher/src-tauri/Cargo.toml' = $version
     'launcher/src-tauri/Cargo.lock' = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.lock')
-    'launcher/src-tauri/tauri.conf.json' = (Get-Content -Raw (Join-Path $launcherDir 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
-    'launcher/package.json' = (Get-Content -Raw (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
+    'launcher/src-tauri/tauri.conf.json' = (Get-Content -Raw -LiteralPath (Join-Path $launcherDir 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
+    'launcher/package.json' = (Get-Content -Raw -LiteralPath (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
     # (What F1 and the performance overlay of the native version show.)
-    'native/crates/rinphetamin-overlay/Cargo.toml' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'native\crates\rinphetamin-overlay\Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
-    'Cargo.toml' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
-    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'CHANGELOG.md')), '(?m)^## v?(\d\S*)')).Groups[1].Value
+    'native/crates/rinphetamin-overlay/Cargo.toml' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'native\crates\rinphetamin-overlay\Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+    'Cargo.toml' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'CHANGELOG.md')), '(?m)^## v?(\d\S*)')).Groups[1].Value
 }
 $mismatches = @($versions.Values | Where-Object { $_ -isnot [string] -or $_ -cne $version })
 # (a test build carries a suffix: 0.6.0-test.1 is offered 0.6.0 later, and never an older release)
@@ -238,7 +246,7 @@ if ($PipelineList) {
     if (-not (Test-Path -LiteralPath $PipelineList -PathType Leaf)) { throw "Missing '$PipelineList' (-PipelineList)." }
 }
 if ($Lto -eq 'fat' -and -not $SkipBuild -and -not $PipelineList -and -not $AllowNoPipelineList) {
-    throw "Refusing Fat-LTO release build without -PipelineList (or TEQUILA_NATIVE_LIST). Fresh installs would skip pre-compiling ~113k graphics pipelines and stutter heavily in-game. Pass -PipelineList <carry.pipelines> or -AllowNoPipelineList to override."
+    throw "Refusing Fat-LTO release build without -PipelineList (or RSSTUDIO_NATIVE_LIST). Fresh installs would skip pre-compiling ~113k graphics pipelines and stutter heavily in-game. Pass -PipelineList <carry.pipelines> or -AllowNoPipelineList to override."
 }
 $nativeFiles = [ordered]@{
     'native/rinphetamin_native.dll' = Join-Path $nativeOutput 'rinphetamin_native.dll'
@@ -299,7 +307,7 @@ if ($SkipBuild) {
         CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo @('-C', 'target-cpu=x86-64-v3')
         CARGO_TARGET_DIR = $nativeTargetDir
         CARGO_PROFILE_RELEASE_LTO = $Lto
-        TEQUILA_BUILD_ID = $buildId
+        RSSTUDIO_BUILD_ID = $buildId
     } + $plainPaths
     # One codegen unit with fat LTO, as rinphetamin.exe has below.
     if ($Lto -eq 'fat') { $nativeEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1' }
@@ -336,16 +344,16 @@ if ($PgoGenerateDir) {
     # rinphetamin.exe: fat LTO and one codegen unit, as the published builds are (-Lto thin: a test's). native-pack: it can make
     # the native version's render.pack from the player's game.
     Invoke-Build $repo ($plainPaths + @{
-        TEQUILA_NATIVE_DIR = $nativeOutput
-        TEQUILA_NATIVE_LIST = $PipelineList
-        TEQUILA_NATIVE_D3D12 = $D3D12Core
+        RSSTUDIO_NATIVE_DIR = $nativeOutput
+        RSSTUDIO_NATIVE_LIST = $PipelineList
+        RSSTUDIO_NATIVE_D3D12 = $D3D12Core
         DXC = $dxc
         RUSTFLAGS = $null
         CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo $larpRustFlags
         CARGO_TARGET_DIR = $TargetDir
         CARGO_PROFILE_RELEASE_LTO = $Lto
         CARGO_PROFILE_RELEASE_CODEGEN_UNITS = if ($Lto -eq 'fat') { '1' } else { '16' }
-        TEQUILA_BUILD_ID = $buildId
+        RSSTUDIO_BUILD_ID = $buildId
     }) { cargo build --release --locked -p larp --features native-pack --target $targetTriple }
 
     # Embed the web UI built above.
@@ -353,11 +361,13 @@ if ($PgoGenerateDir) {
         RUSTFLAGS = $null
         CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo @()
         CARGO_TARGET_DIR = $launcherTargetDir
-        TEQUILA_BUILD_ID = $buildId
-        RS_STUDIO_UPDATE_REPO = if ($env:RS_STUDIO_UPDATE_REPO) { $env:RS_STUDIO_UPDATE_REPO } else { 'Rinlong/rs-studio' }
+        RSSTUDIO_BUILD_ID = $buildId
+        RSSTUDIO_UPDATE_REPO = if ($env:RSSTUDIO_UPDATE_REPO) { $env:RSSTUDIO_UPDATE_REPO }
+            elseif ($env:RS_STUDIO_UPDATE_REPO) { $env:RS_STUDIO_UPDATE_REPO }
+            else { 'Rinlong/rs-studio' }
     }
-    if ($env:TEQUILA_DISCORD_APP_ID) { $launcherEnv['TEQUILA_DISCORD_APP_ID'] = $env:TEQUILA_DISCORD_APP_ID }
-    if ($env:TEQUILA_DISCORD_CONFIG_URL) { $launcherEnv['TEQUILA_DISCORD_CONFIG_URL'] = $env:TEQUILA_DISCORD_CONFIG_URL }
+    if ($env:RSSTUDIO_DISCORD_APP_ID) { $launcherEnv['RSSTUDIO_DISCORD_APP_ID'] = $env:RSSTUDIO_DISCORD_APP_ID }
+    if ($env:RSSTUDIO_DISCORD_CONFIG_URL) { $launcherEnv['RSSTUDIO_DISCORD_CONFIG_URL'] = $env:RSSTUDIO_DISCORD_CONFIG_URL }
     Invoke-Build (Join-Path $launcherDir 'src-tauri') $launcherEnv { cargo build --release --locked }
 }
 
@@ -381,7 +391,7 @@ $shaderSource = Join-Path $repo 'shaders\replace'
 $shaderOutput = Join-Path $repo 'target\shader-replace'
 # Exclude shaders listed in RETIRED (crates/larp-gpu/src/retired_shaders.rs) so clean installs
 # do not ship unused graphics-stage replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
+$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
 # Fail closed if the Rust format changes, even if some entries still look valid.
 $retiredBlocks = [regex]::Matches(($shaderReplaceRs -replace '(?m)//.*$', ''),
     '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
@@ -436,10 +446,15 @@ foreach ($source in $sources) {
     }
     $shaderFiles[$name] = $output
     if ("nvidia-od/$name" -eq $shadowVariant) {
-        $variant = Get-Item -LiteralPath (Join-Path $shaderOutput $shadowVariant)
+        $variantPath = Join-Path $shaderOutput $shadowVariant
+        if (-not (Test-Path -LiteralPath $variantPath -PathType Leaf)) { throw "Missing shader output '$variantPath'." }
+        $variant = Get-Item -LiteralPath $variantPath
         if ($variant.Length -lt 32 -or $variant.LastWriteTimeUtc -lt $source.LastWriteTimeUtc -or
             ($latestInclude -and $variant.LastWriteTimeUtc -lt $latestInclude.LastWriteTimeUtc)) {
             throw "Shader output '$variant' is incomplete or stale. Rebuild before packaging."
+        }
+        if ((Get-FileHash -LiteralPath $variant.FullName).Hash -eq (Get-FileHash -LiteralPath $output.FullName).Hash) {
+            throw "Shader output '$variant' is identical to the optimized shader."
         }
         $shaderFiles[$shadowVariant] = $variant
     }
@@ -574,7 +589,7 @@ function Get-PackFingerprint([string[]]$Names) {
         [BitConverter]::ToString($sha.ComputeHash($rows.ToArray())).Replace('-', '').ToLowerInvariant()
     } finally { $sha.Dispose() }
 }
-$pinSource = Get-Content -Raw (Join-Path $launcherDir 'src-tauri\src\pcsetup.rs')
+$pinSource = Get-Content -Raw -LiteralPath (Join-Path $launcherDir 'src-tauri\src\pcsetup.rs')
 $stalePins = @(foreach ($pin in @(
         @{ Name = 'PACK_SHA256'; Files = @($shaderFiles.Keys | Where-Object { $_ -notlike '*/*' }) }
         @{ Name = 'PACK_OD_SHA256'; Files = @($shaderFiles.Keys | Where-Object { $_ -notlike '*/*' -or $_ -eq $shadowVariant }) })) {

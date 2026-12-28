@@ -1,10 +1,10 @@
 # What the native version lacks of the classic one
 
-State: Tequila v0.6.0 (`520ac57d`) with `native/` of the branch `native/gaps`, 24 December 2026. For the port, not for players. Read from the source
+State: R&S Studio v0.6.0 (`520ac57d`) with `native/` of the branch `native/gaps`, 24 December 2026. For the port, not for players. Read from the source
 of both; what was tried on a card is said in [What was tried](#what-was-tried). The changelog line by line, with the reasons
 for what stays out: [PARITY_FIXES.md](../../native/docs/PARITY_FIXES.md).
 
-How it was made: every `LARP_*` and `TEQUILA_*` name in the sources of `crates/`, `apps/larp` and `launcher/src-tauri` was looked for in `native/crates`
+How it was made: every `LARP_*` and `RSSTUDIO_*` name in the sources of `crates/`, `apps/larp` and `launcher/src-tauri` was looked for in `native/crates`
 (1212 names in the classic version: 303 are read by both, 909 by the classic one alone; 245 are native's own). Then every row of
 `settings.ini`, every option of the launcher, and the patches of [native-patch-parity.md](native-patch-parity.md).
 
@@ -79,13 +79,13 @@ folder of translated programs).
 | "Pipeline recovery" | not needed (P): in the classic version it only lets more threads compile | `larp-gpu/pipeline/make.rs` |
 | A safe mode | not in either version. When native cannot start, the classic one does, and says why | `apps/larp/src/native.rs` |
 | Mods (`.asi`, `.dll`, `winmm.dll` too) | same, and hooks of ours that most of them clash with are left out while one is loaded (`LARP_MODS_KEEP_JOB_HOOKS`, `LARP_MODS_DISABLE_JOB_HOOKS`). The script hook is native's only | `mods`, `engine/jobs.rs` |
-| Folders beside `tequila.exe` (`dlss`, `fsr`, `xess`, `streamline`, `mfg`, `dlss-int8`, `ultrawide`) | same, from the folder `native` too | `render/libraries.rs` |
+| Folders beside `rinphetamin.exe` (`dlss`, `fsr`, `xess`, `streamline`, `mfg`, `dlss-int8`, `ultrawide`) | same, from the folder `native` too | `render/libraries.rs` |
 | Too large counts of indirect work | not needed (M): the classic version bounds counts its emulation may have written wrongly. More than 65,535 groups are cut into parts in both | `render/parts.rs` |
 | Alerts, achievements, photo mode, language, saves | see [native-patch-parity.md](native-patch-parity.md) | |
 
 ## What was tried
 
-On an RTX 4080 with driver 621.14 (Windows), by the tests of `tequila-pc`, in windows of their own and without the game: the generators of DLSS, FSR and
+On an RTX 4080 with driver 621.14 (Windows), by the tests of `rinphetamin-pc`, in windows of their own and without the game: the generators of DLSS, FSR and
 XeSS with the real files, 4x with the player's unlocker, Frame Warp by our programs, all 151 of the game's own programs compiled, presents with two to four
 buffers, black bars. The INT8 package says `device_not_supported` there. Not tried anywhere: every rule for Radeon, Intel, RTX 50, laptops with two kinds
 of cores, small cards.
@@ -119,7 +119,7 @@ of cores, small cards.
 | `LARP_REFLEX_FRAME_LIMIT`, `LARP_SL_REFLEX_LIMIT` | the driver keeps the frame limit instead of the game | same | both off by default | `render/reflex.rs` |
 | `LARP_SMOOTH_FRAME_PACING`, `LARP_VSYNC_HOLD` | the least time between two ticks; a picture for each second refresh and so on | same | the first is off by default. The clock itself is the same (`LARP_FLIP_REBASE`, `LARP_ADAPTIVE_SPIN`) | `render/pace.rs`, `vblanks.rs` |
 | `LARP_FRAME_CATCH_UP` | a trial with the clock | not taken | off by default, and its own comment advises against it | `larp-gpu/frame.rs` |
-| `LARP_MENU_FG_PAUSE`, `LARP_MENU_PAINT_OFF_PRESENT` | no generated pictures under Tequila's menu | not needed | the menu is laid over each picture, generated ones too | `render/screen_generated.rs` |
+| `LARP_MENU_FG_PAUSE`, `LARP_MENU_PAINT_OFF_PRESENT` | no generated pictures under R&S Studio's menu | not needed | the menu is laid over each picture, generated ones too | `render/screen_generated.rs` |
 | `LARP_FG_AHEAD`, `LARP_FG_ONLY_GENERATED`, `LARP_FG_PAIRS_IN_TURN`, `LARP_FG_SPIN_US`, `LARP_FG_HUDLESS_KEEP`, `LARP_HUDLESS_RING_GROWS`, `LARP_WARP_HUDLESS`, `LARP_SL_*` | how classic feeds Streamline | not needed | there is no Streamline: DLSS's generator is asked directly | `render/dlssg.rs` |
 
 ### Processor and engine
@@ -146,7 +146,7 @@ of cores, small cards.
 | Name | What it does | Native | | Checked in |
 | --- | --- | --- | --- | --- |
 | `LARP_VRAM_TRIM`, `LARP_COPY_ADMIT_RESERVE_MB`, `LARP_FIRST_LOAD_HEADROOM_MB`, `LARP_SMALL_CARD_HEADROOM`, `LARP_ALIAS_SHARE`, `LARP_PLACE_MOVE` | what classic gives back when the card is full | own way | `LARP_CARD_BUDGET_MB` takes any number here too; what is given back is decided in `render/pool.rs`, `given_back.rs` | `larp-gpu/cardmem.rs` |
-| `LARP_KEPT_MIPS_MB`, `LARP_TEXTURE_POLICY`, `LARP_COMPACT_TEXTURES` and the others of `mips.rs` | classic's second place for texture levels | not needed | M: the engine's own streaming pool is as large as Tequila's (`LARP_STREAM_POOL_12G`, `_16G_CAP`) | `system/pool_size.rs`, `streamed.rs` |
+| `LARP_KEPT_MIPS_MB`, `LARP_TEXTURE_POLICY`, `LARP_COMPACT_TEXTURES` and the others of `mips.rs` | classic's second place for texture levels | not needed | M: the engine's own streaming pool is as large as R&S Studio's (`LARP_STREAM_POOL_12G`, `_16G_CAP`) | `system/pool_size.rs`, `streamed.rs` |
 | `LARP_KEEP_MIN_FREE_MB` | how much of the disk stays free | **differs** | unset, the unpacked textures leave 40 GiB and not 4, on purpose; the pipelines leave 4 as in classic. What is asked for, from 2 GiB on, counts for both | `system/saves.rs` (`stays`), `store.rs` (`LEAVES`) |
 | `LARP_CACHE_MAX_GB` | a bound for shaders and pipelines on disk | not needed | no effect in classic either: `cache_space.rs` is called by nobody | `larp-gpu/cache_space.rs` |
 | `LARP_DSTORAGE_STORE_ZLIB`, `LARP_DSTORAGE_ZLIB_CAP_MB`, `LARP_DSTORAGE_CACHE_CHECK` | other data than textures kept unpacked on the disk | not taken | off by default: writing it costs more time than unpacking it again | `larp-hle/modules/dstorage/store.rs`, `system/store.rs` |
@@ -172,10 +172,10 @@ of cores, small cards.
 
 | Name | What it does | Native | | Checked in |
 | --- | --- | --- | --- | --- |
-| `LARP_AUDIO_DEVICE_MS` | how far ahead the device plays | not needed | no effect in classic either: the engine plays through `ISpatialAudioClient` | `tequila-sound` |
-| `LARP_XMA_HOLD_MS`, `LARP_XMA_REFILL`, `LARP_AUDIO_ASYNC`, `LARP_AUDIO_LOGICAL_CAP`, `LARP_APU_AHEAD`, `LARP_OPUS`, `LARP_NATIVE_OPUS`, `LARP_ASYNC_OPUS`, `LARP_DSP_SIMD`, `LARP_AUDIO_TIMING` | how classic divides the work of the console's sound chip | not needed | S | `tequila-sound/crew.rs` |
+| `LARP_AUDIO_DEVICE_MS` | how far ahead the device plays | not needed | no effect in classic either: the engine plays through `ISpatialAudioClient` | `rinphetamin-sound` |
+| `LARP_XMA_HOLD_MS`, `LARP_XMA_REFILL`, `LARP_AUDIO_ASYNC`, `LARP_AUDIO_LOGICAL_CAP`, `LARP_APU_AHEAD`, `LARP_OPUS`, `LARP_NATIVE_OPUS`, `LARP_ASYNC_OPUS`, `LARP_DSP_SIMD`, `LARP_AUDIO_TIMING` | how classic divides the work of the console's sound chip | not needed | S | `rinphetamin-sound/crew.rs` |
 | `LARP_DS_TRIGGER_RUMBLE` | `wall`: another way for the triggers to shake | not needed | no effect in this build of classic either | `larp-hle/modules/gameinput/playstation.rs` |
-| `LARP_KEYS_ON_EVENT` | a key counts when its message comes | not needed | natively they do | `tequila-input/keys.rs` |
+| `LARP_KEYS_ON_EVENT` | a key counts when its message comes | not needed | natively they do | `rinphetamin-input/keys.rs` |
 
 ## Switches only classic reads, by area
 
@@ -183,10 +183,10 @@ The other 690. What a file's switches are for stands at its head; the reason is 
 
 ### Tests and tools: 155
 
-Not needed (**T**): what somebody looks for faults or measures with: tests, captures, replays, logs, counters. Native has its own (`LARP_SCENE`, `LARP_PC_RENDER_*`, `TEQUILA_TEST_*`, `render/slow.rs`, `render/crash.rs`).
+Not needed (**T**): what somebody looks for faults or measures with: tests, captures, replays, logs, counters. Native has its own (`LARP_SCENE`, `LARP_PC_RENDER_*`, `RSSTUDIO_TEST_*`, `render/slow.rs`, `render/crash.rs`).
 
-* `apps/larp/build.rs`: TEQUILA_NATIVE_DIR TEQUILA_NATIVE_LIST
-* `apps/larp/native/follow.rs`: TEQUILA_TEST_ASKS
+* `apps/larp/build.rs`: RSSTUDIO_NATIVE_DIR RSSTUDIO_NATIVE_LIST
+* `apps/larp/native/follow.rs`: RSSTUDIO_TEST_ASKS
 * `apps/larp/native/list.rs`: LIST_AGAINST LIST_FROM LIST_OUT
 * `apps/larp/run.rs`: PSO_CACHE_VERIFY
 * `apps/larp/title_opt.rs`: PRIORITY_SCAN_TEST_IMAGE RT_COLLECTOR_TEST_IMAGE TITLE_OPT_TEST_IMAGE
@@ -451,8 +451,8 @@ Same: the same files are compiled into native, so these are read there as well.
 
 * `apps/larp/native/window.rs`: OVERLAY_THEME
 * `larp-game/settings.rs`: DLSS_RR_SCALE
-* `larp-gpu/overlay/tequila_perf.rs`: TEQUILA_F9_PREVIEW_OUT
-* `larp-gpu/overlay/tequila_ui.rs`: TEQUILA_MENU_PREVIEW_OUT
+* `larp-gpu/overlay/studio_perf.rs`: RSSTUDIO_F9_PREVIEW_OUT
+* `larp-gpu/overlay/studio_ui.rs`: RSSTUDIO_MENU_PREVIEW_OUT
 
 ## Switches both read
 
@@ -488,4 +488,4 @@ TICK_HOLD_MARGIN_US TICK_HOLD_STEADY TICK_HOLD_TIMES TICK_HOLD_TURN TICK_HOLD_US
 TITLE_WATCHDOG TRACE_FOV TRACY_FINE TRACY_WAIT TRAFFIC_DENSITY TREES_ABOVE_RETAIL TREE_TESSELLATION_ALLOW TTAS_SPINFIX TTAS_SPIN_CAP TURN_LIMIT
 UI_PLANE_4K ULTRAWIDE UNFOCUSED_FPS UPSCALER UPSCALER_AHEAD UPSCALER_SANITIZE UPSCALER_SCALE VEHICLE_REPAIR_GUARD VEH_FREELIST_GUARD VEH_LOCK
 VEH_REALLOC_FREE VIEW_FINISH_GUARD VIGNETTE VOLUMETRICS_UNCLAMPED_ALLOW VRS_ALLOW VSYNC WEATHER_FIX WEATHER_LOCK_LIMIT XBOX_LED XESS_ALLOW_TEARING
-XESS_JITTER XESS_PATH XMA_PRIORITY XMA_SIMD TEQUILA_BUILD_ID TEQUILA_CLASSIC TEQUILA_SHARED TEQUILA_STARTER TEQUILA_TEST_COMPILES TEQUILA_TEST_PICTURE
+XESS_JITTER XESS_PATH XMA_PRIORITY XMA_SIMD RSSTUDIO_BUILD_ID RSSTUDIO_CLASSIC RSSTUDIO_SHARED RSSTUDIO_STARTER RSSTUDIO_TEST_COMPILES RSSTUDIO_TEST_PICTURE

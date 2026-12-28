@@ -6,7 +6,7 @@
 //! `LARP_JOINWAKE_5DF640=0|1` (default `1`): the same pre-wake when the main thread blocks in
 //! the descriptor wait at 0x1405df640 (its call of the title's `WaitForSingleObject` thunk).
 //!
-//! From Tequila (`crates/larp-hle/src/joinwake.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later): a standalone, byte-verified
+//! From R&S Studio (`crates/larp-hle/src/joinwake.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later): a standalone, byte-verified
 //! entry hook on `TaskGraph_WaitAndReset`. Only report mode or an explicit
 //! `LARP_JOIN_WAKE_MS` needs the end hook and per-join counters.
 //!

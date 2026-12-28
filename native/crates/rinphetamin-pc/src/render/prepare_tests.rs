@@ -7,7 +7,7 @@ use crate::render::pipelines::tests::compiled as program;
 use crate::render::testgpu::Gpu;
 
 /// The other process of [`another_process_compiles_what_is_missing`]: its folder.
-const OTHER: &str = "TEQUILA_TEST_COMPILES";
+const OTHER: &str = "RSSTUDIO_TEST_COMPILES";
 
 #[test]
 fn as_many_compile_as_there_is_memory_for() {
@@ -79,7 +79,7 @@ fn nothing_is_missing_only_for_what_was_looked_at() {
 
 #[test]
 fn ready_requires_the_windows_cache_it_recorded() {
-    const CHILD: &str = "TEQUILA_TEST_READY_CACHE";
+    const CHILD: &str = "RSSTUDIO_TEST_READY_CACHE";
     const FILE: &str = r"D3DSCache\abc\card_VEN_10DE.dxcache";
     if std::env::var_os(CHILD).is_none() {
         // Give only this test a private LOCALAPPDATA, without changing the environment of other tests.
@@ -138,8 +138,8 @@ fn what_says_that_nothing_is_missing_goes_first() {
 #[test]
 fn compiler_and_game_share_the_sampler_probe_with_either_cache() {
     use windows::core::Interface;
-    const CHILD: &str = "TEQUILA_TEST_CACHE_FOLDER";
-    const WINDOWS: &str = "TEQUILA_TEST_WINDOWS_CACHE";
+    const CHILD: &str = "RSSTUDIO_TEST_CACHE_FOLDER";
+    const WINDOWS: &str = "RSSTUDIO_TEST_WINDOWS_CACHE";
     const PROBE: &str = "LARP_PC_PREPARE_PROBE_DEV";
     let Some(gpu) = Gpu::get() else { return };
     if let Some(folder) = std::env::var_os(CHILD).map(PathBuf::from) {
@@ -321,7 +321,7 @@ fn what_is_wanted_most_goes_first_and_the_same_programs_not_at_once() {
 
 #[test]
 fn fast_is_default_only_in_the_compiler_and_zero_restores_the_original_path() {
-    const CHILD: &str = "TEQUILA_TEST_PREPARE_FAST";
+    const CHILD: &str = "RSSTUDIO_TEST_PREPARE_FAST";
     if let Ok(expected) = std::env::var(CHILD) {
         assert_eq!(fast(), expected != "stock");
         assert_eq!(lpt(), expected == "lpt");
@@ -833,7 +833,7 @@ fn another_process_compiles_what_is_missing() {
 #[test]
 fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
     use crate::render::broken::tests::{CRASHES, ONCE, TAKEN, crash_on_purpose};
-    const OF: &str = "TEQUILA_TEST_CRASHING";
+    const OF: &str = "RSSTUDIO_TEST_CRASHING";
     const ALL: u64 = 12;
     let Some(gpu) = Gpu::get() else { return };
     let open = |folder: &Path| Compiled::open(folder, compiled::card(&gpu.device).unwrap()).unwrap();
@@ -915,9 +915,9 @@ fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// What it costs to have the engine's pipelines compiled: one line for each of some of them, in the file `TEQUILA_TEST_COSTS`. For the order they are
+/// What it costs to have the engine's pipelines compiled: one line for each of some of them, in the file `RSSTUDIO_TEST_COSTS`. For the order they are
 /// compiled in, and for saying how long it takes. It tells nothing in a program the driver already keeps something for: start it under a new name.
-/// `TEQUILA_TEST_HOW`: `random` (so many as `TEQUILA_TEST_COUNT`), or `same` (some of each pixel program's, one after another).
+/// `RSSTUDIO_TEST_HOW`: `random` (so many as `RSSTUDIO_TEST_COUNT`), or `same` (some of each pixel program's, one after another).
 #[test]
 #[ignore = "a measurement"]
 fn what_a_pipeline_costs() {
@@ -944,9 +944,9 @@ fn what_a_pipeline_costs() {
         seed ^= seed << 17;
         (seed % n as u64) as usize
     };
-    let most: usize = variable("TEQUILA_TEST_COUNT").and_then(|n| n.parse().ok()).unwrap_or(1500);
+    let most: usize = variable("RSSTUDIO_TEST_COUNT").and_then(|n| n.parse().ok()).unwrap_or(1500);
     // Groups: the pipelines of one are compiled one after another.
-    let groups: Vec<Vec<usize>> = if variable("TEQUILA_TEST_HOW").as_deref() == Some("same") {
+    let groups: Vec<Vec<usize>> = if variable("RSSTUDIO_TEST_HOW").as_deref() == Some("same") {
         let mut of = std::collections::BTreeMap::<u64, Vec<usize>>::new();
         all.iter().enumerate().filter_map(|(i, p)| Some((p.pixel?, i))).for_each(|(p, i)| of.entry(p).or_default().push(i));
         let mut many: Vec<_> = of.into_values().filter(|g| g.len() >= 6).collect();
@@ -977,7 +977,7 @@ fn what_a_pipeline_costs() {
     });
     let lines = lock(&lines).join("\n");
     println!("{} compiled in {:.1} s with {threads} threads", lines.lines().count() - 1, began.elapsed().as_secs_f64());
-    if let Some(file) = variable("TEQUILA_TEST_COSTS") {
+    if let Some(file) = variable("RSSTUDIO_TEST_COSTS") {
         std::fs::write(file, lines).unwrap();
     }
     println!("kept beside it: {:?}", driver::files());

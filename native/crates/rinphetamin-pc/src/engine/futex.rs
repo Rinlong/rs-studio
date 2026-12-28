@@ -10,7 +10,7 @@
 //! sleeps, and one that got up by itself after [`SYSDEP_WAIT_TIMEOUT_MS`] says that it is awake: else a waker
 //! that counts would take it for a sleeper while it works.
 //!
-//! From Tequila (`apps/larp/src/hooks.rs`, `sysdep_futex`, and `thread_policy.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Its
+//! From R&S Studio (`apps/larp/src/hooks.rs`, `sysdep_futex`, and `thread_policy.rs`), after larp-more-better v0.6.3 (GPL-3.0-or-later). Its
 //! `LARP_PHASE_AWARE_SPIN` and `LARP_SYSDEP_RENDER_PARK` say how long a worker spins before it sleeps; that is `LARP_PC_JOB_LOOK` here (`jobs.rs`).
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
@@ -293,7 +293,7 @@ unsafe fn wake_workers(pool: usize, mut count: i32, opt: bool) {
 
 /// In place of the worker's `WaitForSingleObject(slot.event, INFINITE)` at
 /// `0x221C3B9` (`rcx` = the slot, from the call stub): a last look at the
-/// linked pool, then `WaitOnAddress` on the slot's awake word. (Tequila spins
+/// linked pool, then `WaitOnAddress` on the slot's awake word. (R&S Studio spins
 /// a moment on that word first, for as long as the render phase says. Here
 /// the worker has looked on already, `jobs.rs`.)
 extern "system" fn sysdep_worker_wait(slot: usize) {

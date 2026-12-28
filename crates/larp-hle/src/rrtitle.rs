@@ -36,7 +36,7 @@ pub(crate) fn parse_title_mode(value: Option<&str>) -> TitleMode {
         None | Some("" | "0" | "off") => TitleMode::Off,
         Some("beer") => TitleMode::Beer,
         Some(other @ ("hooks" | "full")) => {
-            tracing::warn!("LARP_RR_RAW_TITLE={other}: unsupported in Tequila (beer only); leaving off");
+            tracing::warn!("LARP_RR_RAW_TITLE={other}: unsupported in R&S Studio (beer only); leaving off");
             TitleMode::Off
         }
         Some(other) => {
@@ -255,7 +255,7 @@ fn bits(mask: u8, n: u8) -> String {
     (0..n).map(|i| if mask & 1 << i != 0 { '1' } else { '0' }).collect()
 }
 
-/// `route_pick` as Tequila's ultrawide patch leaves it at any output other than 1920x1080:
+/// `route_pick` as R&S Studio's ultrawide patch leaves it at any output other than 1920x1080:
 /// the `cmovne eax, ecx` at +0x7e9426 (FSR4 on Series S) is nopped so the pick is always 6,
 /// the FidelityFX route Beer needs anyway.
 const UW_ROUTE_PICK_AT: usize = 0x007E_9426 - 0x007E_93FB;

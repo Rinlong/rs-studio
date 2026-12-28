@@ -470,7 +470,7 @@ pub(crate) struct Submission {
     pub(crate) counts: Counts,
 }
 
-// Tequila's larp-gpu/src/queues.rs::compute_type. Keep the engine's independent
+// R&S Studio's larp-gpu/src/queues.rs::compute_type. Keep the engine's independent
 // fence timelines even when the dispatch queues and lists are direct.
 fn dispatch_type(value: Option<&str>) -> D3D12_COMMAND_LIST_TYPE {
     match value.map(str::trim) {
@@ -1953,7 +1953,7 @@ mod tests {
 
             pub(super) fn bench() -> Option<Bench> {
                 let b = Bench::new();
-                if std::env::var("TEQUILA_D3D_DEBUG").as_deref() == Ok("1") {
+                if std::env::var("RSSTUDIO_D3D_DEBUG").as_deref() == Ok("1") {
                     b.as_ref().expect("D3D12 test device").gpu.device.cast::<ID3D12InfoQueue>().expect("D3D12 debug layer");
                 }
                 b

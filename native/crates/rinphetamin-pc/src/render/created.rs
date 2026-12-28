@@ -15,10 +15,10 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 use super::desc::{Graphics, Input, Pipeline, Stage};
 
-/// The list of this PC (another one: `TEQUILA_TEST_LIST=<file>`).
+/// The list of this PC (another one: `RSSTUDIO_TEST_LIST=<file>`).
 #[cfg(test)]
 pub(crate) fn real() -> std::path::PathBuf {
-    std::env::var_os("TEQUILA_TEST_LIST").map_or_else(|| r"WORK\Larp\cache-native\pipelines\created-pipelines.bin".into(), Into::into)
+    std::env::var_os("RSSTUDIO_TEST_LIST").map_or_else(|| r"WORK\Larp\cache-native\pipelines\created-pipelines.bin".into(), Into::into)
 }
 
 pub(super) const TAG: &[u8; 8] = b"VICPSOS1";
@@ -200,7 +200,7 @@ pub(crate) fn pipelines(path: &Path) -> Result<Vec<Pipeline>, String> {
     list(&data).map(|l| l.0)
 }
 
-/// What the engine created on Tequila's own drives and the list beside the pack does not have: mostly programs that list knows, with another state
+/// What the engine created on R&S Studio's own drives and the list beside the pack does not have: mostly programs that list knows, with another state
 /// (depth test, blending, targets), which the engine creates in the middle of play and draws with at once. Each takes the driver 80 to 500 ms there. In
 /// the form of the list. (Written by the test `what_was_created_is_written_down_for_others`.)
 pub(super) const MET: &[u8] = include_bytes!("../met.bin");
@@ -394,12 +394,12 @@ fn a_listed_pipeline_is_read_as_the_engine_described_it() {
     assert!(pipeline(&record).err().unwrap().contains("type 77"));
 }
 
-/// Whether two lists come to the same pipelines for the renderer, by the names under which it keeps what the driver made of them: `TEQUILA_TEST_LISTS=<all>;<some>`,
+/// Whether two lists come to the same pipelines for the renderer, by the names under which it keeps what the driver made of them: `RSSTUDIO_TEST_LISTS=<all>;<some>`,
 /// where the first has to have every pipeline of the second.
 #[test]
 #[ignore = "needs two lists"]
 fn one_list_has_all_of_another() {
-    let lists = std::env::var("TEQUILA_TEST_LISTS").expect("TEQUILA_TEST_LISTS");
+    let lists = std::env::var("RSSTUDIO_TEST_LISTS").expect("RSSTUDIO_TEST_LISTS");
     let (all, some) = lists.split_once(';').expect("two files");
     let names = |path: &str| pipelines(Path::new(path)).unwrap().iter().map(|p| super::ahead::name_of(p, false)).collect::<std::collections::HashSet<_>>();
     let (all, some) = (names(all), names(some));
@@ -425,7 +425,7 @@ mod tests {
         assert!(all.len() > 80 && all.iter().all(|p| p.form == 0));
     }
 
-    /// `TEQUILA_TEST_KEPT`: folders of runs with `;` between, `TEQUILA_TEST_PACK`: the pack with its list. What they created, the list does not have and the
+    /// `RSSTUDIO_TEST_KEPT`: folders of runs with `;` between, `RSSTUDIO_TEST_PACK`: the pack with its list. What they created, the list does not have and the
     /// pack has the programs of goes into the file, with what stands there already.
     #[test]
     #[ignore = "writes a file of the source, from the lists runs of the game kept"]
@@ -434,7 +434,7 @@ mod tests {
         let pack = Pack::open(&real).unwrap();
         let known: HashSet<_> = pipelines(&real.with_extension("pipelines")).unwrap().iter().map(|p| name_of(p, false)).collect();
         let (mut out, mut seen) = (TAG.to_vec(), HashSet::new());
-        let folders = std::env::var("TEQUILA_TEST_KEPT").expect("folders of runs");
+        let folders = std::env::var("RSSTUDIO_TEST_KEPT").expect("folders of runs");
         let files = folders.split(';').map(|f| std::fs::read(Path::new(f).join(super::super::met::PIPELINES)).unwrap_or_default());
         for have in std::iter::once(MET.to_vec()).chain(files) {
             let mut r = Reader(have.strip_prefix(TAG).unwrap_or_default());

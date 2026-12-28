@@ -1,4 +1,4 @@
-//! Tequila's panels over the picture, for the native way to run the game: the F9 figures, the F10 menu, alerts and the pipelines' progress.
+//! R&S Studio's panels over the picture, for the native way to run the game: the F9 figures, the F10 menu, alerts and the pipelines' progress.
 //!
 //! What they look like, how they are painted and when an alert comes is not written twice: `overlay`'s parts are the very files of
 //! `crates/larp-gpu/src/overlay`, so that both ways show the same. Those files ask the renderer they were written for how things stand; the modules

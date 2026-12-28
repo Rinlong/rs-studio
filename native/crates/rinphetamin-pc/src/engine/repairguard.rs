@@ -21,7 +21,7 @@
 //!
 //! Off with `LARP_VEHICLE_REPAIR_GUARD=0`. RVAs are from the preferred base
 //! `0x140000000`; the first bytes of each function are checked before anything
-//! uses it. From Tequila (`crates/larp-hle/src/repairguard.rs`); its
+//! uses it. From R&S Studio (`crates/larp-hle/src/repairguard.rs`); its
 //! `LARP_TEST_REPAIR_MS`, a tool to see the jump, is not here.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};

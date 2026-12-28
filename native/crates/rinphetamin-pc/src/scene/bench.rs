@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn it_plays_in_a_copy_and_leaves_other_folders_alone() {
-        let root = std::env::temp_dir().join(format!("tequila-bench-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rsstudio-bench-{}", std::process::id()));
         let data = root.join("0000ABCD");
         std::fs::create_dir_all(data.join("saves/a")).unwrap();
         std::fs::write(data.join("saves/a/0"), "one").unwrap();

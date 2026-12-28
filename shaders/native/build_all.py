@@ -2,7 +2,7 @@
 
   python shaders/native/build_all.py --check
       Every program of BUILTIN_NATIVE (render/pack.rs) and every .dxil under
-      native/crates/tequila-pc/shaders needs a source, resolvable includes and a
+      native/crates/rinphetamin-pc/shaders needs a source, resolvable includes and a
       dxc command, and BUILD.md has to agree with them. No compiler is needed.
   python shaders/native/build_all.py --verify-compile NAME [NAME ...]
       Compile into a temporary directory and compare with the tracked program.
@@ -35,9 +35,9 @@ from build_wave21 import surface_barycentrics
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = "shaders/native"
-SHADERS = "native/crates/tequila-pc/shaders"
+SHADERS = "native/crates/rinphetamin-pc/shaders"
 OVERRIDES = SHADERS + "/native_overrides"
-PACK = "native/crates/tequila-pc/src/render/pack.rs"
+PACK = "native/crates/rinphetamin-pc/src/render/pack.rs"
 BUILD_MD = ROOT / SOURCES / "BUILD.md"
 BASE = "207a096c"
 DXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe"

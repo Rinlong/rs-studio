@@ -491,7 +491,7 @@ impl Pack {
         entry.read.get_or_init(|| {
             let mut read = Bindings::read(self.binding_bytes(entry))?;
             if (entry.hash, stage, entry.form) == (FOG_WHOLE, Stage::Compute, USUAL) && fog_targets_mended() && mend_fog_targets(&mut read) {
-                tracing::info!("PC renderer: the pack is of an older Tequila, whose fog program {FOG_WHOLE:016x} wrote six of its pictures into each other's places: mended");
+                tracing::info!("PC renderer: the pack is of an older R&S Studio, whose fog program {FOG_WHOLE:016x} wrote six of its pictures into each other's places: mended");
             }
             let of = if stage == Stage::Quad { Stage::Pixel } else { stage };
             if read.stage == of { Ok(Arc::new(read)) } else { Err(format!("its binding data is that of a {} program", name(read.stage))) }
@@ -634,9 +634,9 @@ pub(crate) mod tests {
     use super::super::bindings::tests::{Data, MESH, PIXEL, VERTEX};
     use super::*;
 
-    /// The pack of this PC, for the tests that go through all of it (another one: `TEQUILA_TEST_PACK=<file>`).
+    /// The pack of this PC, for the tests that go through all of it (another one: `RSSTUDIO_TEST_PACK=<file>`).
     pub(crate) fn real() -> PathBuf {
-        std::env::var_os("TEQUILA_TEST_PACK").map_or_else(|| PathBuf::from(r"WORK\Larp\bin-htest\shader-replace\native.pack"), PathBuf::from)
+        std::env::var_os("RSSTUDIO_TEST_PACK").map_or_else(|| PathBuf::from(r"WORK\Larp\bin-htest\shader-replace\native.pack"), PathBuf::from)
     }
 
     /// A pack to write: hash, stage, form, binding data, code.

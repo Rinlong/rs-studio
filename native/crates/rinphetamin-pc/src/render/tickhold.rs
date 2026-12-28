@@ -1,6 +1,6 @@
 //! Our own hold of the game's tick, in place of the driver's sleep (`docs/PC_RENDER.md`, "Reflex").
 //!
-//! From Tequila's `crates/larp-gpu/src/tickhold.rs` (GPL-3.0-or-later), whose rules and numbers these are. What is told of the card is not:
+//! From R&S Studio's `crates/larp-gpu/src/tickhold.rs` (GPL-3.0-or-later), whose rules and numbers these are. What is told of the card is not:
 //! a fence of its own follows the engine's batches and the presents on the graphics queue ([`sent`]).
 //!
 //! The driver's sleep ([`super::reflex`]) lets a tick begin so late that its

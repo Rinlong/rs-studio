@@ -3,7 +3,7 @@
 // an entry means); not part of the translator's identity (`crate::sources`): each
 // program's cache key takes what applies to it (`crate::emit::rules_for`).
 //
-// Completeness (wave 5K, the glasses/elevator stall hunt): `LARP_SITES_DERIVE=1 tequila
+// Completeness (wave 5K, the glasses/elevator stall hunt): `LARP_SITES_DERIVE=1 rsstudio
 // translate --list <game>/shaders.rpf` over the whole GTA VI corpus (26,503 containers, 26,084
 // programs) finds a node test (`image_bvh64_intersect_ray` / `image_bvh_intersect_ray`) in
 // exactly these 64 programs and in no other: no program walks a BVH in software for want of

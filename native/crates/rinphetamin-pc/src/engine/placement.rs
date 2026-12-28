@@ -3,10 +3,10 @@
 //! The engine lays its threads out for fourteen equal processors. A PC may have two kinds, and one of the slower ones is no place for a thread a frame
 //! waits for. So where the faster kind has fourteen processors or more, all of the game's threads stay on it, and Windows spreads them there. Of an
 //! AMD with two halves it is the half with the larger cache, or the first. Pipelines made ahead while one plays go to the others. Where the halves have
-//! twelve processors each (7900X, 7900X3D), the renderer's own threads go to the others too, as in Tequila. Where nothing is bound, the threads had
+//! twelve processors each (7900X, 7900X3D), the renderer's own threads go to the others too, as in R&S Studio. Where nothing is bound, the threads had
 //! better stay off slow cores that are away from the large cache (Intel's Core Ultra).
 //!
-//! - `LARP_CORES`, on what Tequila's names stand for here:
+//! - `LARP_CORES`, on what R&S Studio's names stand for here:
 //!   - `auto` or `ccd`: the above. `fast`: the same without the second half of an AMD, which stays idle.
 //!   - `split` (AMD with two halves): the engine's threads on one half, even one of twelve processors, and the renderer's own, with the work that can wait,
 //!     on the other.
@@ -24,7 +24,7 @@
 //! The engine gives its workers more than its threads that draw, which on the console have processors of their own. Here workers push them aside in the
 //! middle of a list. So those that draw stand highest, and the workers as everybody else. (`LARP_RECORD_SIDE=0`, "Render thread priority boost".)
 //!
-//! From Tequila (`crates/larp-hle/src/modules/placement.rs`, after larp-more-better and MiniXS, GPL-3.0-or-later).
+//! From R&S Studio (`crates/larp-hle/src/modules/placement.rs`, after larp-more-better and MiniXS, GPL-3.0-or-later).
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::OnceLock;

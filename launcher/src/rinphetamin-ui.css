@@ -3,9 +3,9 @@
  * ============================================================================ */
 
 :root {
-  --teq-header-h: 52px;
-  --teq-gutter: clamp(24px, 5vw, 128px);
-  --teq-max: 1760px;
+  --studio-header-h: 52px;
+  --studio-gutter: clamp(24px, 5vw, 128px);
+  --studio-max: 1760px;
 }
 
 /* The pointer light, in the box of each lit surface. Written by liquid-glass.ts;
@@ -18,7 +18,7 @@
  *    data-mode: film = solid chrome, ink = written by hand, still = no motion
  * ------------------------------------------------------------------------ */
 
-.teq-splash {
+.studio-splash {
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -34,29 +34,29 @@
 
 /* From its first picture on, the canvas covers everything by itself; it turns
    transparent while the logo flies to its place on the page. */
-.teq-splash.is-live {
+.studio-splash.is-live {
   background: none;
 }
 
-.teq-splash.is-leaving,
-.teq-splash.is-skip {
+.studio-splash.is-leaving,
+.studio-splash.is-skip {
   opacity: 0;
   pointer-events: none;
 }
 
-.teq-splash.is-leaving {
+.studio-splash.is-leaving {
   transition: opacity 0.2s ease-out;
 }
 
-.teq-splash.is-skip {
+.studio-splash.is-skip {
   transition: opacity 0.14s ease-out;
 }
 
-.teq-splash:is([data-mode="ink"], [data-mode="still"]).is-leaving {
+.studio-splash:is([data-mode="ink"], [data-mode="still"]).is-leaving {
   transition-duration: 0.36s;
 }
 
-.teq-splash-film {
+.studio-splash-film {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -64,12 +64,12 @@
 }
 
 /* The flat logo waits for the solid one. */
-.teq-shell:has(> .teq-splash[data-land="hero"]) .teq-hero-logo,
-.teq-shell:has(> .teq-splash[data-land="brand"]) .brand-logo-img {
+.studio-shell:has(> .studio-splash[data-land="hero"]) .studio-hero-logo,
+.studio-shell:has(> .studio-splash[data-land="brand"]) .brand-logo-img {
   opacity: 0;
 }
 
-.teq-splash-skip {
+.studio-splash-skip {
   position: absolute;
   bottom: max(22px, 3.4vh);
   z-index: 2;
@@ -78,67 +78,67 @@
   letter-spacing: 0.01em;
   text-shadow: 0 1px 10px rgb(4 6 14 / 0.9);
   opacity: 0;
-  animation: teqFadeIn 0.3s ease 0.15s forwards;
+  animation: studioFadeIn 0.3s ease 0.15s forwards;
 }
 
-.teq-splash.is-landing .teq-splash-skip {
+.studio-splash.is-landing .studio-splash-skip {
   animation: none;
   opacity: 0;
 }
 
 /* Fallbacks: the flat picture in front of the blurred stage */
-.teq-splash-backdrop {
+.studio-splash-backdrop {
   position: absolute;
   inset: -24px;
   background: center 45% / cover no-repeat;
   opacity: 0;
   filter: blur(18px) saturate(1.15) brightness(0.42);
-  animation: teqFadeIn 0.9s ease forwards;
+  animation: studioFadeIn 0.9s ease forwards;
 }
 
-.teq-splash-vignette {
+.studio-splash-vignette {
   position: absolute;
   inset: 0;
   background: radial-gradient(ellipse 72% 64% at 50% 48%, rgb(7 8 15 / 0.2) 0%, rgb(5 6 11 / 0.8) 72%, rgb(4 5 10 / 0.95) 100%);
 }
 
-.teq-splash-still,
-.teq-splash-svg {
+.studio-splash-still,
+.studio-splash-svg {
   position: relative;
   z-index: 1;
   width: min(560px, 62vw);
   height: auto;
 }
 
-.teq-splash-still {
+.studio-splash-still {
   opacity: 0;
-  animation: teqFadeIn 0.4s ease forwards;
+  animation: studioFadeIn 0.4s ease forwards;
 }
 
-.teq-splash-stage {
+.studio-splash-stage {
   position: relative;
   z-index: 1;
   display: grid;
   place-items: center;
 }
 
-.teq-splash-glow {
+.studio-splash-glow {
   position: absolute;
   inset: -18% -12%;
   background: radial-gradient(ellipse at center, rgb(255 116 190 / 0.24) 0%, rgb(59 130 246 / 0.13) 42%, transparent 70%);
   opacity: 0;
-  animation: teqFadeIn 1.1s ease 0.12s forwards;
+  animation: studioFadeIn 1.1s ease 0.12s forwards;
 }
 
-.teq-splash-svg {
+.studio-splash-svg {
   overflow: visible;
-  animation: teqSettle 1.9s var(--ease-out) forwards;
+  animation: studioSettle 1.9s var(--ease-out) forwards;
 }
 
 .sig-stroke {
   stroke-dasharray: 104;
   stroke-dashoffset: 104;
-  animation: teqWrite 0.19s cubic-bezier(0.3, 0.04, 0.26, 1) forwards;
+  animation: studioWrite 0.19s cubic-bezier(0.3, 0.04, 0.26, 1) forwards;
 }
 
 .sig-t-bar { animation-delay: 0.04s; }
@@ -155,7 +155,7 @@
 .sig-i-dot,
 .sig-final-fill {
   opacity: 0;
-  animation: teqFadeIn 0.12s ease-out 1.445s forwards;
+  animation: studioFadeIn 0.12s ease-out 1.445s forwards;
 }
 
 .sig-final-fill {
@@ -163,15 +163,15 @@
   animation-delay: 1.82s;
 }
 
-@keyframes teqWrite {
+@keyframes studioWrite {
   to { stroke-dashoffset: 0; }
 }
 
-@keyframes teqSettle {
+@keyframes studioSettle {
   from { transform: scale(0.955); }
 }
 
-@keyframes teqFadeIn {
+@keyframes studioFadeIn {
   to { opacity: 1; }
 }
 
@@ -179,7 +179,7 @@
  * 1. Stage and frame
  * ------------------------------------------------------------------------ */
 
-.teq-shell {
+.studio-shell {
   position: relative;
   isolation: isolate;
   display: flex;
@@ -192,8 +192,8 @@
 }
 
 /* Subtle top-edge architectural hairline */
-:root[data-theme="ps5pro"] .teq-shell::before,
-:root[data-theme="sunset"] .teq-shell::before {
+:root[data-theme="ps5pro"] .studio-shell::before,
+:root[data-theme="sunset"] .studio-shell::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -204,7 +204,7 @@
   pointer-events: none;
 }
 
-.teq-shell .workspace {
+.studio-shell .workspace {
   position: relative;
   display: flex;
   flex: 1;
@@ -216,12 +216,12 @@
 
 /* Vice: the picture of the cover (cinema-stage.jpg, set by main.ts) lies across
    the top and melts into the night of the page. It stands still. */
-.teq-cinema-stage {
+.studio-cinema-stage {
   display: none;
 }
 
-:root[data-theme="ps5pro"] .teq-cinema-stage,
-:root[data-theme="sunset"] .teq-cinema-stage {
+:root[data-theme="ps5pro"] .studio-cinema-stage,
+:root[data-theme="sunset"] .studio-cinema-stage {
   --melt: linear-gradient(180deg, #000 0%, #000 42%, rgb(0 0 0 / 0.58) 68%, rgb(0 0 0 / 0.14) 88%, transparent 100%);
   position: absolute;
   inset: 0 0 auto;
@@ -237,14 +237,14 @@
   transition: height 0.26s var(--ease-out), opacity 0.26s ease;
 }
 
-:root[data-theme="ps5pro"] .teq-shell:not([data-tab="Play"]) .teq-cinema-stage,
-:root[data-theme="sunset"] .teq-shell:not([data-tab="Play"]) .teq-cinema-stage {
+:root[data-theme="ps5pro"] .studio-shell:not([data-tab="Play"]) .studio-cinema-stage,
+:root[data-theme="sunset"] .studio-shell:not([data-tab="Play"]) .studio-cinema-stage {
   height: 200px;
   opacity: 0.62;
 }
 
 /* Darker on the side of the text */
-.teq-cinema-stage::after {
+.studio-cinema-stage::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -252,7 +252,7 @@
 }
 
 /* Scrolling content */
-.teq-shell .canvas {
+.studio-shell .canvas {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -261,25 +261,25 @@
   scrollbar-gutter: stable;
 }
 
-.teq-shell .canvas-inner {
+.studio-shell .canvas-inner {
   display: flex;
   flex-direction: column;
   gap: 18px;
   width: 100%;
-  max-width: calc(var(--teq-max) + 2 * var(--teq-gutter));
+  max-width: calc(var(--studio-max) + 2 * var(--studio-gutter));
   min-height: 100%;
   margin: 0 auto;
-  padding: 0 var(--teq-gutter) 28px;
+  padding: 0 var(--studio-gutter) 28px;
 }
 
-.teq-shell #pane {
+.studio-shell #pane {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
-.teq-shell #pane > * {
+.studio-shell #pane > * {
   flex: 1;
 }
 
@@ -319,7 +319,7 @@
   color: var(--fg-muted);
 }
 
-.teq-shell :where(.quick-card, .card, .shader-drawer, .onboarding-card, .console-surface, .runtimes-header-bar, .notice, .update-banner, .callout, .kb-toolbar, .settings-content > .flat-rows, .settings-content > .adv-section) {
+.studio-shell :where(.quick-card, .card, .shader-drawer, .onboarding-card, .console-surface, .runtimes-header-bar, .notice, .update-banner, .callout, .kb-toolbar, .settings-content > .flat-rows, .settings-content > .adv-section) {
   --body: var(--fill-rows);
   border: 1px solid transparent;
   border-radius: var(--rad-l);
@@ -333,7 +333,7 @@
   backdrop-filter: var(--blur);
 }
 
-.teq-shell :where(.quick-card, .shader-drawer, .onboarding-card) {
+.studio-shell :where(.quick-card, .shader-drawer, .onboarding-card) {
   --body: var(--fill-card);
 }
 
@@ -353,7 +353,7 @@
   grid-template-columns: auto 1fr auto;
   align-items: stretch;
   gap: 18px;
-  height: var(--teq-header-h);
+  height: var(--studio-header-h);
   padding: 0 0 0 20px;
   background: var(--header);
   user-select: none;
@@ -460,7 +460,7 @@
    the chosen option in every segmented control. Placed by liquid-glass.ts; only
    the transform glides, so nothing is laid out again. */
 .top-tab-glass,
-.teq-shell .seg-glass-thumb {
+.studio-shell .seg-glass-thumb {
   position: absolute;
   z-index: 0;
   left: 0;
@@ -475,12 +475,12 @@
 }
 
 .top-tab-glass.is-on,
-.teq-shell .seg-glass-thumb.is-on {
+.studio-shell .seg-glass-thumb.is-on {
   opacity: 1;
 }
 
 .top-tab-glass.is-moving,
-.teq-shell .seg-glass-thumb.is-moving {
+.studio-shell .seg-glass-thumb.is-moving {
   transition: transform 0.26s var(--ease-out);
 }
 
@@ -759,7 +759,7 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
  * 3. Controls
  * ------------------------------------------------------------------------ */
 
-.teq-shell :focus-visible,
+.studio-shell :focus-visible,
 .palette-drawer :focus-visible {
   outline: 2px solid var(--accent-hi);
   outline-offset: 2px;
@@ -890,7 +890,7 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
 
 /* Segmented control: a dark well and one piece that glides under the chosen
    option: polished glass on Vice, the accent on the other themes. */
-.teq-shell .segmented {
+.studio-shell .segmented {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -904,7 +904,7 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
   box-shadow: var(--track-rim);
 }
 
-.teq-shell .seg-btn {
+.studio-shell .seg-btn {
   position: relative;
   z-index: 1;
   display: inline-flex;
@@ -923,38 +923,38 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
   transition: color var(--t-fast), background-color var(--t-fast), transform var(--t-fast);
 }
 
-.teq-shell .seg-btn:hover:not(:disabled, [aria-pressed="true"]) {
+.studio-shell .seg-btn:hover:not(:disabled, [aria-pressed="true"]) {
   background: var(--track-option-hi);
   color: var(--track-fg-hi);
 }
 
-.teq-shell .seg-btn:active:not(:disabled) {
+.studio-shell .seg-btn:active:not(:disabled) {
   transform: scale(0.96);
 }
 
-.teq-shell .seg-btn:focus-visible {
+.studio-shell .seg-btn:focus-visible {
   outline-offset: -2px;
 }
 
-.teq-shell .seg-btn[aria-pressed="true"] {
+.studio-shell .seg-btn[aria-pressed="true"] {
   color: var(--thumb-fg);
   font-weight: 700;
 }
 
-.teq-shell .seg-btn:disabled:not([aria-pressed="true"]) {
+.studio-shell .seg-btn:disabled:not([aria-pressed="true"]) {
   opacity: 0.5;
 }
 
 /* Nothing to choose for now: the whole control fades */
-.teq-shell .segmented:not(:has(.seg-btn:enabled)) {
+.studio-shell .segmented:not(:has(.seg-btn:enabled)) {
   opacity: 0.5;
 }
 
-.teq-shell .segmented:not(:has(.seg-btn:enabled)) .seg-btn {
+.studio-shell .segmented:not(:has(.seg-btn:enabled)) .seg-btn {
   opacity: 1;
 }
 
-.teq-shell .seg-glass-thumb {
+.studio-shell .seg-glass-thumb {
   top: 3px;
   bottom: 3px;
   border: 1px solid transparent;
@@ -962,25 +962,25 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
 }
 
 /* Without the gliding piece the chosen option carries the glass itself. */
-.teq-shell .seg-glass-thumb,
-.teq-shell .segmented:not(.has-glass-thumb) .seg-btn[aria-pressed="true"],
-html[data-game-running="true"] .teq-shell .segmented .seg-btn[aria-pressed="true"] {
+.studio-shell .seg-glass-thumb,
+.studio-shell .segmented:not(.has-glass-thumb) .seg-btn[aria-pressed="true"],
+html[data-game-running="true"] .studio-shell .segmented .seg-btn[aria-pressed="true"] {
   background: var(--thumb);
   box-shadow: var(--thumb-shadow);
 }
 
 /* Brighter while it glides */
-.teq-shell .seg-glass-thumb.is-moving::after {
+.studio-shell .seg-glass-thumb.is-moving::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 6px;
   background: var(--thumb-flash);
   opacity: 0;
-  animation: teqFlash 0.36s ease-out;
+  animation: studioFlash 0.36s ease-out;
 }
 
-@keyframes teqFlash {
+@keyframes studioFlash {
   from { opacity: 1; }
 }
 
@@ -1226,7 +1226,7 @@ input.range:hover::-webkit-slider-thumb {
 .engine-state,
 .mfg-status,
 .exp-badge,
-.teq-engine-badge,
+.studio-engine-badge,
 .readiness-pill,
 .runtime-tag,
 .verify-badge,
@@ -1268,7 +1268,7 @@ input.range:hover::-webkit-slider-thumb {
   background: currentColor;
 }
 
-:is(.teq-engine-badge, .readiness-pill, .verify-badge) .dot {
+:is(.studio-engine-badge, .readiness-pill, .verify-badge) .dot {
   width: 7px;
   height: 7px;
 }
@@ -1314,7 +1314,7 @@ input.range:hover::-webkit-slider-thumb {
 }
 
 /* The engine at work: a square badge as high as the button beside it */
-.teq-engine-badge {
+.studio-engine-badge {
   --tone: var(--live-ink);
   --tone-fill: var(--live-soft);
   min-height: 32px;
@@ -1348,18 +1348,18 @@ input.range:hover::-webkit-slider-thumb {
  * 4. Play
  * ------------------------------------------------------------------------ */
 
-.teq-hero {
+.studio-hero {
   position: relative;
   flex: none;
 }
 
-/* The picture lies behind the whole page (.teq-cinema-stage), not in a box */
-.teq-hero-bg,
-.teq-hero-scrim {
+/* The picture lies behind the whole page (.studio-cinema-stage), not in a box */
+.studio-hero-bg,
+.studio-hero-scrim {
   display: none;
 }
 
-.teq-hero-content {
+.studio-hero-content {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1368,7 +1368,7 @@ input.range:hover::-webkit-slider-thumb {
   padding: clamp(10px, 2vh, 34px) 0 clamp(10px, 1.8vh, 30px);
 }
 
-.teq-hero-left {
+.studio-hero-left {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1377,7 +1377,7 @@ input.range:hover::-webkit-slider-thumb {
   max-width: 100%;
 }
 
-.teq-hero-logo {
+.studio-hero-logo {
   display: block;
   width: auto;
   height: clamp(92px, 18.5vh, 300px);
@@ -1387,13 +1387,13 @@ input.range:hover::-webkit-slider-thumb {
   pointer-events: none;
 }
 
-.teq-hero-fallback {
+.studio-hero-fallback {
   display: none;
   color: var(--fg);
   font: 400 clamp(64px, 12vh, 170px)/1.1 var(--font-script);
 }
 
-.teq-hero-copy {
+.studio-hero-copy {
   min-width: 0;
 }
 
@@ -1450,7 +1450,7 @@ input.range:hover::-webkit-slider-thumb {
 
 .hero-status-pill:has(#rail-status-dot:is(.live, .danger)),
 .hero-status-pill:has(.live-chip:not([hidden])),
-.teq-shell:not([data-tab="Play"]) .hero-status-pill:has(#rail-status-dot.warn) {
+.studio-shell:not([data-tab="Play"]) .hero-status-pill:has(#rail-status-dot.warn) {
   display: inline-flex;
 }
 
@@ -1473,19 +1473,19 @@ input.range:hover::-webkit-slider-thumb {
   display: none;
 }
 
-.teq-shell[data-tab="Play"] .teq-hero-left:has(#rail-status-dot:is(.live, .danger)) .page-meta {
+.studio-shell[data-tab="Play"] .studio-hero-left:has(#rail-status-dot:is(.live, .danger)) .page-meta {
   display: none;
 }
 
 /* Actions */
-.teq-hero-actions {
+.studio-hero-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
-.btn.teq-play-cta {
+.btn.studio-play-cta {
   min-width: 224px;
   height: 50px;
   padding: 0 14px;
@@ -1495,11 +1495,11 @@ input.range:hover::-webkit-slider-thumb {
   transition: transform 0.16s var(--ease-out), box-shadow 0.22s ease, background-color 0.18s ease, color var(--t-fast);
 }
 
-.btn.teq-play-cta:hover:not(:disabled) {
+.btn.studio-play-cta:hover:not(:disabled) {
   color: var(--main-fg-hi);
 }
 
-.teq-play-cta svg {
+.studio-play-cta svg {
   flex: none;
   width: 15px;
   height: 15px;
@@ -1507,30 +1507,30 @@ input.range:hover::-webkit-slider-thumb {
 }
 
 /* While something runs, the same button stops it. Vice keeps its light on it. */
-:root:not([data-theme="sunset"]) .btn.primary.teq-play-cta.is-running {
+:root:not([data-theme="sunset"]) .btn.primary.studio-play-cta.is-running {
   background: color-mix(in srgb, var(--danger) 13%, var(--sheet-base));
   box-shadow: inset 0 0 0 1.5px var(--danger);
   color: var(--fg);
 }
 
-:root:not([data-theme="sunset"]) .btn.primary.teq-play-cta.is-running:hover:not(:disabled) {
+:root:not([data-theme="sunset"]) .btn.primary.studio-play-cta.is-running:hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 26%, var(--sheet-base));
 }
 
-.btn.primary.teq-play-cta:disabled {
+.btn.primary.studio-play-cta:disabled {
   background: color-mix(in srgb, var(--fg) 9%, var(--sheet-base));
   box-shadow: none;
   color: var(--text-2);
   opacity: 1;
 }
 
-:root[data-theme="sunset"] .btn.primary.teq-play-cta:disabled {
+:root[data-theme="sunset"] .btn.primary.studio-play-cta:disabled {
   background: var(--main);
   color: var(--main-fg);
   opacity: 0.55;
 }
 
-.btn.teq-shaders-btn {
+.btn.studio-shaders-btn {
   height: 50px;
   padding: 0 20px;
   border-radius: 11px;
@@ -1542,18 +1542,18 @@ input.range:hover::-webkit-slider-thumb {
   letter-spacing: 0.08em;
 }
 
-.btn.teq-shaders-btn:hover:not(:disabled) {
+.btn.studio-shaders-btn:hover:not(:disabled) {
   background: #19224d;
   color: #fff;
 }
 
-:root:is([data-theme="paper"], [data-theme="chalk"]) .btn.teq-shaders-btn {
+:root:is([data-theme="paper"], [data-theme="chalk"]) .btn.studio-shaders-btn {
   background: var(--surface);
   box-shadow: none;
   color: var(--fg);
 }
 
-:root:is([data-theme="paper"], [data-theme="chalk"]) .btn.teq-shaders-btn:hover:not(:disabled) {
+:root:is([data-theme="paper"], [data-theme="chalk"]) .btn.studio-shaders-btn:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
@@ -1856,38 +1856,38 @@ button.fact-item:hover {
 }
 
 /* Other tabs: the title leads, Play is the same button in small */
-.teq-shell:not([data-tab="Play"]) .teq-hero {
+.studio-shell:not([data-tab="Play"]) .studio-hero {
   min-height: 0;
   padding: 18px 0 2px;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-hero-content {
+.studio-shell:not([data-tab="Play"]) .studio-hero-content {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 16px 32px;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-hero-brand,
-.teq-shell:not([data-tab="Play"]) .teq-shaders-btn {
+.studio-shell:not([data-tab="Play"]) .studio-hero-brand,
+.studio-shell:not([data-tab="Play"]) .studio-shaders-btn {
   display: none;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-hero-left {
+.studio-shell:not([data-tab="Play"]) .studio-hero-left {
   flex: 1 1 320px;
   min-width: 0;
 }
 
-.teq-shell:not([data-tab="Play"]) .page-meta {
+.studio-shell:not([data-tab="Play"]) .page-meta {
   margin-top: 4px;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-hero-actions {
+.studio-shell:not([data-tab="Play"]) .studio-hero-actions {
   flex: none;
   margin: 0;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-play-cta {
+.studio-shell:not([data-tab="Play"]) .studio-play-cta {
   min-width: 110px;
   height: 36px;
   padding: 0 18px;
@@ -1896,7 +1896,7 @@ button.fact-item:hover {
   letter-spacing: 0.14em;
 }
 
-.teq-shell:not([data-tab="Play"]) .teq-play-cta:disabled {
+.studio-shell:not([data-tab="Play"]) .studio-play-cta:disabled {
   display: none;
 }
 
@@ -1917,7 +1917,7 @@ button.fact-item:hover {
   min-width: 0;
 }
 
-.teq-shell :is(.card, .flat-rows, .adv-section) {
+.studio-shell :is(.card, .flat-rows, .adv-section) {
   overflow: hidden;
 }
 
@@ -1989,7 +1989,7 @@ button.fact-item:hover {
 }
 
 /* Paths and file names in a sentence */
-.teq-shell :is(.setting-desc, .empty-state, .vodka-report-banner) code {
+.studio-shell :is(.setting-desc, .empty-state, .vodka-report-banner) code {
   padding: 0;
   border: 0;
   background: none;
@@ -2020,18 +2020,18 @@ button.fact-item:hover {
 
 /* The two boxes fade into each other over twelve pixels and have no blur: at 115
    or 125 % a blurred edge falls between two pixels and shows as a line. */
-.teq-shell :is(.runtimes-header-bar:has(+ .card), .runtimes-header-bar + .card) {
+.studio-shell :is(.runtimes-header-bar:has(+ .card), .runtimes-header-bar + .card) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-.teq-shell .runtimes-header-bar:has(+ .card) {
+.studio-shell .runtimes-header-bar:has(+ .card) {
   border-bottom-width: 0;
   border-radius: var(--rad-l) var(--rad-l) 0 0;
   mask-image: linear-gradient(0deg, transparent, rgb(0 0 0 / 0.7) 6px, #000 12px);
 }
 
-.teq-shell .runtimes-header-bar + .card {
+.studio-shell .runtimes-header-bar + .card {
   position: relative;
   margin-top: -30px;
   padding-top: 12px;
@@ -2174,7 +2174,7 @@ button.fact-item:hover {
   scrollbar-width: none;
 }
 
-.teq-shell .underline-tabs::-webkit-scrollbar {
+.studio-shell .underline-tabs::-webkit-scrollbar {
   display: none;
 }
 
@@ -2234,7 +2234,7 @@ button.fact-item:hover {
   }
 }
 
-.teq-shell .underline-tab:focus-visible {
+.studio-shell .underline-tab:focus-visible {
   border-radius: var(--rad-s);
   outline-offset: -3px;
 }
@@ -2464,7 +2464,7 @@ button.fact-item:hover {
   cursor: pointer;
 }
 
-.teq-shell .adv-disclosure > summary:focus-visible {
+.studio-shell .adv-disclosure > summary:focus-visible {
   border-radius: var(--rad-l);
   outline-offset: -3px;
 }
@@ -2562,7 +2562,7 @@ button.fact-item:hover {
 }
 
 /* About */
-.teq-shell .settings-content > .about-section {
+.studio-shell .settings-content > .about-section {
   padding-bottom: 18px;
 }
 
@@ -2615,7 +2615,7 @@ button.fact-item:hover {
   margin: 0;
 }
 
-.teq-shell :is(.callout, .notice, .update-banner) {
+.studio-shell :is(.callout, .notice, .update-banner) {
   background:
     var(--note) padding-box,
     var(--body) padding-box,
@@ -3004,7 +3004,7 @@ button.fact-item:hover {
   color: var(--danger-ink);
 }
 
-.teq-shell :is(.kb-pill-key, .kb-pill-remove):focus-visible {
+.studio-shell :is(.kb-pill-key, .kb-pill-remove):focus-visible {
   border-radius: var(--rad-s);
   outline-offset: -2px;
 }
@@ -3203,13 +3203,13 @@ button.fact-item:hover {
 }
 
 /* Console: the log fills the window and scrolls by itself */
-.teq-shell .canvas.is-console .canvas-inner {
+.studio-shell .canvas.is-console .canvas-inner {
   height: max(100%, 480px);
   min-height: 0;
   padding-bottom: 22px;
 }
 
-.teq-shell .canvas.is-console #pane {
+.studio-shell .canvas.is-console #pane {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -3307,7 +3307,7 @@ button.fact-item:hover {
   gap: 8px;
 }
 
-.teq-shell .console-surface {
+.studio-shell .console-surface {
   --body: var(--fill-solid);
   position: relative;
   display: flex;
@@ -3328,7 +3328,7 @@ button.fact-item:hover {
   user-select: text;
 }
 
-.teq-shell .console-output:focus-visible {
+.studio-shell .console-output:focus-visible {
   border-radius: calc(var(--rad-l) - 1px);
   outline-offset: -2px;
 }
@@ -3429,7 +3429,7 @@ button.fact-item:hover {
 }
 
 .drawer-head {
-  height: var(--teq-header-h);
+  height: var(--studio-header-h);
   padding: 0 12px 0 20px;
 }
 
@@ -3777,7 +3777,7 @@ button.fact-item:hover {
 /* A game runs: the launcher stands perfectly still behind it. No animation, no
    transition, no light and no blur, so that nothing has to be drawn again.
    The endless movements are named one by one: pulse-dot, progress-slide and
-   tequila-update-slide (style.css), and the splash (here). */
+   rs-update-slide (style.css), and the splash (here). */
 html:root[data-game-running="true"] {
   --sheet: var(--sheet-solid);
   --sheet-alpha: 0.96;
@@ -3791,7 +3791,7 @@ html[data-game-running="true"] *::after {
   transition: none !important;
 }
 
-html[data-game-running="true"] :is(.dot.live, .progress-fill, .update-banner-fill, .teq-splash, .teq-splash *) {
+html[data-game-running="true"] :is(.dot.live, .progress-fill, .update-banner-fill, .studio-splash, .studio-splash *) {
   animation: none !important;
 }
 
@@ -3801,7 +3801,7 @@ html[data-game-running="true"] :is(.progress-track, .update-banner-track).indete
   opacity: 0.45;
 }
 
-html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) {
+html[data-game-running="true"] :is(.top-tab-glass, .studio-shell .seg-glass-thumb) {
   display: none;
 }
 
@@ -3876,7 +3876,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   color: transparent;
 }
 
-:root[data-theme="ps5pro"] .btn.primary.teq-play-cta:disabled {
+:root[data-theme="ps5pro"] .btn.primary.studio-play-cta:disabled {
   background: var(--main);
   color: var(--main-fg);
   opacity: 0.55;
@@ -4429,7 +4429,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   color: #fbbf24;
 }
 
-.teq-shell .callout.rs-defender-callout {
+.studio-shell .callout.rs-defender-callout {
   --tint: #f59e0b;
   --body: #141720;
   border-color: rgb(245 158 11 / 0.34);
@@ -4440,7 +4440,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   gap: 12px;
 }
 
-.teq-shell .callout.rs-defender-callout .callout-body {
+.studio-shell .callout.rs-defender-callout .callout-body {
   flex: 0 0 auto;
   width: 100%;
 }
@@ -4521,7 +4521,7 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   object-fit: contain;
 }
 
-.teq-hero-logo {
+.studio-hero-logo {
   max-height: 76px;
   width: auto;
   object-fit: contain;

@@ -2259,7 +2259,7 @@ pub fn on_frame_thread(start: fn()) {
 static ON_BACKGROUND_THREAD: OnceLock<fn(bool)> = OnceLock::new();
 static FRAME_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-// Scheduling and hitch counters adapted from recompdev/tequila v0.1.0
+// Scheduling and hitch counters adapted from recompdev v0.1.0
 // (GPL-3.0). Keep the callbacks here so the GPU crate stays independent of HLE.
 /// Sets what background worker threads call to bind (`true`) or unbind (`false`)
 /// onto non-frame cores (E-cores on Intel hybrid CPUs).
@@ -8903,7 +8903,7 @@ struct CopyDependencies {
 }
 
 /// `LARP_FENCE_PATHS` (off by default; `1` turns it on): [`CopyDependencies`].
-/// Tequila keeps it opt-in: the Whiskey analysis ranks narrowed queue waits
+/// R&S Studio keeps it opt-in: the Whiskey analysis ranks narrowed queue waits
 /// among the small-gain, high-risk changes, and it was never measured here.
 fn fence_paths() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -17676,7 +17676,7 @@ impl HostList {
 
     /// Overlays the layouts left by this closed predecessor in the same
     /// submission (`crate::rrraw`).
-    #[allow(dead_code)] // Beer RR: used by the surface guide layers, not wired in Tequila
+    #[allow(dead_code)] // Beer RR: used by the surface guide layers, not wired in R&S Studio
     pub(crate) fn raw_surface_prefix_layouts(&self, views: &mut crate::rrraw::guides::surfaces::PrefixLayouts) {
         if !self.has_dirty(DIRTY_ENTRIES) {
             return;

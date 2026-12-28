@@ -6,7 +6,7 @@
 //! barriers (zero `larp-shader` edits).
 //!
 //! Adapted from larp-more-better v0.7.0 (`crates/larp-gpu/src/dlss/mask_combine.rs`,
-//! commit 862f596), GPL-3.0-or-later. Tequila runs it only when the title hands a
+//! commit 862f596), GPL-3.0-or-later. R&S Studio runs it only when the title hands a
 //! distinct transparency/composition mask; a reactive mask alone is bound as before.
 //! `LARP_DLSS_MASK_COMBINE=0` (or `off`, `false`, `no`) binds the raw reactive mask.
 

@@ -21,7 +21,7 @@ use crate::{achievements, advice, engine, impulse, mods, panels, player, render,
 /// `large`: the bytes in large pages that our allocator has.
 pub fn begin(large: Option<usize>) -> usize {
     larp_core::logging::init();
-    tracing::info!("the game's PC version, build {}", option_env!("TEQUILA_BUILD_ID").unwrap_or("dev"));
+    tracing::info!("the game's PC version, build {}", option_env!("RSSTUDIO_BUILD_ID").unwrap_or("dev"));
     if let Some(bytes) = large {
         tracing::info!("our own allocator has {} MiB in large pages ({})", bytes >> 20, larp_core::large_pages::ENV);
     }
@@ -190,7 +190,7 @@ fn set_up() -> Result<Option<usize>, String> {
     }
     system::after_the_one_before();
     system::process();
-    let own = system::program::own().ok_or("this is not the game's PC program (`tequila-native pc-program` makes it)")?;
+    let own = system::program::own().ok_or("this is not the game's PC program (`rinphetamin-native pc-program` makes it)")?;
     let is = own.hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     if is != title::BUILD {
         return Err(format!("the program was made from another build of the game ({is})"));
@@ -297,7 +297,7 @@ fn set_up() -> Result<Option<usize>, String> {
     // (Only with `LARP_PC_CENSUS`.)
     system::census::install(&programs)?;
     system::ends_with_its_start();
-    // (`tequila.exe` waits for this line: apps/larp/src/native.rs.)
+    // (`rinphetamin.exe` waits for this line: apps/larp/src/native.rs.)
     tracing::info!("everything is in place; the game begins");
     larp_core::logging::write_behind();
     // SAFETY: all that the program and its libraries ask for is filled in.

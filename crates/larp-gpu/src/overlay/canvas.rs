@@ -1,10 +1,10 @@
 //! High-DPI antialiased 2D software canvas and supersampled TrueType text
-//! rasterizer for the Tequila F10 In-Game Menu.
+//! rasterizer for the R&S Studio F10 In-Game Menu.
 //!
 //! Draws premultiplied RGBA surfaces using analytical signed-distance-field
 //! (SDF) primitives (rounded rectangles, multi-stop gradients, radial ambient
 //! glass glows, top-lit specular glass borders, pill switches, tactile sliders,
-//! vector chevrons, and the geometric Tequila emblem) paired with 4×
+//! vector chevrons, and the geometric R&S Studio emblem) paired with 4×
 //! supersampled Windows GDI TrueType text (`Segoe UI`, `Bahnschrift SemiBold`,
 //! `Consolas`) and a deterministic Scale2x bitmap fallback when GDI is not
 //! available.
@@ -19,11 +19,27 @@ const SIGN_NUMERIC_MIN_PX: f32 = 20.0;
 /// tabs keep the width the layout was made for.
 const SIGN_SIZE_BOOST: f32 = 0.86;
 
+/// Returns true for scripts outside Unbounded's Latin/Vietnamese/Cyrillic glyphs
+/// so GDI uses Segoe UI / system font-linking for CJK, Kana, Hangul, and Arabic.
+fn needs_system_ui_font(text: &str) -> bool {
+    text.chars().any(|c| {
+        ('\u{0590}'..='\u{08FF}').contains(&c)
+            || ('\u{1100}'..='\u{11FF}').contains(&c)
+            || ('\u{2E80}'..='\u{D7AF}').contains(&c)
+            || ('\u{F900}'..='\u{FAFF}').contains(&c)
+            || ('\u{FB50}'..='\u{FEFF}').contains(&c)
+            || ('\u{FF00}'..='\u{FFEF}').contains(&c)
+    })
+}
+
 /// Headings and tags use the display face, always in capitals. Body text and
 /// numbers keep their case.
 fn signage(style: FontStyle, size_px: f32, text: &str) -> (FontStyle, f32, std::borrow::Cow<'_, str>) {
     match style {
         FontStyle::Display | FontStyle::UiBold => {
+            if needs_system_ui_font(text) {
+                return (FontStyle::UiSemi, size_px, std::borrow::Cow::Borrowed(text));
+            }
             let text = if text.chars().any(char::is_lowercase) {
                 std::borrow::Cow::Owned(text.to_uppercase())
             } else {
@@ -515,7 +531,7 @@ impl Canvas {
     }
 
     /// Multi-stop horizontal gradient clipped to a rounded rectangle (used for
-    /// Tequila's signature top Sunset Horizon Beam).
+    /// R&S Studio's signature top Sunset Horizon Beam).
     pub(crate) fn fill_rounded_rect_stops_h(
         &mut self,
         rect: Rect,
@@ -940,10 +956,10 @@ impl Canvas {
         }
     }
 
-    /// Original Tequila geometric sunset emblem (rounded square badge with
+    /// Original R&S Studio geometric sunset emblem (rounded square badge with
     /// glowing sunset sun disc sliced by crisp horizon bands).
     #[cfg(test)]
-    pub(crate) fn draw_tequila_emblem(&mut self, rect: Rect, theme: &GlassTheme) {
+    pub(crate) fn draw_studio_emblem(&mut self, rect: Rect, theme: &GlassTheme) {
         let r = rect.h * 0.28;
         // Sunset diagonal gradient badge
         self.fill_rounded_rect_grad_diag(
@@ -1768,7 +1784,7 @@ mod text_engine {
             ) -> *mut c_void;
         }
 
-        /// Tequila's own display face, private to this process: Unbounded
+        /// R&S Studio's own display face, private to this process: Unbounded
         /// for headings, tags and the big numbers (SIL OFL 1.1, see
         /// `overlay/fonts`). Body text stays in Segoe UI.
         const SIGN_HEAVY: &str = "Unbounded ExtraBold";

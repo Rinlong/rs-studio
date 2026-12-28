@@ -78,9 +78,9 @@ mod tests {
         assert_eq!((IN_FULL.1.len(), OWN_QUEUE.1.len()), (IN_FULL.2.len(), OWN_QUEUE.2.len()));
     }
 
-    /// `TEQUILA_TEST_PROGRAM=<the game's exe>`: the bytes are the program's, and another program is left alone.
+    /// `RSSTUDIO_TEST_PROGRAM=<the game's exe>`: the bytes are the program's, and another program is left alone.
     #[test]
-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+    #[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
     fn the_places_are_the_programs() {
         let base = super::super::program_tests::lay_out().base;
         // SAFETY: the program of this build, of which nothing ever runs.

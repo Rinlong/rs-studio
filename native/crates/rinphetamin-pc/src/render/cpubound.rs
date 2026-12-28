@@ -1,6 +1,6 @@
 //! Whether the processor holds the frame rate back, by what NVIDIA's driver reports of the frames ([`super::reflex`]).
 //!
-//! From Tequila's `crates/larp-gpu/src/reflex.rs` (GPL-3.0-or-later), whose rules and numbers these are. Its driver's sleep has nothing to give where the
+//! From R&S Studio's `crates/larp-gpu/src/reflex.rs` (GPL-3.0-or-later), whose rules and numbers these are. Its driver's sleep has nothing to give where the
 //! processor is the limit, and costs frames all the same. How long threads wait for the card does not tell: the sleep keeps the line in front of the card
 //! short, so nobody waits even with the card at its limit. How much of the time from frame to frame the card worked does.
 use std::ffi::c_void;

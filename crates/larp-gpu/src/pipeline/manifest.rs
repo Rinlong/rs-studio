@@ -565,7 +565,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_DESCRIPTOR_STRIPES",
     "LARP_DESC_SHAPE_FAST",
     "LARP_HYDRATE_PSOS",
-    // Tequila v0.4.0 runtime stability, pacing, VRAM & visual clamp switches
+    // R&S Studio v0.4.0 runtime stability, pacing, VRAM & visual clamp switches
     "LARP_HEAP_RECOVER",
     "LARP_RR_FORCE",
     "LARP_RR_HIT_ONE",

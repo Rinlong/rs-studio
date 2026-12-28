@@ -1,7 +1,7 @@
 # The PC renderer
 
 The game's own renderer decides what to draw; on the console it wrote packets for the console's graphics chip. Here the engine's functions that wrote
-those packets are ours, and they make ordinary Direct3D 12 calls on Windows: `crates/tequila-pc/src/render`. The device the engine asks for everything,
+those packets are ours, and they make ordinary Direct3D 12 calls on Windows: `crates/rinphetamin-pc/src/render`. The device the engine asks for everything,
 its queues, lists and fences, the loading of the game's textures and the picture on the screen are ours as well. Nothing stands between the engine and
 Direct3D, and nothing is translated while the game runs: its shaders were rebuilt once, as PC programs, and lie finished in a pack.
 
@@ -88,13 +88,13 @@ at 60 a second: what is as short as that is as short as the player's frame rate 
 `sync_interval` sets the title's frame interval when its cap is zero. In `refresh.rs`, `LARP_VSYNC=1` waits for one refresh per present, and
 `pace` keeps each frame of the world for the same number of refreshes. With VSync and a rate that is a whole part of the screen's (30 at 60, 60 at 120, 40 at
 120; two to four refreshes, no generated pictures, no Frame Warp) each picture stands for so many refreshes, the clock is a thousandth shorter than they
-are, and one picture waits for its turn at the most (`vblanks.rs`, from Tequila's; `LARP_VSYNC_HOLD=0`: no). `LARP_SMOOTH_FRAME_PACING=1` leaves at least three
-quarters of a frame between two ticks after a late one; off, as in Tequila. With `pause_idle`, a game paused and untouched for that long makes five frames a second until somebody
+are, and one picture waits for its turn at the most (`vblanks.rs`, from R&S Studio's; `LARP_VSYNC_HOLD=0`: no). `LARP_SMOOTH_FRAME_PACING=1` leaves at least three
+quarters of a frame between two ticks after a late one; off, as in R&S Studio. With `pause_idle`, a game paused and untouched for that long makes five frames a second until somebody
 touches something. That is a longer wait in our own clock; the card's clocks and power are not touched.
 
 `cardawake.rs` (`LARP_CARD_AWAKE`) gives the card a little to do behind menus and black pictures, so that its clocks are up when the world is back. It stands
 back while `idle.rs` rests. What the card is given on a black screen goes there in pieces of 1.3 ms, one behind the other, from a thread of its own (`pc-awake`),
-which stops as soon as the engine draws again: the graphics queue waits until such a piece is over. In Tequila one takes 42 ms and goes out with every empty
+which stops as soon as the engine draws again: the graphics queue waits until such a piece is over. In R&S Studio one takes 42 ms and goes out with every empty
 frame, the one between two shots too, and the frame behind it stood for 39.5 ms (`LARP_CARD_AWAKE=boost`: no pieces at all). `LARP_FRAME_CAP` (`off`, `auto`, a rate) limits what is shown, generated pictures counted, `LARP_UNFOCUSED_FPS` the
 engine's frames while another program is in front; both are off by themselves.
 
@@ -484,7 +484,7 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     of the two always sees the other. A draw that finds none asks for it behind the same lock the state is taken away under.
   * A list does not hold on to the states set in it. One that was taken away goes when the card is through with all lists begun before that
     (`Submission::through`).
-* **`src/often.bin`: what others drew with.** Names of 5,544 pipelines that Tequila's own drives through the map wanted, by the
+* **`src/often.bin`: what others drew with.** Names of 5,544 pipelines that R&S Studio's own drives through the map wanted, by the
   number of runs. They are compiled right behind this PC's own `drawn.bin`, and read from disk behind it at every start. A first start prepares 99,787
   forms instead of 96,022: those that fade outside the world's own passes were left to play before.
   `ahead::tests::what_was_drawn_with_is_written_down_for_others` writes the list anew.
@@ -866,7 +866,7 @@ With Windows HDR enabled the title gets the screen's luminance range and the win
 If Windows refuses the colour space twice, the renderer presents SDR and withdraws HDR capability from the title. The refusal survives
 SDR buffers. A new ten-bit chain can retry. The saved request and the Windows switch stay as they were.
 `LARP_HDR_PAPER_WHITE` (80 to 500 nits, 150 by itself) is how bright the interface's white is, `LARP_HDR_MAX_NITS` stands for the screen's brightest.
-`LARP_HDR_PEAK_NITS`, `LARP_HDR_BRIGHTNESS` and `LARP_HDR_UI_LIGHT` are Tequila's.
+`LARP_HDR_PEAK_NITS`, `LARP_HDR_BRIGHTNESS` and `LARP_HDR_UI_LIGHT` are R&S Studio's.
 
 ### Reflex
 
@@ -878,7 +878,7 @@ even if the saved choice is Off. That choice takes effect again when generation 
 
 `tickhold.rs`: with no generated pictures or one a frame, and presents the screen does not hold, we hold the tick ourselves instead (`LARP_SL_REFLEX_SLEEP`:
 `1` leaves it to the driver). It follows on a fence when the card is done with each submission, and lets a tick begin just so early that its lists come as the card runs out of work.
-`LARP_TICK_HOLD_...` are Tequila's switches for trying. Where presents stand however late the ticks begin, the hold gives up for half a minute, twice as
+`LARP_TICK_HOLD_...` are R&S Studio's switches for trying. Where presents stand however late the ticks begin, the hold gives up for half a minute, twice as
 long each time. On a loading screen or in the front end that says nothing of the world, so there it ends as the world comes and makes no later one longer
 (`LARP_TICK_HOLD_LOADING=0`: it does not; after COROQ 1.5.1).
 
@@ -914,7 +914,7 @@ With frame generation on, it comes first: the pictures between are made of its a
 If the card's device is lost after the model has worked, the next start turns the option off and says so in the log and the settings' menu.
 If file, card or driver will not do, the log has one line that says which, and the picture stays as it is.
 The file of the same name that Darner's releases come with is refused by NGX, so it is called past NGX (`render/neural_direct.rs`), as Darner does. It is
-looked for in the folders above, then in the game's folder beside `darner.exe` and in `dlss5-compat` there. The calls go through `tequila_nvngx.dll`, which
+looked for in the folders above, then in the game's folder beside `darner.exe` and in `dlss5-compat` there. The calls go through `rsstudio_nvngx.dll`, which
 the program has in it and writes beside itself. `LARP_DLSS5_DIRECT=0` leaves that file out.
 
 `nr_intensity`, `nr_structure`, `nr_tone` (0% to 100% in 5% steps; default 100%, 100% and 0%) and `nr_skin` (the same, or `auto`, the
@@ -958,7 +958,7 @@ was of each kind. All threads count together, so it can be more than the frame t
 
 When no frame has begun for 20 s the log says so once, with what is waited for and what ended meanwhile, and again when the game goes on (`LARP_STALL_S`;
 0: never). Where Windows moves card memory out and in and a submit or a wait for the card stands still for more than two seconds, the engine's watchdog is
-told that the game goes on, for two minutes at the most, and after five seconds spare card memory is given back once (`Paging`, Tequila's `stall.rs`;
+told that the game goes on, for two minutes at the most, and after five seconds spare card memory is given back once (`Paging`, R&S Studio's `stall.rs`;
 `LARP_PC_PAGING_HOLD=0`: neither).
 
 A frame of the world over 50 ms (`LARP_HITCH_MS`; 0: none) has a line at once, `long frame <n>`: the longest wait of each kind and how many there were, for how long there
@@ -981,7 +981,7 @@ engine's next frame is taken and its pictures made meanwhile. It waits only if a
 | Windows: free memory, and what the program has (`GlobalMemoryStatusEx`, `K32GetProcessMemoryInfo`) | every second (`system/trim.rs`); every 500 ms (the advisor) | `pc-trim`; `larp-perf-advisor` |
 | Windows: the window's place and dots an inch | every 250 ms | `pc-panels` |
 | Windows: the screen's mode | every 5 s, only with V-Sync | the one that shows the frame |
-| Windows: pads that came or went | every 2 s | threads of their own (`tequila-input`) |
+| Windows: pads that came or went | every 2 s | threads of their own (`rinphetamin-input`) |
 | The driver: Reflex's markers | six a frame, only with `reflex` | the engine's, and the one that shows the frame |
 
 With a panel open come: the processor's load and the memory's figures twice a second (`pc-panels`, `larp-perf-overlay`), and with the imported menu's
@@ -1048,7 +1048,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
   begun, and of each under way the piece it came to with those before it, as `[<number> dispatch <hash>]`, `draw <hash>` or work of ours by its place in
   the source. In front of each piece (the same program again is none) the list writes its number into memory that outlives the device, without
   waiting, so the work that hangs is the last piece named or one shortly before it. "none of our lists was under way" means generated pictures, the
-  window's own lists or the driver. 4000 pieces cost 0.2 ms of the processor and 0.1 ms of the card (RTX 4060). `LARP_PC_RENDER_TRAIL=0`: none of it. `TEQUILA_TRAIL=1`: the tests have it too.
+  window's own lists or the driver. 4000 pieces cost 0.2 ms of the processor and 0.1 ms of the card (RTX 4060). `LARP_PC_RENDER_TRAIL=0`: none of it. `RSSTUDIO_TRAIL=1`: the tests have it too.
 * `LARP_D3D12_DRED=1`: when the card is lost, the host's failure line says which command of which of our lists it was at, by name (`crash.rs`:
   a marker in front of every draw, dispatch and build), and the address it could not read, if it kept one, with what lies there and what went
   lately. (Windows' system log has the driver's own record beside it, source `nvlddmkm`: the same `ESR` address in two losses is the same
@@ -1211,7 +1211,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_NR_ENCODE_ONE_TAP=0` | the picture the neural model sees is the mean of four samples at its own size too, where they are all one pixel |
 | `LARP_PC_JOB_LOOK=0` | the engine's workers sleep at once when there is no work; so it is by itself while a mod is loaded |
 | `LARP_PC_RENDER_TIMES_NAMED=<n>` | how many kinds of work it names (36, and 14 kinds of draws) |
-| `LARP_SHADER_REPLACE=0`, `LARP_SHADER_REPLACE_SKIP=<hash>,..`, `LARP_STEADY_SHADOW_EDGES=0` | the title's own programs run in the place of Tequila's: all, these, or the four of the edge of the sun's shadow (`theirs.rs`; the pack's form 82). What is then missing is compiled before play. A folder as `LARP_SHADER_REPLACE` changes nothing |
+| `LARP_SHADER_REPLACE=0`, `LARP_SHADER_REPLACE_SKIP=<hash>,..`, `LARP_STEADY_SHADOW_EDGES=0` | the title's own programs run in the place of R&S Studio's: all, these, or the four of the edge of the sun's shadow (`theirs.rs`; the pack's form 82). What is then missing is compiled before play. A folder as `LARP_SHADER_REPLACE` changes nothing |
 | `LARP_STEADY_INDIRECT_LIGHT=1` | opts into the updated indirect light program (`renewed.rs`) to reduce flashing soft spots on small surfaces. Off by default from 0.8.1; Steady Indirect Light in the launcher |
 | `LARP_PC_RENDER_LEAN_LISTS=0` | a list for graphics begins with a wait for everything again, though the one before it ended with one, and textures go home and back where the engine only splits a list |
 | `LARP_PC_RENDER_EXACT_WAITS=0` | every wait the engine asks for is one for everything |
@@ -1226,7 +1226,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_COMMIT_GIVE_BACK=0` | card memory that was refused is not asked for once more |
 | `LARP_D16_BIAS=0` | the depth bias of lamp shadows is taken as the engine says it, not in steps of the card's depth |
 | `LARP_PC_RENDER_PROVE=1`, `=<hash>+<hash>` | all our programs, or these, are held against the title's own ("Proving our programs") |
-| `LARP_PC_RENDER_PROVE_TO=<folder>` | where what comes of it goes (`tequila-proofs` in the folder for temporary files), 8 GB at the most |
+| `LARP_PC_RENDER_PROVE_TO=<folder>` | where what comes of it goes (`rsstudio-proofs` in the folder for temporary files), 8 GB at the most |
 | `LARP_PC_RENDER_PROVE_MOST=<n>` | so many calls of one program (48) |
 | `LARP_PC_RENDER_PROVE_WHOLE=<hash>+<hash>` | the first calls of these are kept with all they read, whatever comes of them |
 | `LARP_PC_RENDER_KEEP_DRAWS=<file>` | with a `shot`, the draws of the mesh programs it names are kept with all they read ("Mesh programs outside the game") |
@@ -1282,7 +1282,7 @@ went, and the camera; all of those are the engine's, found by the formats of its
 (`Ray Reconstruction: a picture without it`), and DLSS makes that picture alone. Where DLSS's own feature is not there the last clean picture stands for one or
 a few such pictures (`LARP_RR_HOLD_FRAMES`, 8 at the most; 0: none), and those of a menu are only made large evenly. On a card with 10 GiB or more that feature is made
 beside Ray Reconstruction's when there is room (`LARP_RR_PREWARM_SR=0`: not; `LARP_DLSS_KEEP_SR=1` or `0`: it always stays, or never). It can be switched while the game runs. The engine's own filters of mirrored light stay on with it, as in
-Tequila; `LARP_TITLE_DENOISERS=reflections` leaves them out from the start, `0` their histories too. How far mirrored light went is copied behind one of
+R&S Studio; `LARP_TITLE_DENOISERS=reflections` leaves them out from the start, `0` their histories too. How far mirrored light went is copied behind one of
 the engine's programs (`rr_hit.rs`); without it (`LARP_RR_HIT_DISTANCE=0`) every surface is told 64 m.
 
 What DLSS, FSR and XeSS read is a copy without texels that are no numbers (`dlss_inputs.rs`; `LARP_DLSS_SANITIZE`, `LARP_DLSS_SANITIZE_FILL`,
@@ -1291,11 +1291,11 @@ engine begins with its upscaler (`LARP_UPSCALER_AHEAD=0`: by the first picture).
 
 ## Frame Warp
 
-`warp.rs`, for `frame_warp = on`, turns a picture just before showing it. Tequila 0.6.0's own programs (`warp/own.rs`, `warp_own.hlsl`) run by default.
+`warp.rs`, for `frame_warp = on`, turns a picture just before showing it. R&S Studio 0.6.0's own programs (`warp/own.rs`, `warp_own.hlsl`) run by default.
 `LARP_FRAME_WARP_BACKEND=ngx` requests the player's own `nvngx_latewarp.dll`, version 310, on cards with DLSS. It is looked for beside DLSS's libraries
-and in `LARP_LATEWARP_PATH`. If it is missing or fails, and always in the first person, Tequila uses its own programs.
+and in `LARP_LATEWARP_PATH`. If it is missing or fails, and always in the first person, R&S Studio uses its own programs.
 
-* What the mouse and the right stick said after the engine read its camera comes from `tequila-input`'s `aim.rs`; `warp/foretell.rs` makes an angle of it. By
+* What the mouse and the right stick said after the engine read its camera comes from `rinphetamin-input`'s `aim.rs`; `warp/foretell.rs` makes an angle of it. By
   how much a count of the mouse turns the camera is checked against the camera itself, and until that is known nothing is turned.
 * `frame_warp_reach` (`LARP_FRAME_WARP_MAX_DEG`) is the most a picture is turned, 1.9 degrees if not set: from 2 on NVIDIA's library works another way, which can
   leave holes.

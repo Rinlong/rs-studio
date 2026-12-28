@@ -734,7 +734,7 @@ mod tests {
         for legacy in [xbox, sony] {
             assert_eq!(mode(Some(" dynamic "), legacy), AMBIENT);
             assert_eq!(mode(Some("OFF"), legacy), OFF);
-            assert_eq!(mode(Some("Tequila"), legacy), OVERRIDE | 0xf330d9);
+            assert_eq!(mode(Some("RSStudio"), legacy), OVERRIDE | 0xf330d9);
             assert_eq!(mode(Some("#0a10F0"), legacy), OVERRIDE | 0x0a10f0);
             assert_eq!(mode(Some("1é234"), legacy), mode(None, legacy));
         }

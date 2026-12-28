@@ -1,4 +1,4 @@
-//! The file of a player's achievements: `<data>/<title>/achievements.json`, Tequila's own (`larp-hle` `achievements.rs`, GPL-3.0-or-later).
+//! The file of a player's achievements: `<data>/<title>/achievements.json`, R&S Studio's own (`larp-hle` `achievements.rs`, GPL-3.0-or-later).
 //!
 //! Everything in it that is not ours to change (numbers beyond the game's 54, whether an entry was taken over) is written back as it was. A file that
 //! cannot be read is never written over; one that is no such file is put aside first. Without one, `achievements.txt` beside it is taken over, which
@@ -179,7 +179,7 @@ fn put_aside(file: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// As Tequila's classic way writes it.
+    /// As R&S Studio's classic way writes it.
     const FILE: &str = "{\n  \"schema\": 1,\n  \"title_id\": \"7952987A\",\n  \"seeded_quiet_import\": true,\n  \"entries\": {\n    \
         \"1\": { \"percent\": 100, \"unlocked_at\": 1797494461, \"imported\": false },\n    \
         \"2\": { \"percent\": 100, \"unlocked_at\": null, \"imported\": true },\n    \
@@ -187,13 +187,13 @@ mod tests {
         \"77\": { \"percent\": 5, \"unlocked_at\": null, \"imported\": false }\n  }\n}\n";
 
     fn folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("tequila-achievements-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-achievements-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
 
     #[test]
-    fn the_file_is_tequilas_to_the_byte() {
+    fn the_file_is_studio_to_the_byte() {
         let mut p = Progress::of(FILE).unwrap();
         assert_eq!(p.text(0x7952_987A), FILE);
         assert!(p.all[1].is_got() && p.all[1].got == 0, "got, and nobody knows when");

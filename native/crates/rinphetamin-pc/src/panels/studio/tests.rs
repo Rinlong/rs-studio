@@ -53,7 +53,7 @@ fn pick(key: &str) -> Option<usize> {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("tequila-{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("rsstudio-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -249,15 +249,15 @@ fn f10_changes_the_pad_shortcut_live_and_the_camera_only_for_this_session() {
 }
 
 #[test]
-fn f10_opens_tequilas_menu_and_what_is_chosen_is_kept() {
+fn f10_opens_studio_menu_and_what_is_chosen_is_kept() {
     let _one = settings::alone();
     let folder = folder("own-menu");
     let file = folder.join("settings.ini");
     std::fs::write(&file, "[picture]\nsomebodys_own = 7\n").unwrap();
     settings::load(file.clone());
     let output = [2560, 1440];
-    let mut own = Tequila { size: output, ..Tequila::default() };
-    fn press(own: &mut Tequila, what: u32) -> bool {
+    let mut own = Studio { size: output, ..Studio::default() };
+    fn press(own: &mut Studio, what: u32) -> bool {
         own.input(what, &[]);
         own.input(0, &[])
     }
@@ -271,7 +271,7 @@ fn f10_opens_tequilas_menu_and_what_is_chosen_is_kept() {
     assert_eq!(own.menu.page, 0);
 
     // A choice is kept, and the rest of the file is as it was.
-    let list = |own: &Tequila| own.menu.rows();
+    let list = |own: &Studio| own.menu.rows();
     let to = list(&own).iter().position(|&k| k == "upscaler_mode").expect("on the first page");
     own.menu.cursor[0] = to;
     press(&mut own, menu::CONFIRM);
@@ -439,7 +439,7 @@ fn the_mouse_turns_pages_and_changes_rows() {
     let folder = folder("own-mouse");
     settings::load(folder.join("settings.ini"));
     let output = [2560, 1440];
-    let mut own = Tequila { size: output, ..Tequila::default() };
+    let mut own = Studio { size: output, ..Studio::default() };
     own.input(f1::TOGGLE, &[]);
     own.input(0, &[]);
     // (Where a thing is, the panel itself says.)
@@ -468,7 +468,7 @@ fn the_mouse_turns_pages_and_changes_rows() {
     own.input(0, &[]);
     let at = find(overlay::MenuHit::Row(menu::VISIBLE - 1)).expect("Exit Game");
     own.clicked(Click { at, right: false });
-    let confirms = |own: &mut Tequila| own.menu.panel("").rows.iter().flat_map(|row| &row.spans).any(|s| s.text == "Confirm exit?");
+    let confirms = |own: &mut Studio| own.menu.panel("").rows.iter().flat_map(|row| &row.spans).any(|s| s.text == "Confirm exit?");
     assert!(confirms(&mut own));
     own.clicked(Click { at, right: true });
     assert!(!confirms(&mut own) && own.menu.open);
@@ -523,7 +523,7 @@ fn f9_shows_a_strip_then_a_little_then_all_then_nothing() {
     more_figures();
     run(1500);
     assert_eq!(seen("f9-full", output).len(), off + 1);
-    own.tequila.size = output;
+    own.studio.size = output;
     own.lay();
     assert!(!own.ours.is_empty(), "the renderer has it");
     more_figures();
@@ -556,7 +556,7 @@ fn the_start_shows_how_many_pipelines_there_are() {
     assert_eq!((starts.shown, overlay::lay([2560, 1440]).len()), (None, before));
 }
 
-/// The panels say which Tequila this is.
+/// The panels say which R&S Studio this is.
 #[test]
 fn the_panels_have_the_programs_version() {
     let root = include_str!("../../../../../../Cargo.toml");

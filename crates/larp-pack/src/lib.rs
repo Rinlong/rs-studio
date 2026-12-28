@@ -39,7 +39,7 @@ pub struct Card {
     pub amd: bool,
     /// The most lanes of a wave.
     pub lanes: u32,
-    /// It works with 16-bit floats by itself (`Native16BitShaderOpsSupported`): Tequila's measured tuning of single programs wants that.
+    /// It works with 16-bit floats by itself (`Native16BitShaderOpsSupported`): R&S Studio's measured tuning of single programs wants that.
     pub half: bool,
     pub blackwell: bool,
     pub rdna2: bool,
@@ -249,7 +249,7 @@ pub fn set_card(card: Card) {
     emit::set_host_nvidia(card.nvidia);
     emit::set_host_amd(card.amd);
     emit::set_host_max_wave(card.lanes);
-    // (The rest of what Tequila's classic renderer tells the translator of a card, `larp-gpu`'s `host.rs`.)
+    // (The rest of what R&S Studio's classic renderer tells the translator of a card, `larp-gpu`'s `host.rs`.)
     emit::set_host_native_16bit(card.half);
     emit::set_host_blackwell(card.blackwell);
     emit::set_host_rdna2(card.rdna2);
@@ -912,7 +912,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "49b9ce9d1b6f4dc2";
+        const LOOKED_AT: &str = "32c5503051eee866";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -925,7 +925,7 @@ mod tests {
         // (What cb7343ea had in the recipe of a card without rays: its four files, by their digest.)
         let mut files = blake3::Hasher::new();
         MADE_WITHOUT_RAYS.iter().for_each(|f| _ = files.update(f.as_bytes()));
-        assert_eq!(files.finalize().to_hex().as_str(), "f68650e7f97924fa8f295c4ecc14ead27d4e44beb77492164a70ae9173b1e729");
+        assert_eq!(files.finalize().to_hex().as_str(), "10b0546f1cab2f8021b8651fd17d75e99bf8ec5647ba970a5700ab48e08cfc95");
         // The recipe as cb7343ea wrote it.
         let before = |card: Card| -> [u8; 32] {
             set_card(card);

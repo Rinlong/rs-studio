@@ -1,9 +1,9 @@
-//! Tequila's mods folder: what is in it, and the few file moves that manage it.
-//! The engine, the launcher and `tequila-mods` all go through this crate, so
+//! R&S Studio's mods folder: what is in it, and the few file moves that manage it.
+//! The engine, the launcher and `rinphetamin-mods` all go through this crate, so
 //! they agree on what is enabled and in what order. It loads nothing: that is
 //! the engine's `mods.rs`.
 //!
-//! Inside `mods\` beside `tequila.exe`:
+//! Inside `mods\` beside `rinphetamin.exe`:
 //!
 //! - `*.dll`, `*.asi`: enabled mods.
 //! - `disabled\`: disabled mods, never loaded.
@@ -59,7 +59,7 @@ fn check_writable(dir: &Path) -> io::Result<()> {
                 ErrorKind::PermissionDenied,
                 format!(
                     "{} is inside the game folder ({}), links and junctions followed, \
-                     where Tequila never writes; keep tequila.exe and its mods in a \
+                     where R&S Studio never writes; keep rinphetamin.exe and its mods in a \
                      folder of their own",
                     folder.display(),
                     game.display()
@@ -100,7 +100,7 @@ fn check_not_link(path: &Path) -> io::Result<()> {
         Ok(meta) if meta.file_type().is_symlink() => Err(fail(
             ErrorKind::PermissionDenied,
             format!(
-                "{} is a link or junction; Tequila does not write through links",
+                "{} is a link or junction; R&S Studio does not write through links",
                 path.display()
             ),
         )),

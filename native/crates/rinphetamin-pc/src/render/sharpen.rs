@@ -1,4 +1,4 @@
-//! The picture DLSS made, sharpened: with AMD's RCAS or CAS or NVIDIA's Image Scaling (NIS), small programs: Tequila's own
+//! The picture DLSS made, sharpened: with AMD's RCAS or CAS or NVIDIA's Image Scaling (NIS), small programs: R&S Studio's own
 //! (`shaders/sharpen.hlsl`) and NVIDIA's (`nis.hlsl`). DLSS has no
 //! sharpening any more. It writes into a texture of ours then, and the program from that into the engine's. From Darner (GPL-3.0-or-later).
 use std::sync::Mutex;

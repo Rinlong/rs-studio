@@ -18,7 +18,7 @@
 //!
 //! All else, and every answer that does not change, is the title's own.
 //!
-//! From Tequila (`apps/larp/src/hooks/node_lock.rs`).
+//! From R&S Studio (`apps/larp/src/hooks/node_lock.rs`).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};

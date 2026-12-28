@@ -445,7 +445,7 @@ fn gpu_pref_value(exe: &Path) -> Option<String> {
     reg_value(GPU_PREFS_KEY, &exe.to_string_lossy())
 }
 
-/// The programs Windows keeps a GPU preference for: `tequila.exe`, and the native version's own.
+/// The programs Windows keeps a GPU preference for: `rinphetamin.exe`, and the native version's own.
 fn gpu_programs(config: &Config) -> Vec<PathBuf> {
     let exe = &config.paths.larp_exe;
     let native = crate::native::folder(exe)
@@ -454,7 +454,7 @@ fn gpu_programs(config: &Config) -> Vec<PathBuf> {
     [Some(exe.clone()), native].into_iter().flatten().collect()
 }
 
-/// Room for what the native version makes, and whether it was made. (`tequila.exe` writes the programs it needs itself.)
+/// Room for what the native version makes, and whether it was made. (`rinphetamin.exe` writes the programs it needs itself.)
 fn check_native(config: &Config) -> Option<Check> {
     if !crate::native::chosen(config) {
         return None;
@@ -636,7 +636,7 @@ pub(crate) fn release_shader_name(name: &str) -> bool {
 }
 
 // #2623. Hash sorted (relative name, NUL, binary SHA-256) records from
-// TEQUILA's release pack. The flat release and the build with the guarded
+// R&S STUDIO's release pack. The flat release and the build with the guarded
 // NVIDIA variant have distinct manifests. Refresh both pins when shipping
 // changed replacements. A mismatch disables automatic repairs.
 const SHADOW_OD: &str = "nvidia-od/191ecaed66eea3b1.compute.dxil";
@@ -1169,7 +1169,7 @@ pub(crate) fn repair_bundled_sidecars(config: &Config, dir: &Path) -> Result<usi
         let path = &config.paths.larp_exe;
         let id = crate::updater::installed_build_id(path);
         let reason = match id.as_deref() {
-            Some(env!("TEQUILA_BUILD_ID")) => return Ok(()),
+            Some(env!("RSSTUDIO_BUILD_ID")) => return Ok(()),
             Some(_) => "is from an older or different release",
             None => "has no readable release ID and may be from an older or different release",
         };
@@ -1188,7 +1188,7 @@ pub(crate) fn repair_bundled_sidecars(config: &Config, dir: &Path) -> Result<usi
     repair_bundled_sidecars_checked(dir, check_runtime, pin)
 }
 
-/// Summary of files inside `shader-replace/` compared against TEQUILA's own shipped list.
+/// Summary of files inside `shader-replace/` compared against R&S STUDIO's own shipped list.
 #[derive(Debug, Default)]
 pub struct ShaderPackAudit {
     pub vodka_files: usize,
@@ -1216,7 +1216,7 @@ pub fn resolve_shader_replace_dir(config: &Config, root: &Path) -> Option<PathBu
 }
 
 /// Audits `dir` for foreign shader-pack files (e.g. Victory/ReVictory or LarpCity packs
-/// mixed into TEQUILA's `shader-replace/`).
+/// mixed into R&S STUDIO's `shader-replace/`).
 pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
     let mut audit = ShaderPackAudit::default();
     let Ok(entries) = fs::read_dir(dir) else {
@@ -1288,7 +1288,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             )
         } else {
             format!(
-                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only TEQUILA's shipped shaders remain."
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only R&S STUDIO's shipped shaders remain."
             )
         };
         let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
@@ -1303,13 +1303,13 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "The shader-replace folder has no TEQUILA shader files. Re-extract shader-replace from rs-studio-win64.zip.",
+            "The shader-replace folder has no R&S STUDIO shader files. Re-extract shader-replace from rs-studio-win64.zip.",
         );
     }
     if bundled && !audit.is_source_tree && !audit.missing.is_empty() {
         let missing = audit.missing.len();
         let names = audit.missing.into_iter().collect::<Vec<_>>().join(", ");
-        let mut detail = format!("Incomplete TEQUILA shader pack ({missing} missing).");
+        let mut detail = format!("Incomplete R&S STUDIO shader pack ({missing} missing).");
         if let Some(error) = repair_error {
             detail.push_str(&format!(" {error}"));
         } else {
@@ -1327,7 +1327,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
         "shaders",
         title,
         Status::Ok,
-        format!("Clean ({} TEQUILA shader files, no foreign shader packs).", audit.vodka_files),
+        format!("Clean ({} R&S STUDIO shader files, no foreign shader packs).", audit.vodka_files),
     )
 }
 
@@ -1358,7 +1358,7 @@ fn check_controllers(procs: &[String]) -> Check {
             "remappers",
             title,
             Status::Ok,
-            "None running. If buttons still feel swapped, turn off Steam Input for TEQUILA (when added to Steam) and the controller's own remap app (e.g. SCUF).",
+            "None running. If buttons still feel swapped, turn off Steam Input for R&S STUDIO (when added to Steam) and the controller's own remap app (e.g. SCUF).",
         )
     } else {
         Check::new(
@@ -1366,7 +1366,7 @@ fn check_controllers(procs: &[String]) -> Check {
             title,
             Status::Warn,
             format!(
-                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (TEQUILA reads Xbox, PlayStation and most pads directly).",
+                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (R&S STUDIO reads Xbox, PlayStation and most pads directly).",
                 found.join(", ")
             ),
         )
@@ -1618,7 +1618,7 @@ pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
         let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let backup = title.join(format!("saves-backup-{stamp}"));
         fs::rename(&to, &backup).with_context(|| format!("Backing up {}", to.display()))?;
-        note = format!(" Your previous TEQUILA saves were kept in {}.", backup.display());
+        note = format!(" Your previous R&S STUDIO saves were kept in {}.", backup.display());
     }
     let copied = copy_tree(&from, &to).context("Copying the saves")?;
     Ok(format!("Imported {copied} save files.{note}"))
@@ -1762,10 +1762,10 @@ mod tests {
         let missing = dir.join(SIDECARS[0].0);
         fs::write(missing.with_extension("dxil"), b"fixture").unwrap();
         let mut cfg = Config::default();
-        cfg.paths.larp_exe = root.path().join("tequila.exe");
+        cfg.paths.larp_exe = root.path().join("rinphetamin.exe");
         fs::write(
             &cfg.paths.larp_exe,
-            b"MZ...TEQUILA-BUILD-ID:000000abcdef-20260101000000;",
+            b"MZ...RSSTUDIO-BUILD-ID:000000abcdef-20260101000000;",
         )
         .unwrap();
 

@@ -1,6 +1,6 @@
 //! Panels of ours over the picture (`docs/PC_RENDER.md`, "Panels"): how the game runs (F3, F9: [`overlay`]) and the player's settings (F1, or F10).
 //!
-//! Tequila's own are in [`tequila`]: F9, F10, F11. The others here come with the imported menu ([`f1`]), and only if that is asked for, but for notices
+//! R&S Studio's own are in [`studio`]: F9, F10, F11. The others here come with the imported menu ([`f1`]), and only if that is asked for, but for notices
 //! and the achievements' page.
 //!
 //! A thread of its own has them. The thread hears the keys from the window, reads the pads, does what the
@@ -17,7 +17,7 @@ mod notice;
 mod overlay;
 mod page;
 mod paint;
-pub(crate) mod tequila;
+pub(crate) mod studio;
 pub(crate) mod trophy;
 pub(crate) mod waiting;
 
@@ -73,8 +73,8 @@ enum Event {
     Away,
     /// The achievements' page is to be looked at again.
     Page,
-    /// A mouse button went down while Tequila's menu is open.
-    Click(tequila::Click),
+    /// A mouse button went down while R&S Studio's menu is open.
+    Click(studio::Click),
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -106,11 +106,11 @@ pub fn install() {
         _ => 2,
     };
     FIGURES.store(figures, Relaxed);
-    // (Tequila's figures read the variable themselves.)
-    if !tequila::others() {
+    // (R&S Studio's figures read the variable themselves.)
+    if !studio::others() {
         FIGURES.store(0, Relaxed);
     }
-    if tequila::others() && (figures > 0 || rows::limits() || rows::fps_line()) {
+    if studio::others() && (figures > 0 || rows::limits() || rows::fps_line()) {
         tell(Event::Changed);
     }
 }
@@ -152,8 +152,8 @@ pub(crate) fn page_changed() {
 }
 
 fn more_figures() {
-    if !tequila::others() {
-        return tequila::more_figures();
+    if !studio::others() {
+        return studio::more_figures();
     }
     FIGURES.store(overlay::next_size(FIGURES.load(Relaxed)), Relaxed);
     tell(Event::Changed);
@@ -209,7 +209,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     // (While the menu waits for a key, any may be it.)
     let ours = !mnk::capturing_rebind();
     // (F1 to F4 are only the imported menu's.)
-    let theirs = ours && tequila::others();
+    let theirs = ours && studio::others();
     match message {
         WM_KEYDOWN | WM_SYSKEYDOWN if theirs && wparam == F2 => {
             if !again {
@@ -244,25 +244,25 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             true
         }
         // (With nothing to dismiss the key is the game's.)
-        WM_KEYDOWN if ours && wparam == F11 && !again && tequila::dismiss() => true,
+        WM_KEYDOWN if ours && wparam == F11 && !again && studio::dismiss() => true,
         // (Also with the menu open.)
-        WM_KEYDOWN if ours && wparam == F7 && open() && !tequila::others() => {
+        WM_KEYDOWN if ours && wparam == F7 && open() && !studio::others() => {
             if !again {
                 settings::change_first_person();
             }
             true
         }
-        WM_KEYDOWN | WM_SYSKEYDOWN if open() || wparam == F10 || (wparam == F1 && tequila::others()) => {
+        WM_KEYDOWN | WM_SYSKEYDOWN if open() || wparam == F10 || (wparam == F1 && studio::others()) => {
             if !again {
                 key(true);
             }
             true
         }
-        WM_KEYUP if wparam == F4 && tequila::others() => {
+        WM_KEYUP if wparam == F4 && studio::others() => {
             key(false);
             true
         }
-        WM_KEYUP | WM_SYSKEYUP if open() || matches!(wparam, F9 | F10) || (matches!(wparam, F1 | F2 | F3) && tequila::others()) => {
+        WM_KEYUP | WM_SYSKEYUP if open() || matches!(wparam, F9 | F10) || (matches!(wparam, F1 | F2 | F3) && studio::others()) => {
             key(false);
             true
         }
@@ -287,10 +287,10 @@ pub(crate) fn pointer(window: HWND, message: u32, wparam: usize, lparam: isize) 
         return;
     }
     use f1::base::mouse;
-    if !tequila::others() && !awards_page::is_open() {
+    if !studio::others() && !awards_page::is_open() {
         if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK)
             && !mnk::capturing_rebind()
-            && let Some(click) = tequila::click(window, lparam, matches!(message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK))
+            && let Some(click) = studio::click(window, lparam, matches!(message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK))
         {
             tell(Event::Click(click));
         }
@@ -412,10 +412,10 @@ struct Panels {
     limits: bool,
     /// The frame rate is, while there are no figures.
     rate: Option<overlay::line::Line>,
-    tequila: tequila::Tequila,
+    studio: studio::Studio,
     /// The panels as they were painted last: the menu, the figures, a notice, what limits the frames, the achievements' page or the frame rate.
     painted: [Option<Arc<Pane>>; 6],
-    /// Tequila's, over them; and whether the renderer has not got them all yet.
+    /// R&S Studio's, over them; and whether the renderer has not got them all yet.
     ours: Vec<Arc<Pane>>,
     stale: bool,
     /// The size of the picture they were painted for.
@@ -473,12 +473,12 @@ impl Panels {
             Some(Event::Away) => self.keys.clear(),
             _ => {}
         }
-        let others = tequila::others();
+        let others = studio::others();
         if !others {
             if let Some(Event::Click(click)) = &event {
-                self.tequila.clicked(*click);
+                self.studio.clicked(*click);
             }
-            self.tequila.turn(picture, now);
+            self.studio.turn(picture, now);
         }
         let limits = others && rows::limits();
         let rate = others && figures == 0 && rows::fps_line();
@@ -555,8 +555,8 @@ impl Panels {
 
     /// The renderer gets what there is now, if it is anything else.
     fn lay(&mut self) {
-        if !tequila::others()
-            && let Some(laid) = self.tequila.painted()
+        if !studio::others()
+            && let Some(laid) = self.studio.painted()
         {
             // (The pixels are the painter's; a pane has its own, for as long as the renderer may want them.)
             self.ours = laid.iter().map(|l| Arc::new(Pane { at: l.at, size: l.image.size, texels: l.image.texels.clone() })).collect();
@@ -579,8 +579,8 @@ impl Panels {
         let held = wanted(&self.keys) | wanted_of_pad(&pads) | if by_pad { f1::TOGGLE } else { 0 };
         let new = pads.buttons & !self.pad;
         self.pad = pads.buttons;
-        if !tequila::others() {
-            return OPEN.store(self.tequila.input(held, &self.keys), Relaxed);
+        if !studio::others() {
+            return OPEN.store(self.studio.input(held, &self.keys), Relaxed);
         }
         if !self.keys.is_empty() || new != 0 || by_pad {
             f1::from_pad(self.keys.is_empty());

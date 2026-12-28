@@ -1,6 +1,6 @@
 [package]
 name = "larp-modman"
-description = "Tequila's mods folder: list, enable, disable, add, remove and order mods (engine, launcher and tequila-mods)"
+description = "R&S Studio's mods folder: list, enable, disable, add, remove and order mods (engine, launcher and rinphetamin-mods)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish.workspace = true
 [dependencies]
 
 [[bin]]
-name = "tequila-mods"
+name = "rinphetamin-mods"
 path = "src/main.rs"
 
 [lints]

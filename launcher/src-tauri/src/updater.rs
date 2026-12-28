@@ -20,12 +20,15 @@ use zip::ZipArchive;
 
 use crate::{config::Config, process};
 
-pub const REPO: &str = match option_env!("RS_STUDIO_UPDATE_REPO") {
+pub const REPO: &str = match option_env!("RSSTUDIO_UPDATE_REPO") {
     Some(r) => r,
-    None => "",
+    None => match option_env!("RS_STUDIO_UPDATE_REPO") {
+        Some(r) => r,
+        None => "",
+    },
 };
 
-/// Where releases are published when `TEQUILA_UPDATE_REPO` is configured at build time.
+/// Where releases are published when `RSSTUDIO_UPDATE_REPO` is configured at build time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     GitHub,
@@ -178,9 +181,10 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
         return None;
     }
     let mut stamp = None;
-    for (offset, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'T') {
+    const PREFIX: &[u8] = b"RSSTUDIO-BUILD-ID:";
+    for (offset, _) in bytes.iter().enumerate().filter(|(_, b)| **b == PREFIX[0]) {
         let Some(id) = bytes[offset..]
-            .strip_prefix(b"TEQUILA-BUILD-ID:")
+            .strip_prefix(PREFIX)
             .and_then(|t| t.get(..28))
         else {
             continue;
@@ -275,7 +279,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The latest release, from GitHub when `TEQUILA_UPDATE_REPO` is configured.
+/// The latest release, from GitHub when `RSSTUDIO_UPDATE_REPO` is configured.
 pub fn check() -> Result<UpdateInfo> {
     if REPO.is_empty() {
         return Ok(UpdateInfo {
@@ -706,7 +710,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
 
 // Keep the previous package until the new launcher actually starts.
 // Publish the rollback directory with one rename, before the first live write.
-const JOURNAL: &str = ".tequila-rollback";
+const JOURNAL: &str = ".rsstudio-rollback";
 #[derive(Serialize, Deserialize)]
 struct Journal {
     launcher_sha: String,
@@ -716,7 +720,7 @@ struct Journal {
 
 fn install_lock(root: &Path) -> Result<File> {
     let file = File::options().read(true).write(true).create(true).truncate(false)
-        .open(root.join(".tequila-install.lock"))?;
+        .open(root.join(".rsstudio-install.lock"))?;
     file.try_lock().context("Another R&S Studio installation is running")?;
     Ok(file)
 }
@@ -726,7 +730,7 @@ fn sha_hex(bytes: &[u8]) -> String {
 }
 
 fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<()> {
-    let temp = tempfile::Builder::new().prefix(".tequila-backup-").tempdir_in(root)?;
+    let temp = tempfile::Builder::new().prefix(".rsstudio-backup-").tempdir_in(root)?;
     let mut files = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for path in paths {
@@ -794,7 +798,7 @@ fn recover(root: &Path, launched: Option<&Path>) -> Result<()> {
         }
     }
     // A second interruption during cleanup can only leave an inert temp dir.
-    let retired = tempfile::Builder::new().prefix(".tequila-done-").tempdir_in(root)?;
+    let retired = tempfile::Builder::new().prefix(".rsstudio-done-").tempdir_in(root)?;
     fs::rename(dir, retired.path().join("completed"))?;
     Ok(())
 }
@@ -896,8 +900,8 @@ fn collect_retired_shaders(
 }
 
 /// Extract validated payload entries from `archive_file` into `install_dir`.
-/// Returns any new `tequila-launcher.exe` bytes separately so the caller can perform
-/// self-replacement only after every non-launcher file (including `tequila.exe`) succeeds.
+/// Returns any new `rinphetamin-launcher.exe` bytes separately so the caller can perform
+/// self-replacement only after every non-launcher file (including `rinphetamin.exe`) succeeds.
 fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u8>>, bool)> {
     ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart R&S Studio to recover the previous update");
     let mut archive = ZipArchive::new(archive_file).context("Opening downloaded ZIP archive")?;
@@ -1048,7 +1052,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
         }
         Ok((launcher_bytes, installed))
     });
-    let (launcher_bytes, installed_tequila_exe) = match applied {
+    let (launcher_bytes, installed_rinphetamin_exe) = match applied {
         Ok(done) => done,
         Err(error) => {
             recover(&install_dir, None).context("Update failed and recovery needs a restart")?;
@@ -1058,7 +1062,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     drop(temp);
     drop(lock);
 
-    if installed_tequila_exe {
+    if installed_rinphetamin_exe {
         if let Ok(mut cfg) = Config::load(base) {
             if crate::config::migrate_core_exe(&mut cfg.paths, Some(&install_dir)) {
                 let _ = cfg.save(base);
@@ -1410,17 +1414,17 @@ mod tests {
     #[test]
     fn release_stamps_reject_mixed_or_development_binaries() {
         let temp = tempfile::tempdir().unwrap();
-        let exe = temp.path().join("tequila.exe");
+        let exe = temp.path().join("rinphetamin.exe");
         let id = "123456abcdef-20261216000000";
-        fs::write(&exe, format!("MZ...TEQUILA-BUILD-ID:{id};")).unwrap();
+        fs::write(&exe, format!("MZ...RSSTUDIO-BUILD-ID:{id};")).unwrap();
         assert_eq!(installed_build_id(&exe).as_deref(), Some(id));
         fs::write(
             &exe,
-            format!("MZ...TEQUILA-BUILD-ID:{id};TEQUILA-BUILD-ID:000000abcdef-20261216000000;"),
+            format!("MZ...RSSTUDIO-BUILD-ID:{id};RSSTUDIO-BUILD-ID:000000abcdef-20261216000000;"),
         )
         .unwrap();
         assert_eq!(installed_build_id(&exe), None);
-        fs::write(&exe, "MZ...TEQUILA-BUILD-ID:0.2.0-dev;").unwrap();
+        fs::write(&exe, "MZ...RSSTUDIO-BUILD-ID:0.2.0-dev;").unwrap();
         assert_eq!(installed_build_id(&exe), None);
     }
 
@@ -1510,21 +1514,21 @@ mod tests {
     }
 
     /// A package as scripts/build-release.ps1 made it, over an older install: everything in it arrives, what it no longer
-    /// has goes, and what is the player's stays. TEQUILA_TEST_ZIP names the package.
+    /// has goes, and what is the player's stays. RSSTUDIO_TEST_ZIP names the package.
     #[test]
     #[ignore = "needs a built package"]
     fn a_built_package_updates_an_older_install() {
-        let zip = std::env::var_os("TEQUILA_TEST_ZIP").expect("TEQUILA_TEST_ZIP");
+        let zip = std::env::var_os("RSSTUDIO_TEST_ZIP").expect("RSSTUDIO_TEST_ZIP");
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let put = |name: &str, bytes: &[u8]| {
             fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
             fs::write(root.join(name), bytes).unwrap();
         };
-        let mine = ["native/render.pack", "native/render.pack.from", "native/tequila.exe", "native/prepared.txt", "mods/some.dll", "dlss/nvngx_dlss.dll", "ultrawide/uw-options.ini", "bindings.ini"];
+        let mine = ["native/render.pack", "native/render.pack.from", "native/rinphetamin.exe", "native/prepared.txt", "mods/some.dll", "dlss/nvngx_dlss.dll", "ultrawide/uw-options.ini", "bindings.ini"];
         let retired = ["dxil", "cbvs", "srvs", "tsrvs"].map(|ext| format!("shader-replace/7e39ed4b99383eeb.pixel.{ext}"));
         let shipped = crate::native::SHIPPED;
-        for name in mine.into_iter().chain(retired.iter().map(String::as_str)).chain(shipped).chain(["tequila.exe"]) {
+        for name in mine.into_iter().chain(retired.iter().map(String::as_str)).chain(shipped).chain(["rinphetamin.exe"]) {
             put(name, b"old");
         }
         let (launcher, installed) = apply_archive(File::open(&zip).unwrap(), root).unwrap();
@@ -1537,7 +1541,7 @@ mod tests {
             member.read_to_end(&mut bytes).unwrap();
             if fs::read(root.join(&name)).is_ok_and(|there| there == bytes) { arrived += 1 } else { left_out.push(name) }
         }
-        assert_eq!(left_out, ["tequila-launcher.exe"], "(that one is replaced on its own)");
+        assert_eq!(left_out, ["rinphetamin-launcher.exe"], "(that one is replaced on its own)");
         assert!(arrived > 400, "{arrived}");
         assert!(retired.iter().all(|name| !root.join(name).exists()));
         assert!(mine.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));

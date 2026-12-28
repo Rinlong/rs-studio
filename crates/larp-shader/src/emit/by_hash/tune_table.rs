@@ -10,7 +10,7 @@
 //!
 //! The rule digest includes only the vector resolved for this hash. Changes to an
 //! exact entry leave unrelated shaders bit-identical. A prefix can match several
-//! shaders. Tequila's existing profile and guarded shadow policies remain separate.
+//! shaders. R&S Studio's existing profile and guarded shadow policies remain separate.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -319,7 +319,7 @@ impl ShaderTuneVec {
 
     /// Canonical digest encoding into `by_hash::rules_for` (`Cache: PARTIAL`).
     pub(super) fn feed(&self, f: &mut Feed) {
-        f.u64(u64::from_le_bytes(*b"tune_vec")); // Tequila reserves tag 12 for OptProfile.
+        f.u64(u64::from_le_bytes(*b"tune_vec")); // R&S Studio reserves tag 12 for OptProfile.
         f.u64(self.wave_mode.map_or(0, WaveMode::tag));
         f.u64(self.mesh_fold.map_or(0, MeshFoldMode::tag));
         f.u64(self.licm_mode.map_or(0, LicmMode::tag));
@@ -332,7 +332,7 @@ impl ShaderTuneVec {
         f.u64(self.promo_cap.map_or(u64::MAX, u64::from));
         if let Some(regs) = self.sm120_latency_gprs {
             f.u64(0x12000 + u64::from(regs));
-            // Tequila has no Blackwell cliff pass. Keep the inactive flag in the encoding.
+            // R&S Studio has no Blackwell cliff pass. Keep the inactive flag in the encoding.
             f.bool(false);
         }
         if let Some(ph) = self.pressure_hoist {

@@ -195,7 +195,7 @@ pub(super) fn card_holds() -> Duration {
 }
 
 /// Where the card's memory is not enough, Windows moves some of it out and in, and that can take longer than the 30 seconds after which the engine
-/// ends itself. As long as it is the card a frame waits for, the engine is told that it gets on, but not for more than two minutes. (From Tequila's
+/// ends itself. As long as it is the card a frame waits for, the engine is told that it gets on, but not for more than two minutes. (From R&S Studio's
 /// `crates/larp-gpu/src/stall.rs`, GPL-3.0-or-later, which has it from larp-more-better v0.6.3.)
 pub(super) struct Paging {
     /// The frame it is at, and since when.
@@ -310,7 +310,7 @@ impl Slow {
 }
 
 /// Tells of a game that stands still: nothing is a frame then, and so nothing else says a word. `LARP_STALL_S`: after so many seconds (20; 0: never), as in
-/// Tequila's `stall.rs`, whose watch this is.
+/// R&S Studio's `stall.rs`, whose watch this is.
 pub(super) struct Stall {
     after: Duration,
     /// The frame it is at, since when, and what the time had gone to by then.

@@ -40,7 +40,7 @@ use crate::native::RootType;
 const RAY_QUERY_PROCEED_CAP: u32 = 4095;
 const RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES: u32 = 0x200;
 
-// Tequila builds triangle-only BLASes. Keep this flag static on both paths.
+// R&S Studio builds triangle-only BLASes. Keep this flag static on both paths.
 fn ray_flags(flags: u32) -> u32 {
     flags | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES
 }
@@ -1109,7 +1109,7 @@ mod ray_valid_tests {
     // compute fixture's SRV table and UAV sink, with the listed views all loading
     // one descriptor and the candidate decision supplied by a root constant.
     #[test]
-    fn ray_queries_lower_to_valid_dxil_with_tequila_bindings() {
+    fn ray_queries_lower_to_valid_dxil_with_rsstudio_bindings() {
         use crate::emit::{lower, validator::Validator};
         use super::super::int_image_load_tests::{dxil_names, image_program, vop1};
         use super::sites;

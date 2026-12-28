@@ -29,7 +29,7 @@ pub(super) const PREBUILD_KEPT_MOST: usize = 4096;
 #[cfg(feature = "diagnostics")]
 const VALIDATE_EVERY: u64 = 1024;
 
-// Use Tequila's complete u32 shape key (including procedural AABBs).
+// Use R&S Studio's complete u32 shape key (including procedural AABBs).
 // Preserve concurrent hits under the shared lock. Only the CLOCK hand
 // under the exclusive lock clears reference bits or evicts an entry.
 #[derive(Default)]

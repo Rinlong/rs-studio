@@ -100,7 +100,7 @@ pub(super) fn lost() {
     }
 }
 
-/// The run crashed in the model's library: the next start is without the model, or it would crash again and again. (Tequila leaves it out after any
+/// The run crashed in the model's library: the next start is without the model, or it would crash again and again. (R&S Studio leaves it out after any
 /// run that ended without saying goodbye while it was on, the Task Manager's doing too: `nr-session.lock`.) `LARP_NR_GUARDRAILS=0`: it stays on.
 pub(super) fn crashed(place: &str) {
     if ASKED.load(Relaxed) && guarded() && is_the_models(place) {
@@ -126,7 +126,7 @@ pub(crate) struct Options {
     pub(crate) ui: bool,
 }
 
-/// As Tequila gives them (`crates/larp-gpu/src/dlss/nr.rs`).
+/// As R&S Studio gives them (`crates/larp-gpu/src/dlss/nr.rs`).
 pub(crate) const DEFAULTS: Options = Options { preset: 0, style: 0, intensity: 1.0, tone: 0.0, structure: 1.0, skin: -1.0, mask: true, ui: true };
 impl Options {
     /// The model wants them when it is made and for every picture.
@@ -535,7 +535,7 @@ impl Feature {
 /// The file Darner's releases come with, where Darner looks for it. It has the library's name but another size than NVIDIA's own, and Darner calls
 /// it past NGX.
 fn beside(program: &Path) -> Option<PathBuf> {
-    // (`dlss-nr-compat` is where the launcher puts it, beside `tequila.exe`: the native program lies one folder further down.)
+    // (`dlss-nr-compat` is where the launcher puts it, beside `rinphetamin.exe`: the native program lies one folder further down.)
     let places = [Some(program), program.parent()];
     let folders = ["", "dlss-nr-compat", "dlss5-compat"];
     places.into_iter().flatten().flat_map(|at| folders.map(|folder| at.join(folder).join(LIBRARY))).find(|p| darner_s(p))
@@ -580,7 +580,7 @@ fn reason(said: &str, file: bool, other: Option<PathBuf>, old: Option<[u32; 2]>,
         (Some([major, minor]), ..) if major != 0 => format!("it needs NVIDIA's driver {major}.{minor:02} or a newer one ({said})"),
         (Some(_), ..) => format!("it needs a newer driver of NVIDIA's ({said})"),
         (None, false, Some(other)) => {
-            format!("NVIDIA's own {LIBRARY} is not in the dlss folder or beside the program; {} is Tequila's, which NGX refuses ({said})", other.display())
+            format!("NVIDIA's own {LIBRARY} is not in the dlss folder or beside the program; {} is R&S Studio's, which NGX refuses ({said})", other.display())
         }
         (None, false, None) => format!("{LIBRARY} is not in the dlss folder or beside the program ({said})"),
         (None, true, _) if none => format!("this card or driver does not take it, or not this {LIBRARY} ({said})"),
@@ -630,7 +630,7 @@ impl Settles {
 
 // ---- Where the card's memory is short ----------------------------------------------------------------------------------------------------------
 
-/// `LARP_NR_GUARDRAILS`: the model gives its memory back while the card has too little. (All of this from Tequila's `nr.rs`; the pressure of
+/// `LARP_NR_GUARDRAILS`: the model gives its memory back while the card has too little. (All of this from R&S Studio's `nr.rs`; the pressure of
 /// its pool of textures has no like here.)
 fn guarded() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -647,7 +647,7 @@ fn pressure_guard() -> bool {
 static PAST: AtomicBool = AtomicBool::new(false);
 
 /// `LARP_NR_DIRECT_LEGACY=0`: whether it has to rest because DLSS makes more pictures than the driver offers for the card ([`super::unlock`]). Both at
-/// once, with this library past NGX, hung some cards; RTX 40 mostly bear it, so nobody is asked to rest otherwise. (From Tequila's `nr/runtime.rs`, and
+/// once, with this library past NGX, hung some cards; RTX 40 mostly bear it, so nobody is asked to rest otherwise. (From R&S Studio's `nr/runtime.rs`, and
 /// there from VODKA v0.8.0; GPL-3.0-or-later.)
 fn beside_unlocked() -> bool {
     static RESTS: OnceLock<bool> = OnceLock::new();

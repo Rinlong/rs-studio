@@ -8,7 +8,7 @@
 //! `coroq-hle/src/modules/media/realtime_host.rs`, GPL-3.0-or-later). COROQ leaves the mixer out too unless it is asked for; here it has been in
 //! since before that choice, and stays.
 //!
-//! From Tequila's `larp-hle/src/modules/audio/scheduling.rs` (GPL-3.0-or-later).
+//! From R&S Studio's `larp-hle/src/modules/audio/scheduling.rs` (GPL-3.0-or-later).
 use std::cell::Cell;
 
 use windows::Win32::Foundation::HANDLE;

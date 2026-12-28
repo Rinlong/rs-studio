@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(now(key), Some("0"));
         assert!(!set(key, "2"));
 
-        let dir = std::env::temp_dir().join(format!("tequila-fog-menu-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-fog-menu-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let mut s = State { path: dir.join("settings.ini"), file: file::File::parse(""), opts: vec![], menu: menu::Menu::default(), live: true };
         extra::set(&mut s, index, 1);

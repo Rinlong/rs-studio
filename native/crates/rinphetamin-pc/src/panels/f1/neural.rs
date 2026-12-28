@@ -18,7 +18,7 @@ const ROWS: &[(&str, &str, &str)] = &[
     (
         "style",
         "NR Style",
-        "The look variant (0 to 3) NVIDIA's model applies. Preset picks the model, Style picks how its result looks, and Intensity decides how much of it you get. Tequila has no names for the four; compare them standing still in a bright scene and keep the one you like. Default: 0.",
+        "The look variant (0 to 3) NVIDIA's model applies. Preset picks the model, Style picks how its result looks, and Intensity decides how much of it you get. R&S Studio has no names for the four; compare them standing still in a bright scene and keep the one you like. Default: 0.",
     ),
     (
         "intensity",

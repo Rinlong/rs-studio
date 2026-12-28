@@ -26,7 +26,7 @@
 //! that does not decode) is left untouched.
 //!
 //! GPL-3.0-or-later adaptation of larp-more-better v0.6.1 `tile_alloc.rs`
-//! (Wave32 tile-list allocation patch), ported to Tequila's `gfx10` decoder.
+//! (Wave32 tile-list allocation patch), ported to R&S Studio's `gfx10` decoder.
 //! Gated by `LARP_TILE_BALANCE_CLAMP` (on unless `0`, `off` or `false`): the
 //! switch is part of `crate::SWITCHES`, and so of the shader cache's key, which
 //! a switch of this patch's own would not be.

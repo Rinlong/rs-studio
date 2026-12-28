@@ -387,7 +387,7 @@ mod tests {
         }
         let enabled = std::env::var(CHILD).unwrap() == "enabled";
         assert_eq!(super::super::achievements::enabled(), enabled);
-        let dir = std::env::temp_dir().join(format!("tequila-xsapi-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rsstudio-xsapi-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         crate::runtime::set_title(crate::runtime::Title {
             id: 0x7952_987a,

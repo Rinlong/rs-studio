@@ -1,7 +1,7 @@
 @echo off
-rem Opens the mods folder beside tequila.exe, creating it if needed.
-rem Keep this file beside tequila.exe.
-rem Tequila never writes into the game folder, so look for the game here and above.
+rem Opens the mods folder beside rinphetamin.exe, creating it if needed.
+rem Keep this file beside rinphetamin.exe.
+rem R&S Studio never writes into the game folder, so look for the game here and above.
 for %%I in ("%~dp0.") do set "dir=%%~fI"
 :up
 if exist "%dir%\game_scarlett_master.exe" goto game
@@ -10,7 +10,7 @@ if /i "%parent%"=="%dir%" goto open
 set "dir=%parent%"
 goto up
 :game
-echo This is inside the game folder. Tequila never writes there.
+echo This is inside the game folder. R&S Studio never writes there.
 pause
 exit /b 1
 :open

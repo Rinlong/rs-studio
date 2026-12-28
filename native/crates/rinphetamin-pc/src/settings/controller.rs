@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn a_binding_is_kept_in_its_section_and_nothing_else_changes() {
-        let path = std::env::temp_dir().join(format!("tequila-controller-{}.ini", std::process::id()));
+        let path = std::env::temp_dir().join(format!("rsstudio-controller-{}.ini", std::process::id()));
         let before = "; mine\r\n[controller]\r\nbind_a = pad:b ; swapped\r\nmacro_1 = a 50, wait 20, b\r\n\r\n[picture]\r\nunknown = 3\r\n";
         std::fs::write(&path, before).unwrap();
         for (key, value) in [("bind_a", "default"), ("bind_create_x", "screenshot")] {

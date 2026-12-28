@@ -2328,7 +2328,7 @@ impl Space {
         let mut whole: Option<ID3D12Resource> = None;
         // SAFETY: plain creations; the whole heap as one buffer gives the processor's address of it, mapped for good.
         unsafe {
-            // Ememas07/tequila (GPL-3.0-or-later). Never pin an L0 fallback as local VRAM.
+            // Ememas07 (GPL-3.0-or-later). Never pin an L0 fallback as local VRAM.
             let (heap, local) = if properties.Type == D3D12_HEAP_TYPE_GPU_UPLOAD {
                 if self.staged { cvv::shared_heap(&self.device, &desc)? } else { cvv::heap_with_location(&self.device, &desc)? }
             } else {
@@ -2744,7 +2744,7 @@ mod tests {
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 
-    // Darner 1778afb (GPL-3.0-or-later). Check the live texture through Tequila's existing raw-byte lookup.
+    // Darner 1778afb (GPL-3.0-or-later). Check the live texture through R&S Studio's existing raw-byte lookup.
     #[test]
     fn a_texture_record_has_no_raw_bytes() {
         use crate::render::files::Files;
@@ -3249,7 +3249,7 @@ mod tests {
         use windows::Win32::Graphics::Dxgi::*;
 
         let gpu = Gpu::get();
-        if std::env::var("TEQUILA_D3D_DEBUG").is_ok_and(|v| v == "1") {
+        if std::env::var("RSSTUDIO_D3D_DEBUG").is_ok_and(|v| v == "1") {
             assert!(gpu.as_ref().is_some_and(|g| g.device.cast::<ID3D12InfoQueue>().is_ok()), "D3D12 debug layer unavailable");
         }
         let Some(gpu) = gpu else { return };
@@ -4098,7 +4098,7 @@ mod tests {
     /// PC then had less memory after each start of the game, until its own next one.)
     #[test]
     fn nothing_stays_behind_when_the_program_ends() {
-        const ENDS: &str = "TEQUILA_TEST_ENDS";
+        const ENDS: &str = "RSSTUDIO_TEST_ENDS";
         const BYTES: usize = 128 << 20;
         let Some(gpu) = Gpu::get() else { return };
         if std::env::var_os(ENDS).is_some() {

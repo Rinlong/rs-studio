@@ -24,8 +24,8 @@ fn folder() -> Option<PathBuf> {
 
 fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     match set.map(str::trim).unwrap_or_default() {
-        "" | "tequila" | "rs-studio" | "rinphetamin" => home.map(|home| home.join("screenshots")),
-        "pictures" => profile.map(|own| own.join("Pictures").join("R&S Studio")),
+        "" | "rsstudio" | "rs-studio" | "rinphetamin" => home.map(|home| home.join("screenshots")),
+        "pictures" => profile.map(|own| own.join("Pictures").join("R&SStudio")),
         "captures" => profile.map(|own| own.join("Videos").join("Captures")),
         path => Some(PathBuf::from(path)),
     }
@@ -127,8 +127,8 @@ mod tests {
     #[test]
     fn it_goes_where_darners_go() {
         let of = |set| folder_for(set, Some("U".into()), Some("H".into())).unwrap();
-        assert_eq!([of(None), of(Some(" ")), of(Some("tequila")), of(Some("rs-studio")), of(Some("rinphetamin"))], [(); 5].map(|()| Path::new("H").join("screenshots")));
-        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("R&S Studio"));
+        assert_eq!([of(None), of(Some(" ")), of(Some("rsstudio")), of(Some("rs-studio")), of(Some("rinphetamin"))], [(); 5].map(|()| Path::new("H").join("screenshots")));
+        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("R&SStudio"));
         assert_eq!(of(Some("captures")), Path::new("U").join("Videos").join("Captures"));
         assert_eq!(of(Some(r"D:\Shots")), Path::new(r"D:\Shots"));
         assert_eq!(folder_for(None, Some("U".into()), None), None);

@@ -1,5 +1,5 @@
 /* ============================================================================
- * TEQUILA launcher: base layer
+ * R&S STUDIO launcher: base layer
  * ----------------------------------------------------------------------------
  * Reset, and the mechanics of the controls: what makes them work, not how they
  * look. The sheets are read in this order:
@@ -217,10 +217,10 @@ summary::-webkit-details-marker {
 
 .update-banner-track.indeterminate .update-banner-fill {
   width: 35%;
-  animation: tequila-update-slide 1.35s cubic-bezier(0.45, 0.1, 0.4, 0.95) infinite;
+  animation: rs-update-slide 1.35s cubic-bezier(0.45, 0.1, 0.4, 0.95) infinite;
 }
 
-@keyframes tequila-update-slide {
+@keyframes rs-update-slide {
   0% { transform: translateX(-105%); }
   100% { transform: translateX(290%); }
 }

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 pub(in crate::system) struct Folder(pub(in crate::system) PathBuf);
 impl Folder {
     pub(in crate::system) fn new(name: &str) -> Folder {
-        let folder = std::env::temp_dir().join(format!("tequila-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         Folder(folder)
@@ -169,9 +169,9 @@ pub(in crate::system) fn widened(name: &str) -> Vec<u16> {
 
 /// Pin the assumptions behind the gallery drive to the retail program, without running any of it.
 #[test]
-#[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+#[ignore = "needs the game's program (RSSTUDIO_TEST_PROGRAM)"]
 fn the_gallery_uses_local_storage_and_a_wide_directory_search() {
-    let file = std::fs::read(std::env::var_os("TEQUILA_TEST_PROGRAM").unwrap()).unwrap();
+    let file = std::fs::read(std::env::var_os("RSSTUDIO_TEST_PROGRAM").unwrap()).unwrap();
     let info = larp_pe::ImageInfo::parse(&file).unwrap();
     let at = |rva| &file[info.rva_to_file_offset(rva).unwrap() as usize..];
     let target = |rva: u32, opcode: &[u8]| {
@@ -291,10 +291,10 @@ fn many_files_are_opened_at_once() {
 
 /// Every file of the game's can be opened, and a block of every kind in it be read.
 #[test]
-#[ignore = "needs the game's folder (TEQUILA_TEST_GAME)"]
+#[ignore = "needs the game's folder (RSSTUDIO_TEST_GAME)"]
 fn the_games_own_files_can_be_read() {
     threads();
-    let mut folders = vec![PathBuf::from(std::env::var("TEQUILA_TEST_GAME").unwrap())];
+    let mut folders = vec![PathBuf::from(std::env::var("RSSTUDIO_TEST_GAME").unwrap())];
     let (mut files, mut blocks, mut bytes) = (0, [0; 16], 0);
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap()) {
@@ -321,7 +321,7 @@ fn the_games_own_files_can_be_read() {
     assert!(files > 100 && blocks[8] > 1000 && blocks[1] > 100 && blocks[7] > 10);
 }
 
-// Darner 4fa35c6 (GPL-3.0-or-later), including Tequila's prefetch and low-priority pools.
+// Darner 4fa35c6 (GPL-3.0-or-later), including R&S Studio's prefetch and low-priority pools.
 #[test]
 fn independent_reads_reuse_synchronous_handles_and_keep_their_offsets() {
     let folder = Folder::new("parallel-reads");

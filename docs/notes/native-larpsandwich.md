@@ -16,8 +16,8 @@ improved. Nothing of it was built or run. "Checked" below means tests here, on o
 | Cards without Resizable BAR, Windows 10 | 174febc, bddf025 | taken in part | `LARP_PC_RENDER_SHARED=1`; memory by NVAPI stays a choice, and falls back. Not checked on such a card |
 | Views refused with 0x80070057 | 78d455d | already here | `views.rs` |
 | "Low address" fix | ea5444d | not taken | not in the program: their launcher changes Windows' exploit protection for it, which is the player's to decide |
-| Ultrawide and 16:10, pause map | 165078c, 7294279 | taken, with Tequila's options | `engine/wide.rs`; every patch is compared with the program first |
-| HDR with RenoDX tone mapping | 165078c | not taken | another picture; HDR here is Tequila's |
+| Ultrawide and 16:10, pause map | 165078c, 7294279 | taken, with R&S Studio's options | `engine/wide.rs`; every patch is compared with the program first |
+| HDR with RenoDX tone mapping | 165078c | not taken | another picture; HDR here is R&S Studio's |
 | Night windows | 9eb1bb0 | not wanted | another picture, and classic has nothing like it |
 | Black 16x16 blocks in shadows | 513e6b7, 78d455d | already here | `TILED_SHADOW_PAIRS`, shared with classic |
 | Water black in squares after ray reconstruction went off | 8f9599c | open | concerns `engine/reflections.rs::apart`, for whoever makes reflections full size: the lists that were made one have to be two again |

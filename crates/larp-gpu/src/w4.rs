@@ -12,7 +12,7 @@
 //! - `LARP_W4_GUEST_READ_FAST` (default on): the fast routine for copies of
 //!   title memory in place, for `crate::safecopy`.
 //! - `LARP_W4_MEMO_V2` (default off, `1` turns it on): larp-more-better's
-//!   second transient table memo. Tequila's own transient table memo
+//!   second transient table memo. R&S Studio's own transient table memo
 //!   (`LARP_TRANSIENT_TABLE_CACHE`) does that work here; the lever is kept
 //!   so the two can be told apart in a run's switches.
 //! - `LARP_W4_STATS` (default off, `1`): the counts below, a line each

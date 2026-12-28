@@ -41,7 +41,7 @@ const MAX_KEYS: usize = 8;
 /// At most this many presets listed.
 const MAX_LISTED: usize = 200;
 
-const FORMAT: &str = "tequila-keybinds";
+const FORMAT: &str = "rs-studio-keybinds";
 const VERSION: u32 = 1;
 const PRESET_SECTION: &str = "preset";
 const BINDINGS_SECTION: &str = "bindings";
@@ -121,10 +121,10 @@ pub(super) fn render(p: &Preset) -> String {
     out.push_str("; R&S Studio keybind preset (mouse & keyboard)\n");
     out.push_str(&format!("; name: {name}\n"));
     out.push_str(&format!("; author: {}\n", if author.is_empty() { "-" } else { &author }));
-    out.push_str(&format!("; tequila: {darner}\n"));
+    out.push_str(&format!("; rsstudio: {darner}\n"));
     out.push_str("; To use it: put this file into the keybinds folder in your R&S Studio folder, then\n");
     out.push_str("; F1 > Controls > Key bindings > Keybind presets, pick it and load it.\n\n");
-    out.push_str(&format!("[{PRESET_SECTION}]\nformat = {FORMAT}\nversion = {VERSION}\nname = {name}\nauthor = {author}\ntequila = {darner}\n\n"));
+    out.push_str(&format!("[{PRESET_SECTION}]\nformat = {FORMAT}\nversion = {VERSION}\nname = {name}\nauthor = {author}\nrsstudio = {darner}\n\n"));
     out.push_str(&format!("[{BINDINGS_SECTION}]\nprofile = {}\n", p.profile.as_str()));
     for (key, text) in &p.binds {
         out.push_str(&format!("{key} = {text}\n"));
@@ -220,7 +220,7 @@ pub(super) fn parse(text: &str, fallback_name: &str) -> Result<Preset, String> {
     Ok(Preset {
         name,
         author: head("author").map(header_text).unwrap_or_default(),
-        darner: head("tequila").map(header_text).unwrap_or_default(),
+        darner: head("rsstudio").map(header_text).unwrap_or_default(),
         profile,
         binds,
         ignored,

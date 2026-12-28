@@ -221,14 +221,14 @@ fn forwarder() {
         ["-C".into(), arg]
     });
     let status = std::process::Command::new(var("RUSTC"))
-        .args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
+        .args(["--crate-type", "cdylib", "--crate-name", "rsstudio_nvngx", "--edition", "2021"])
         .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
         // (A debug record would name this machine's folders in the program.)
         .args(["-C", "link-arg=/DEBUG:NONE"])
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
-        .arg(Path::new(&var("OUT_DIR")).join("tequila_nvngx.dll"))
+        .arg(Path::new(&var("OUT_DIR")).join("rsstudio_nvngx.dll"))
         .arg("forward/nvngx.rs")
         .args(linker.into_iter().flatten())
         .status()
@@ -249,7 +249,7 @@ fn main() {
     forwarder();
     // (What stands between AMD's compiler and the program: `src/render/guard.rs`.)
     println!("cargo:rerun-if-changed=guard");
-    cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
+    cc::Build::new().file("guard/seh_guard.c").compile("rsstudio_guard");
     let dir = Path::new("../../locales");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = std::fs::read_dir(dir)

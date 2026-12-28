@@ -17,7 +17,7 @@
 //! is gone is named at once and left asleep: awake it would work on whatever
 //! lies there now.
 //!
-//! From Tequila (`apps/larp/src/hooks/node_wait.rs`).
+//! From R&S Studio (`apps/larp/src/hooks/node_wait.rs`).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};

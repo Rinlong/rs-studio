@@ -1,4 +1,4 @@
-//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for Tequila DXIL.
+//! Adapted from larp-more-better v0.6.1 (GPL-3.0-or-later) for R&S Studio DXIL.
 //! Wave 5 adapts the v0.6.3 (GPL-3.0-or-later) pressure window to Ada.
 //! Rematerialize constant-address host CBV reads across high-pressure regions.
 //! Only the zero-ALU class is eligible. Guest CBVs and computed rows stay put.

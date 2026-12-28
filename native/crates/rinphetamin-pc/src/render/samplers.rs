@@ -55,7 +55,7 @@ impl Samplers {
     }
 }
 
-/// `LARP_ANISO`: 16 texels unless it says otherwise (0: as the engine wants it, which is one; so does Tequila's `LARP_ANISO_16=0`). `LARP_ANISO_ALL=0`:
+/// `LARP_ANISO`: 16 texels unless it says otherwise (0: as the engine wants it, which is one; so does R&S Studio's `LARP_ANISO_16=0`). `LARP_ANISO_ALL=0`:
 /// only samplers already asking for anisotropy. Darner 261a761 (GPL-3.0-or-later).
 fn finer() -> (u32, bool) {
     static SAID: OnceLock<(u32, bool)> = OnceLock::new();

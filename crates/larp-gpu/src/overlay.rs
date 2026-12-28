@@ -19,12 +19,13 @@
 
 pub mod advisor;
 mod canvas;
+mod i18n_vi;
 mod font;
 mod minibar;
 mod pagefile;
 pub mod perf;
-mod tequila_perf;
-mod tequila_ui;
+mod studio_perf;
+mod studio_ui;
 mod theme;
 pub mod trophy;
 
@@ -184,7 +185,7 @@ pub fn show_trophy(notice: trophy::Notice) -> bool {
     let player = PLAYER.get_or_init(|| {
         let (say, heard) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("tequila-trophy".to_owned())
+            .name("rsstudio-trophy".to_owned())
             .spawn(move || heard.into_iter().for_each(|notice| play_trophy(&notice)))
             .map_err(|error| tracing::warn!(%error, "trophy notice: none is shown"))
             .ok()
@@ -252,8 +253,8 @@ fn menu_paint_off_present() -> bool {
     *ON.get_or_init(|| crate::optimization("LARP_MENU_PAINT_OFF_PRESENT"))
 }
 
-/// Cached Tequila F10 layout for exact pointer / FOV slider hit-testing.
-static LAST_MENU_LAYOUT: Mutex<Option<((u32, u32), tequila_ui::MenuLayout)>> = Mutex::new(None);
+/// Cached R&S Studio F10 layout for exact pointer / FOV slider hit-testing.
+static LAST_MENU_LAYOUT: Mutex<Option<((u32, u32), studio_ui::MenuLayout)>> = Mutex::new(None);
 
 /// Opt-out switch (`LARP_OVERLAY_LEGACY=1`) to fall back to the classic grid F10 menu.
 fn legacy_menu_forced() -> bool {
@@ -307,7 +308,7 @@ pub(crate) fn show_at_top(panel: Panel) {
 
 /// Shows no panel at the top from the next present on.
 pub(crate) fn hide_top() {
-    tequila_perf::clear_pipeline_backdrop_cache();
+    studio_perf::clear_pipeline_backdrop_cache();
     take_away(Place::Top);
 }
 
@@ -458,7 +459,7 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
     }
     let guard = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
     let panel = &guard.as_ref()?.1;
-    if !legacy_menu_forced() && tequila_ui::is_settings_menu(panel) {
+    if !legacy_menu_forced() && studio_ui::is_settings_menu(panel) {
         let cached = LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((size, layout)) = cached.as_ref()
             && *size == output
@@ -466,14 +467,14 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
             return layout.slider_column(output.0, output.1, cursor, dragging);
         }
         drop(cached);
-        let model = tequila_ui::MenuModel::from_panel(panel, tequila_ui::TelemetrySnapshot::default())?;
-        let layout = tequila_ui::MenuLayout::compute(&model, output.0, output.1)?;
+        let model = studio_ui::MenuModel::from_panel(panel, studio_ui::TelemetrySnapshot::default())?;
+        let layout = studio_ui::MenuLayout::compute(&model, output.0, output.1)?;
         return layout.slider_column(output.0, output.1, cursor, dragging);
     }
     slider_column(panel, output, cursor, dragging)
 }
 
-/// What a click at `cursor` lands on in the Tequila settings menu.
+/// What a click at `cursor` lands on in the R&S Studio settings menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuHit {
     /// A page tab, by index.
@@ -493,7 +494,7 @@ pub fn menu_hit(output: (u32, u32), cursor: [f32; 2]) -> Option<MenuHit> {
     }
     let guard = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
     let panel = &guard.as_ref()?.1;
-    if legacy_menu_forced() || !tequila_ui::is_settings_menu(panel) {
+    if legacy_menu_forced() || !studio_ui::is_settings_menu(panel) {
         return None;
     }
     let cached = LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
@@ -501,14 +502,14 @@ pub fn menu_hit(output: (u32, u32), cursor: [f32; 2]) -> Option<MenuHit> {
         Some((size, layout)) if *size == output => layout.hit_test(output.0, output.1, cursor),
         _ => {
             drop(cached);
-            let model = tequila_ui::MenuModel::from_panel(panel, tequila_ui::TelemetrySnapshot::default())?;
-            tequila_ui::MenuLayout::compute(&model, output.0, output.1)?.hit_test(output.0, output.1, cursor)
+            let model = studio_ui::MenuModel::from_panel(panel, studio_ui::TelemetrySnapshot::default())?;
+            studio_ui::MenuLayout::compute(&model, output.0, output.1)?.hit_test(output.0, output.1, cursor)
         }
     }?;
     Some(match hit {
-        tequila_ui::HitTarget::Tab(i) => MenuHit::Tab(i),
-        tequila_ui::HitTarget::Row(i) | tequila_ui::HitTarget::Toggle(i) => MenuHit::Row(i),
-        tequila_ui::HitTarget::SliderTrack(_) | tequila_ui::HitTarget::SliderReset(_) => MenuHit::Slider,
+        studio_ui::HitTarget::Tab(i) => MenuHit::Tab(i),
+        studio_ui::HitTarget::Row(i) | studio_ui::HitTarget::Toggle(i) => MenuHit::Row(i),
+        studio_ui::HitTarget::SliderTrack(_) | studio_ui::HitTarget::SliderReset(_) => MenuHit::Slider,
     })
 }
 
@@ -797,9 +798,9 @@ fn changed_panel(place: Place, drawn: u64) -> Option<(u64, Panel)> {
 }
 
 pub(crate) use copy::{record, record_cover, unsubmitted};
-use copy::{Output as CornerOutput, Prepared, prepare_corner, prepare_corner_tequila};
+use copy::{Output as CornerOutput, Prepared, prepare_corner, prepare_corner_studio};
 
-/// Hardware alpha-blending pass for translucent Tequila glassmorphism panels:
+/// Hardware alpha-blending pass for translucent R&S Studio glassmorphism panels:
 /// draws a single scissor-clipped fullscreen triangle reading tightly-packed
 /// straight-alpha RGBA pixels from an upload buffer, supporting SDR UNORM,
 /// linear/scRGB RGBA16F, and HDR10 BT.2020 PQ R10G10B10A2 back buffers.
@@ -892,7 +893,7 @@ float4 shade(float4 at : SV_Position) : SV_Target {
                 })
             };
             made()
-                .inspect_err(|e| tracing::warn!(error = %e, "overlay: no blend pass, drawing Tequila menu solid"))
+                .inspect_err(|e| tracing::warn!(error = %e, "overlay: no blend pass, drawing R&S Studio menu solid"))
                 .ok()
         })
         .as_ref()
@@ -1060,7 +1061,7 @@ mod copy {
     use super::{
         LAST_MENU_LAYOUT, Look, PLACES, Panel, Picture, Place, SLOTS, Texel, advisor, blend,
         changed_panel, encode_with_white, legacy_menu_forced, perf, raster, scale, size,
-        tequila_perf, tequila_ui,
+        studio_perf, studio_ui,
     };
     use crate::host::transition;
 
@@ -1091,7 +1092,7 @@ mod copy {
         /// Kept, so a panel that fits nowhere costs nothing at each present
         /// until it, the output or its room changes.
         look: Option<Look>,
-        /// Last telemetry epoch painted onto the Tequila F10 menu header.
+        /// Last telemetry epoch painted onto the R&S Studio F10 menu header.
         telemetry_epoch: u64,
     }
 
@@ -1149,7 +1150,7 @@ mod copy {
         /// since it opened does too, so that it keeps up while changes come
         /// faster than they are painted. A paint that failed is tried again
         /// at the next refresh.
-        fn take(&mut self, ready: PendingTequila<P>, output: Output) -> Option<tequila_ui::MenuLayout> {
+        fn take(&mut self, ready: PendingStudio<P>, output: Output) -> Option<studio_ui::MenuLayout> {
             let oldest = if self.menu.is_some() { self.since } else { self.number };
             // (The blend pass applies the paper white as it draws.)
             let fits = ready.output == output || ready.output.only_white_changed(output);
@@ -1164,28 +1165,28 @@ mod copy {
         }
     }
 
-    /// A picture of the Tequila F10 menu painted off the present: neither its
+    /// A picture of the R&S Studio F10 menu painted off the present: neither its
     /// periodic FPS/VRAM refreshes nor its changes block the present thread.
-    struct PendingTequila<P = Prepared> {
+    struct PendingStudio<P = Prepared> {
         number: u64,
         output: Output,
         telemetry_tick: u64,
         /// `None` if it could not be painted or uploaded.
-        picture: Option<(P, tequila_ui::MenuLayout)>,
+        picture: Option<(P, studio_ui::MenuLayout)>,
     }
 
-    /// The one paint under way: [`TEQUILA_PAINTING`] is let go of however it
+    /// The one paint under way: [`RSSTUDIO_PAINTING`] is let go of however it
     /// ends.
     struct Painting;
 
     impl Drop for Painting {
         fn drop(&mut self) {
-            TEQUILA_PAINTING.store(false, Ordering::Release);
+            RSSTUDIO_PAINTING.store(false, Ordering::Release);
         }
     }
 
-    static PENDING_TEQUILA: Mutex<Option<PendingTequila>> = Mutex::new(None);
-    static TEQUILA_PAINTING: AtomicBool = AtomicBool::new(false);
+    static PENDING_STUDIO: Mutex<Option<PendingStudio>> = Mutex::new(None);
+    static RSSTUDIO_PAINTING: AtomicBool = AtomicBool::new(false);
 
     /// What the settings menu's painter is asked for.
     struct Asked {
@@ -1206,7 +1207,7 @@ mod copy {
             .get_or_init(|| {
                 let (painter, asked) = channel();
                 match std::thread::Builder::new()
-                    .name("tequila-menu-paint".to_owned())
+                    .name("rsstudio-menu-paint".to_owned())
                     .spawn(move || asked.into_iter().for_each(paint_menu))
                 {
                     Ok(_) => Some(painter),
@@ -1224,15 +1225,15 @@ mod copy {
         let _zone = larp_tracy::zone!("settings menu: paint");
         let picture = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let (pw, ph, rgba, layout) =
-                tequila_ui::paint_settings_panel_premul(&source, output.width, output.height)?;
+                studio_ui::paint_settings_panel_premul(&source, output.width, output.height)?;
             Some((prepare_blended_rgba(crate::host::host()?, pw, ph, &rgba, 0)?, layout))
         }))
         .unwrap_or_else(|_| {
             tracing::warn!("settings menu: drawing panicked");
             None
         });
-        *PENDING_TEQUILA.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(PendingTequila { number, output, telemetry_tick, picture });
+        *PENDING_STUDIO.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(PendingStudio { number, output, telemetry_tick, picture });
     }
 
     /// VRAM copies recorded into the last list, undone if the list is never submitted.
@@ -1586,8 +1587,8 @@ mod copy {
         prepare(host, &picture, output, texel(format)?, look.px(CORNER_INSET))
     }
 
-    pub(super) fn prepare_corner_tequila(
-        snapshot: &super::tequila_perf::PerfSnapshot,
+    pub(super) fn prepare_corner_studio(
+        snapshot: &super::studio_perf::PerfSnapshot,
         output: Output,
     ) -> Option<Prepared> {
         let host = crate::host::host()?;
@@ -1595,7 +1596,7 @@ mod copy {
         let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, output.height));
         let percent = output.panel_percent.unwrap_or(100);
         let theme = super::theme::glass_theme();
-        let (canvas, inset) = super::tequila_perf::render_perf_hud_for_output(
+        let (canvas, inset) = super::studio_perf::render_perf_hud_for_output(
             snapshot,
             output.width,
             output.height,
@@ -1703,13 +1704,13 @@ mod copy {
             && painter().is_some())
         .then(|| super::HIDES.load(Ordering::Acquire));
         let d = fit_panel(&mut drawn, place, output, room, menu, |number| changed_panel(place, number))?;
-        let use_tequila = place == Place::Middle && !legacy_menu_forced() && tequila_ui::is_settings_menu(&d.source);
-        let use_tequila_top =
-            place == Place::Top && !legacy_menu_forced() && tequila_perf::is_pipeline_progress_panel(&d.source);
-        let use_tequila_alert = place == Place::Alert && !legacy_menu_forced();
-        if use_tequila {
+        let use_studio = place == Place::Middle && !legacy_menu_forced() && studio_ui::is_settings_menu(&d.source);
+        let use_studio_top =
+            place == Place::Top && !legacy_menu_forced() && studio_perf::is_pipeline_progress_panel(&d.source);
+        let use_studio_alert = place == Place::Alert && !legacy_menu_forced();
+        if use_studio {
             // Apply any finished off-present background repaint without blocking present.
-            if let Some(ready) = PENDING_TEQUILA.lock().unwrap_or_else(|e| e.into_inner()).take()
+            if let Some(ready) = PENDING_STUDIO.lock().unwrap_or_else(|e| e.into_inner()).take()
                 && blend::ready(host, output.format)
                 && let Some(layout) = d.take(ready, output)
             {
@@ -1717,11 +1718,11 @@ mod copy {
             }
             // Refresh live telemetry pills at 1 Hz, and paint a changed menu,
             // on a background thread so present never stalls.
-            let tick = advisor::telemetry_epoch() / 2;
+            let tick = (advisor::telemetry_epoch() / 2) | ((super::i18n_vi::active_lang() as u64) << 48);
             if d.due(tick)
                 && blend::ready(host, output.format)
                 && let Some(painter) = painter()
-                && TEQUILA_PAINTING
+                && RSSTUDIO_PAINTING
                     .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
                     .is_ok()
             {
@@ -1744,22 +1745,22 @@ mod copy {
                 // The menu's first picture is still being painted.
                 return None;
             }
-            if use_tequila {
+            if use_studio {
                 d.panel = Some(if blend::ready(host, output.format) {
-                    let (pw, ph, rgba, layout) = tequila_ui::paint_settings_panel_premul(&d.source, width, height)?;
+                    let (pw, ph, rgba, layout) = studio_ui::paint_settings_panel_premul(&d.source, width, height)?;
                     *LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(((width, height), layout));
                     prepare_blended_rgba(host, pw, ph, &rgba, 0)?
                 } else {
-                    let (pw, ph, rgb, layout) = tequila_ui::paint_settings_panel_solid(&d.source, width, height)?;
+                    let (pw, ph, rgb, layout) = studio_ui::paint_settings_panel_solid(&d.source, width, height)?;
                     *LAST_MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(((width, height), layout));
                     let picture = Picture { width: pw, height: ph, pixels: rgb };
                     prepare(host, &picture, output, texel, 0)?
                 });
-                d.telemetry_epoch = advisor::telemetry_epoch() / 2;
-            } else if use_tequila_top {
+                d.telemetry_epoch = (advisor::telemetry_epoch() / 2) | ((super::i18n_vi::active_lang() as u64) << 48);
+            } else if use_studio_top {
                 let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, height));
                 let theme = super::theme::glass_theme();
-                let (canvas, inset) = tequila_perf::render_pipeline_progress_for_output(
+                let (canvas, inset) = studio_perf::render_pipeline_progress_for_output(
                     &d.source,
                     width,
                     height,
@@ -1777,11 +1778,11 @@ mod copy {
                     };
                     prepare(host, &picture, output, texel, inset)?
                 });
-            } else if use_tequila_alert
+            } else if use_studio_alert
                 && let Some(prep) = {
                     let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, height));
                     let theme = super::theme::glass_theme();
-                    tequila_perf::render_alert_for_output(&d.source, width, height, dpi, client_height, theme).and_then(
+                    studio_perf::render_alert_for_output(&d.source, width, height, dpi, client_height, theme).and_then(
                         |(canvas, inset)| {
                             if blend::ready(host, output.format) {
                                 prepare_blended_rgba(host, canvas.width, canvas.height, &canvas.pixels, inset)
@@ -1822,7 +1823,7 @@ mod copy {
         let room = if place == Place::Alert { room } else { Room::default() };
         let number = drawn.as_ref().map_or(0, |d| d.number);
         if let Some((number, source)) = changed(number) {
-            let menu = menu.filter(|_| tequila_ui::is_f10(&source));
+            let menu = menu.filter(|_| studio_ui::is_f10(&source));
             *drawn = Some(match drawn.take() {
                 Some(open) if menu.is_some() && open.menu == menu => Drawn { number, source, ..open },
                 // Even an unrenderable replacement invalidates the old upload.
@@ -1845,7 +1846,7 @@ mod copy {
         let d = drawn.as_mut()?;
         let look = match place {
             Place::Middle => {
-                if !legacy_menu_forced() && tequila_ui::is_settings_menu(&d.source) {
+                if !legacy_menu_forced() && studio_ui::is_settings_menu(&d.source) {
                     (output.width >= 640 && output.height >= 360).then(|| Look::menu(1))
                 } else {
                     let s = scale(&d.source, output.width, output.height);
@@ -1854,7 +1855,7 @@ mod copy {
             }
             Place::Corner => corner_look(&d.source, output),
             Place::Top => {
-                if !legacy_menu_forced() && tequila_perf::is_pipeline_progress_panel(&d.source) {
+                if !legacy_menu_forced() && studio_perf::is_pipeline_progress_panel(&d.source) {
                     (output.width >= 480 && output.height >= 240).then(|| Look::menu(1))
                 } else {
                     corner_look(&d.source, output)
@@ -2312,9 +2313,9 @@ mod copy {
             fit_panel(shown, Place::Middle, output, Room::default(), menu, changed).unwrap()
         }
 
-        fn paint(number: u64, telemetry_tick: u64, picture: Option<&'static str>) -> PendingTequila<&'static str> {
-            let picture = picture.map(|p| (p, tequila_ui::MenuLayout::default()));
-            PendingTequila { number, output: TV, telemetry_tick, picture }
+        fn paint(number: u64, telemetry_tick: u64, picture: Option<&'static str>) -> PendingStudio<&'static str> {
+            let picture = picture.map(|p| (p, studio_ui::MenuLayout::default()));
+            PendingStudio { number, output: TV, telemetry_tick, picture }
         }
 
         #[test]
@@ -2374,14 +2375,14 @@ mod copy {
             // (Too small for the menu: nothing is uploaded, so no card is needed.)
             let tiny = Output { width: 320, height: 200, ..TV };
             for number in [1, 2] {
-                TEQUILA_PAINTING.store(true, Ordering::Release);
+                RSSTUDIO_PAINTING.store(true, Ordering::Release);
                 let source = panel("Settings");
                 let asked = Asked { source, number, output: tiny, telemetry_tick: 7, painting: Painting };
                 painter().unwrap().send(asked).unwrap();
-                while TEQUILA_PAINTING.load(Ordering::Acquire) {
+                while RSSTUDIO_PAINTING.load(Ordering::Acquire) {
                     std::thread::yield_now();
                 }
-                let ready = PENDING_TEQUILA.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap();
+                let ready = PENDING_STUDIO.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap();
                 assert_eq!((ready.number, ready.telemetry_tick), (number, 7));
                 assert!(ready.output == tiny && ready.picture.is_none());
             }
@@ -2469,7 +2470,8 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
         assert_eq!(OverlayPalette::parse("sunset"), OverlayPalette::SUNSET);
-        assert_eq!(OverlayPalette::parse("tequila"), OverlayPalette::SUNSET);
+        assert_eq!(OverlayPalette::parse("ps5pro"), OverlayPalette::PS5PRO);
+        assert_eq!(OverlayPalette::parse("rsstudio"), OverlayPalette::PS5PRO);
         assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::SUNSET);
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");

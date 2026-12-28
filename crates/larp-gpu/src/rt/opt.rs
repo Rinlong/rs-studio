@@ -34,7 +34,7 @@ struct Switches {
 
 static SWITCHES: OnceLock<Switches> = OnceLock::new();
 
-// In Tequila the replacement loader treats "0" as a folder name.
+// In R&S Studio the replacement loader treats "0" as a folder name.
 // It can also be pointed at an empty directory. Check the immutable pack
 // identity for these candidates, so a real pack named "0" always wins.
 fn replacements_off() -> bool {

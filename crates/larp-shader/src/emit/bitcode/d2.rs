@@ -21,7 +21,7 @@
 //!
 //! GPL-3.0-or-later adaptation of `emit/bitcode/d2.rs` (D2-1 `BARRIER`, D2-2
 //! `LDSRANGE`, D2-3 `WAVESPLIT`) from the larp-more-better v0.6.1 sibling
-//! fork, rewritten for Tequila's IR. Adapted from larp-more-better v0.6.3, GPL-3.0-or-later.
+//! fork, rewritten for R&S Studio's IR. Adapted from larp-more-better v0.6.3, GPL-3.0-or-later.
 //! D2-4 uses the shared uniform analysis and tune table in the all-stage
 //! load pass. For barrier and exchange removal we additionally require:
 //!
@@ -90,7 +90,7 @@ const DXOP_ANNOTATE_HANDLE: u64 = 216;
 const DXOP_CREATE_HANDLE_BINDING: u64 = 217;
 const DXOP_CREATE_HANDLE_HEAP: u64 = 218;
 
-/// Tequila performs descriptor placement during the shared LICM walk, before
+/// R&S Studio performs descriptor placement during the shared LICM walk, before
 /// the compute-only D2 passes. Resolve this for every stage (LMB v0.6.3,
 /// GPL-3.0-or-later), independently of the process-wide D2 switch.
 pub(super) fn deschoist_mode() -> Option<D2DeschoistMode> {

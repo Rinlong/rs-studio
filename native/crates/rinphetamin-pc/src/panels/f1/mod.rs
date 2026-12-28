@@ -6,7 +6,7 @@
 //!
 //! Everything here happens on the panels' thread, which gives it keys and pads ([`input_with_state`]) and paints what comes of it
 //! ([`overlay::painted`]). A row that nothing here answers yet is dim and says so ([`not_ready`]).
-#![allow(clippy::all, reason = "Tequila's sources as they are, so that what is changed there can be brought over")]
+#![allow(clippy::all, reason = "R&S Studio's sources as they are, so that what is changed there can be brought over")]
 mod advanced;
 pub(crate) mod base;
 mod bench_run;
@@ -119,7 +119,7 @@ pub(crate) fn menu_open() -> bool {
 
 /// F3 shows and hides the figures: this menu is the one that is wanted, and it has that key (`panels::message`).
 pub(crate) fn has_f3() -> bool {
-    super::tequila::others()
+    super::studio::others()
 }
 
 fn set_menu_open(open: bool) {

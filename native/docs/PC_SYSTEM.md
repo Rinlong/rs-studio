@@ -2,22 +2,22 @@
 
 The renderer (`docs/PC_RENDER.md`) replaced what the game asks of the graphics card. This is about everything else it asked of the console:
 how it is started, memory, files, saves, the player, work in the background, sound, input. It is a PC program: Windows starts the
-game's own exe, what Windows has is asked of Windows, and what only a console has is code of ours (`crates/tequila-pc/src/system/`,
-`crates/tequila-input`, `crates/tequila-sound`). Nothing of the layer that ran the game before is compiled any more.
+game's own exe, what Windows has is asked of Windows, and what only a console has is code of ours (`crates/rinphetamin-pc/src/system/`,
+`crates/rinphetamin-input`, `crates/rinphetamin-sound`). Nothing of the layer that ran the game before is compiled any more.
 
 Nothing here translates calls. A console function that has a meaning on a PC is replaced by a PC function that does it; one that has none
 goes away where the game calls it.
 
 ## The program
 
-`tequila-native pc-program <the game's exe> <out> [<the version's name>]` (`system/program.rs`) writes a copy of the exe with two sections added at its end.
+`rinphetamin-native pc-program <the game's exe> <out> [<the version's name>]` (`system/program.rs`) writes a copy of the exe with two sections added at its end.
 No byte of the game's code moves.
 
 - `.pcdata`: what our library needs of the original (its hash, its headers' values), what this version is called, a new import table, exports. The name
   is there so that no two versions have the same file: what is new in one is in our library, and launchers tell programs apart by their files.
 - `.pctext`: one jump, to our beginning.
 
-The new import table begins with our library (`tequila_native.dll`, function `tequila_start`) and goes on with every function of the original's
+The new import table begins with our library (`rinphetamin_native.dll`, function `rsstudio_start`) and goes on with every function of the original's
 that this Windows has: 437 of 587, asked of Windows when the program is made. Their addresses go straight into the game's own slots, before
 any code of the game's runs. That matters: Windows calls the program's thread callbacks for every new thread, ours included, and they call
 plain functions of the C library.
@@ -33,21 +33,21 @@ Windows starts it. Our library sets everything up and the program's first thread
 game's program, so its thread-local storage, its exception tables and its handle are the real ones: 53,246 rewritten reads of the thread's
 storage, which mapping the exe like a library needed, are gone.
 
-Library and tool are built one after the other, `cargo build --release -p tequila-game --lib` and then `--bin tequila-native`: at once they write over
+Library and tool are built one after the other, `cargo build --release -p rinphetamin-game --lib` and then `--bin rinphetamin-native`: at once they write over
 each other's passing files.
 
-The program needs beside it: `tequila_native.dll` (`apps/game`) and `render.pack` with its list `render.pipelines` (PC_RENDER.md). The game's folder is
+The program needs beside it: `rinphetamin_native.dll` (`apps/game`) and `render.pack` with its list `render.pipelines` (PC_RENDER.md). The game's folder is
 the program's own or `LARP_GAME_DIR`.
 
 ## Who starts it
 
-A player starts `tequila.exe run <the game's exe> --execute`, as for the classic version (`apps/larp/src/native.rs`). `LARP_ENGINE` says which version:
+A player starts `rinphetamin.exe run <the game's exe> --execute`, as for the classic version (`apps/larp/src/native.rs`). `LARP_ENGINE` says which version:
 `native`, `classic`, or `auto`: then `engine` in `menu_style.ini` beside `settings.ini`, then `DEFAULT` in that file. For the native one it
 
 1. looks at the game's build and at the card, the latter in a process of its own, for a driver may fail there;
-2. writes the parts it carries (`TEQUILA_NATIVE_DIR` when it is built; a release may bring them as files instead) and `D3D12Core.dll` to `native\` beside
+2. writes the parts it carries (`RSSTUDIO_NATIVE_DIR` when it is built; a release may bring them as files instead) and `D3D12Core.dll` to `native\` beside
    itself;
-3. has the pack made there from the game's files (feature `native-pack`), the list of pipelines, and the program, `native\tequila.exe`;
+3. has the pack made there from the game's files (feature `native-pack`), the list of pipelines, and the program, `native\rinphetamin.exe`;
 4. has the pipelines compiled into the cache (PC_RENDER.md, "Pipelines before play"), with a window in which the player can go on without;
 5. starts the program, and stays until it is over, also when it begins anew.
 
@@ -55,12 +55,12 @@ Each of these can be stopped at any time and goes on at the next start. None wri
 4 GiB more. Where one fails, a line `native: not used: <why>` says so and the classic version starts. That holds until ten seconds after the program has said
 in its log that the game begins; what goes wrong later is no reason to start another game.
 
-The two processes know of each other by `TEQUILA_STARTER` (two inherited handles). If `tequila.exe` is ended, the game ends in good order
-(`system/ending.rs`). If the player chooses the classic version in the menu, the game sets an event and ends, and `tequila.exe` goes on with that. The
+The two processes know of each other by `RSSTUDIO_STARTER` (two inherited handles). If `rinphetamin.exe` is ended, the game ends in good order
+(`system/ending.rs`). If the player chooses the classic version in the menu, the game sets an event and ends, and `rinphetamin.exe` goes on with that. The
 classic version holds the same file of the saves as this one (`system/alone.rs`), so only one of them plays.
 
-The program's log lies beside that of `tequila.exe` (`LARP_LOG_FILE`) as `<its name>-native.log`; without one it is
-`<data>/7952987A/logs/tequila-native.log`, and is said on the console too.
+The program's log lies beside that of `rinphetamin.exe` (`LARP_LOG_FILE`) as `<its name>-native.log`; without one it is
+`<data>/7952987A/logs/rinphetamin-native.log`, and is said on the console too.
 
 ## The start
 
@@ -73,7 +73,7 @@ The program's log lies beside that of `tequila.exe` (`LARP_LOG_FILE`) as `<its n
    (The process that only compiles pipelines goes no further than this: PC_RENDER.md, "Pipelines before play".)
 4. Nobody else plays with the same saves (`system/alone.rs`): two would write over each other's. A file in the player's folder is held open that nobody can
    open meanwhile. If another game has it, that one's window comes to the front and this one ends; if it is just about to end, it is waited for.
-5. Mods (`src/mods.rs`): others change the program as it is, before us. The `mods` folders are those `tequila.exe` reads (above it, beside it, in `%LOCALAPPDATA%`), then the one beside this program; a `winmm.dll` proxy beside `tequila.exe` comes first. `LARP_NO_MODS=1`: no folder is read.
+5. Mods (`src/mods.rs`): others change the program as it is, before us. The `mods` folders are those `rinphetamin.exe` reads (above it, beside it, in `%LOCALAPPDATA%`), then the one beside this program; a `winmm.dll` proxy beside `rinphetamin.exe` comes first. `LARP_NO_MODS=1`: no folder is read.
 6. The settings, for the next steps ask for them.
 7. While the first thread makes the device, `pc-recording` aims the engine's instructions at larger arrays. The first thread joins it before anything copies instructions. If the worker cannot start, the first thread does both jobs in order.
 8. The size the game draws in, the sound, the changes in the engine, the settings' hook and the renderer.
@@ -158,7 +158,7 @@ These Native changes are enabled by default. Set a switch to `0` before launch t
 
 ## The trainer
 
-`src/trainer/` is Darner's: what F1's Trainer tab does (`rows.rs` is what the menu shows and calls), by the engine's own script functions, called after its script update (`src/scripthook.rs`). Each function is checked by the hash its handler names before the start; one that does not match is never called, and without the player's all are off. `trainer.ini` beside `settings.ini` keeps the switches, the keys and "Don't tempt me". Time, weather, wind, rain, waves and the sea's level are among its rows. Bound keys and noclip's steering are taken out of the frame's input before the game sees it (`tequila-input`'s `flight.rs`).
+`src/trainer/` is Darner's: what F1's Trainer tab does (`rows.rs` is what the menu shows and calls), by the engine's own script functions, called after its script update (`src/scripthook.rs`). Each function is checked by the hash its handler names before the start; one that does not match is never called, and without the player's all are off. `trainer.ini` beside `settings.ini` keeps the switches, the keys and "Don't tempt me". Time, weather, wind, rain, waves and the sea's level are among its rows. Bound keys and noclip's steering are taken out of the frame's input before the game sees it (`rinphetamin-input`'s `flight.rs`).
 
 ## The census
 
@@ -233,7 +233,7 @@ would want one. **Their number must stay 0009000000000001: the saves are filed u
 - Everybody who touches the saves waits for those who asked before, updates under way included.
 - 256 MiB in all, 16 MiB in one update.
 - When the game ends, updates handed in have eight seconds to get to disk. (It takes some hundredths of a second.)
-- **A mod may ask to hear of the story's saves** (`system/story_events.rs`; the program's `tequila_story_subscribe_v1(listener, mode)`, 1 to register, 0 to
+- **A mod may ask to hear of the story's saves** (`system/story_events.rs`; the program's `rsstudio_story_subscribe_v1(listener, mode)`, 1 to register, 0 to
   stop): `listener(what, slot, version, hash, hash)`, `what` 1 for a load the game has, 2 for a save that is on disk as a whole. The hash is the first 16
   bytes of the BLAKE3 of `Save Game Data`, in slots `SARC0000` to `SARC9999`; what is shorter than 64 KiB is no story. Who registers late hears of the last
   load at once. One mod at a time, one call after the other. A thread of its own calls it, so no save and no load waits for the mod; only at the end of the
@@ -278,7 +278,7 @@ Memory that came from somewhere else is still opened by its address, no more of 
 
 **The pool of what is streamed** is 6.09 GiB by the engine's will, as on the console. On a card with 14 GiB or more it begins with 8 GiB, from 19.5 GiB on
 with 12, so that a way back does not read the same textures again; while a new scene is refused memory it grows by 32 MiB a frame as long as the card and the
-PC have room, and it shrinks again when it is quiet or the card is full (`pool_size.rs`, from Tequila's `pager.rs`, with its switches
+PC have room, and it shrinks again when it is quiet or the card is full (`pool_size.rs`, from R&S Studio's `pager.rs`, with its switches
 `LARP_STREAM_POOL_12G=0`, `LARP_STREAM_POOL_16G_CAP=0` and `LARP_STREAM_BUDGET_MB`). The engine counts the free pages in 16 bits with a sign, so its job for
 textures is told of 2 GiB at the most. The log says "streamed memory: a pool of ... MiB in the place of the engine's".
 
@@ -294,7 +294,7 @@ what was in it, for it is often asked for again.
 **Our own allocator** is mimalloc, as in the classic version. Where the account may lock memory ("Lock pages in memory" in Windows' security policy, which
 nobody has by himself) it begins with 128 MiB in pages of 2 MiB; the log says so then. `LARP_LARGE_PAGES=0` leaves it at the usual pages.
 
-How much the engine aims for (its *budget*) is the console's. A card with less than 10 GiB (about 4000 MiB with 8 GiB; `small_card`, Tequila's rule), NVIDIA's
+How much the engine aims for (its *budget*) is the console's. A card with less than 10 GiB (about 4000 MiB with 8 GiB; `small_card`, R&S Studio's rule), NVIDIA's
 cards under Wine (3000 MiB), or a figure of the player's lower it by the same ratio for every category.
 
 ## Memory goes back
@@ -304,7 +304,7 @@ files with programs leaves the game's working set, 4 MiB at a time. `LARP_RAM_TR
 well, and also when the game has two fifths of the PC's memory, 6 to 20 GB), `whole` (everything at once, at most every 30 s), `off`. Nothing goes while a
 pipeline is wanted or the driver's threads work, nor for 60 s after that (10 s for other files when memory is short). The log says "memory went back".
 
-`LARP_AUDIO_HEAP_LOCK=1` (or Tequila's `LARP_AUDIO_LOCK=1`) holds the block with the sounds' waves in memory (`tequila-sound/src/memory.rs`).
+`LARP_AUDIO_HEAP_LOCK=1` (or R&S Studio's `LARP_AUDIO_LOCK=1`) holds the block with the sounds' waves in memory (`rinphetamin-sound/src/memory.rs`).
 
 ## Files
 
@@ -399,7 +399,7 @@ engine's threads that record and send the drawing are as important as those of i
 `system/naps.rs`. The engine's sleeps and waits of one or two milliseconds go by a timer of each thread's own (`LARP_SHORT_SLEEP_HIRES=0`: by Windows'),
 so do the mixer's of up to ten (`LARP_AUDIO_PACER_HIRES=0`). While a save loads, the main thread's sleeps between two looks are set to 800 microseconds
 (`LARP_LOAD_POLL_US`), and at the hand-over of each tick of the loading screen the main thread and the render thread wake each other
-(`LARP_LOAD_HAND_OVER=0`: they do not). The places in the engine's code are the ones of Tequila's `waits.rs`.
+(`LARP_LOAD_HAND_OVER=0`: they do not). The places in the engine's code are the ones of R&S Studio's `waits.rs`.
 
 ## The network
 
@@ -448,7 +448,7 @@ The classic version does the same (`crates/larp-hle/src/modules/bink.rs`). It le
 
 ## Input
 
-`crates/tequila-input`. Ten functions of the engine's, one level above the console's library, are ours: they give it one pad, which all pads, keys and
+`crates/rinphetamin-input`. Ten functions of the engine's, one level above the console's library, are ours: they give it one pad, which all pads, keys and
 the mouse are together, and the keyboard, all read once as a frame begins. Pads come through XInput, Sony's directly (triggers, light bar, touch pad,
 feel). A report to one of those that did not go out is sent again: it may be the one that stops the motors. Keys and mouse follow `bindings.ini`; where
 the game can take them as they are (the camera, menus, the map, driving), it gets them so.
@@ -459,7 +459,7 @@ disk. "All as it was in the beginning" keeps what was there as `bindings.ini.old
 
 ## Sound
 
-`crates/tequila-sound`. The engine mixes on the processor and plays through Windows by itself. Three things it had left to hardware are ours, on three
+`crates/rinphetamin-sound`. The engine mixes on the processor and plays through Windows by itself. Three things it had left to hardware are ours, on three
 threads at the mixer's importance: its waves (XMA2), its streams (Opus), its reverb. The mixer never waits for a decoder; when a voice is about to fall
 silent it decodes a frame itself. Every ten seconds the log says how many voices began, and how often something was late.
 The mixer's own thread is put under Windows' "Pro Audio" (`scheduling.rs`; `LARP_AUDIO_MMCSS=0` leaves it out).
@@ -523,15 +523,15 @@ have to stay as they are. Everything else in the log says it in its own.
 
 | | |
 |---|---|
-| Unit tests | All: `cargo test --release --locked -p tequila-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC). Parts: `cargo test -p tequila-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p tequila-input -p tequila-sound` |
-| Input's places against the exe | `TEQUILA_TEST_PROGRAM=<exe>`, `cargo test -p tequila-input program_tests -- --ignored` |
-| The table against the exe | `TEQUILA_TEST_PROGRAM=<exe>`, `--ignored the_table_is_the_programs` |
+| Unit tests | All: `cargo test --release --locked -p rinphetamin-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC). Parts: `cargo test -p rinphetamin-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p rinphetamin-input -p rinphetamin-sound` |
+| Input's places against the exe | `RSSTUDIO_TEST_PROGRAM=<exe>`, `cargo test -p rinphetamin-input program_tests -- --ignored` |
+| The table against the exe | `RSSTUDIO_TEST_PROGRAM=<exe>`, `--ignored the_table_is_the_programs` |
 | The trainer's places against the exe | the same, `--ignored every_place_is_the_programs` |
 | The program made from the exe | the same, `--ignored the_games_exe_becomes` |
-| The saves' files | `TEQUILA_TEST_SAVES=<a copy of a configuration's folder>`, `--ignored the_saves_there_are` |
-| The imports against the exe | `TEQUILA_TEST_PROGRAM=<exe>`, `--ignored the_program_asks_for` |
+| The saves' files | `RSSTUDIO_TEST_SAVES=<a copy of a configuration's folder>`, `--ignored the_saves_there_are` |
+| The imports against the exe | `RSSTUDIO_TEST_PROGRAM=<exe>`, `--ignored the_program_asks_for` |
 | Descriptors against the engine's own function | the same, `--ignored the_engine_reads_a_word` |
-| Every file of the game's | `TEQUILA_TEST_GAME=<its folder>`, `--ignored the_games_own_files` |
-| Textures kept by earlier versions | also `TEQUILA_TEST_UNPACKED=<cache>/dstorage`, `--ignored earlier_versions_kept` |
-| What is in the program | `cargo tree -p tequila-game`: no `larp-gpu`, `larp-hle`, `larp-shader` |
+| Every file of the game's | `RSSTUDIO_TEST_GAME=<its folder>`, `--ignored the_games_own_files` |
+| Textures kept by earlier versions | also `RSSTUDIO_TEST_UNPACKED=<cache>/dstorage`, `--ignored earlier_versions_kept` |
+| What is in the program | `cargo tree -p rinphetamin-game`: no `larp-gpu`, `larp-hle`, `larp-shader` |
 | In the game | `build_own.sh <branch> <tag>`, `render_run.ps1 -Own -More 'LARP_PC_HEAP_CHECK=1'`, on a copy of the saves |

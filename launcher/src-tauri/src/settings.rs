@@ -884,7 +884,7 @@ const SERIES_X_TEXTURES: &[(&str, &str)] = &[
     ("decal_quality", "high"),
 ];
 
-/// The console presets (Tequila 0.5.1, after VODKA's console profiles and
+/// The console presets (R&S Studio 0.5.1, after VODKA's console profiles and
 /// larp-more-better's `series-s` / `series-x`, GPL-3.0-or-later): every graphics
 /// quality the PS5 Pro preset sets goes back to the title's own default, which the
 /// title picks for the console it runs as, so the three choices differ.

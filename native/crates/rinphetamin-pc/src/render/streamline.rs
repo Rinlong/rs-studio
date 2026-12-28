@@ -1,5 +1,5 @@
 //! NVIDIA's Streamline (`sl.interposer.dll` and its plugins): DLSS's pictures between the engine's, which it makes, shows and paces by itself, and Reflex,
-//! which its frame generation wants to have through it too. From Tequila's `crates/larp-gpu/src/streamline.rs`, `slfg.rs` and `dlssfg.rs`
+//! which its frame generation wants to have through it too. From R&S Studio's `crates/larp-gpu/src/streamline.rs`, `slfg.rs` and `dlssfg.rs`
 //! (GPL-3.0-or-later). The files are the player's: this program brings none.
 //!
 //! It is set up once ([`init`]), before NGX is and before the window has buffers, where its files are and the card, the driver and Windows have DLSS's
@@ -23,7 +23,7 @@
 //! * `LARP_SL_REFLEX_MARKERS_OPT=1`: the driver goes by the markers too while nothing is generated.
 //! * `LARP_PC_FG_SAFE_RESUME=0`: use the old delay after an interruption. Failed constants or tags always disable generation.
 //! * `LARP_FG_ONLY_GENERATED=1`: the engine's own pictures are not shown, to look at the others.
-//! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07/tequila (GPL-3.0-or-later).
+//! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07 (GPL-3.0-or-later).
 use std::collections::VecDeque;
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::path::{Path, PathBuf};
@@ -541,7 +541,7 @@ fn by_name(backend: Option<&str>) -> bool {
 
 fn stays_out(backend: Option<&str>, unfinished: bool) -> Option<&'static str> {
     match backend.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
-        "ngx" | "tequila" => Some("Tequila's own frame generation was selected"),
+        "ngx" | "rsstudio" => Some("R&S Studio's own frame generation was selected"),
         _ if unfinished => Some("the last start with Streamline ended early. Pick Streamline again in the menu to retry"),
         _ => None,
     }
@@ -645,7 +645,7 @@ fn places(named: Option<PathBuf>, program: Option<&Path>, home: Option<PathBuf>)
 fn folder() -> Result<PathBuf, String> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    let all = places(of("LARP_STREAMLINE_DIR"), program.as_deref(), of("TEQUILA_HOME"));
+    let all = places(of("LARP_STREAMLINE_DIR"), program.as_deref(), of("RSSTUDIO_HOME"));
     let found = all.iter().find(|f| f.join(LIBRARY).is_file()).ok_or_else(|| format!("no {LIBRARY} in any of {all:?}"))?;
     std::path::absolute(found).map_err(|e| format!("{}: {e}", found.display()))
 }
@@ -768,7 +768,7 @@ fn main_exe_get_proc_address() -> Option<GetProcAddressFn> {
 }
 
 /// How the driver's own libraries (NGX, NVAPI) are looked through: past the unlocker's hook if a player has one, which is in the main program's import
-/// slot, and directly otherwise. Without it an unlocker does not see the models that are asked for. (From Ememas07/tequila #74, GPL-3.0-or-later.)
+/// slot, and directly otherwise. Without it an unlocker does not see the models that are asked for. (From Ememas07 #74, GPL-3.0-or-later.)
 pub(super) fn lookup() -> GetProcAddressFn {
     use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
     let hooked = (super::unlock::loaded() && says("LARP_PC_STREAMLINE_IAT")).then(main_exe_get_proc_address).flatten();
@@ -808,7 +808,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
         // SAFETY: a library that stays, a text with an end.
         unsafe { get_proc_address(module, name.as_ptr().cast()) }.map(|f| f as *mut c_void).ok_or_else(|| format!("{LIBRARY} has no {}", name.to_string_lossy()))
     };
-    // Resolve all interposer exports before `slInit` (matching Classic, Ememas07/tequila PR #74
+    // Resolve all interposer exports before `slInit` (matching Classic, Ememas07 PR #74
     // `411b8f3`, GPL-3.0-or-later) so hooks like MFG Unlocker's `GetProcAddress` install
     // `slGetFeatureFunction` and `slSetTagForFrame` dynamic gateways prior to initialization.
     // SAFETY: the exports by their header, `sl_core_api.h`.
@@ -1497,7 +1497,7 @@ mod tests {
         assert!(!Tries { starts: 1, pictures: 1 }.too_many());
         assert!(Tries { starts: 2, pictures: 0 }.too_many() && Tries { starts: 0, pictures: 2 }.too_many());
         // The player's own end is none, and what is on disk says so.
-        let folder = std::env::temp_dir().join(format!("tequila-streamline-tries-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rsstudio-streamline-tries-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         remembers_in(&folder);
         let kept = || Tries::read(&std::fs::read_to_string(folder.join("streamline-tries.txt")).unwrap());
@@ -1536,7 +1536,7 @@ mod tests {
             assert!(stays_out(backend, true).unwrap().contains("Pick Streamline again"));
             assert!(stays_out(backend, false).is_none());
         }
-        assert!(stays_out(Some("tequila"), false).is_some() && stays_out(Some("ngx"), false).is_some());
+        assert!(stays_out(Some("rsstudio"), false).is_some() && stays_out(Some("ngx"), false).is_some());
     }
 
     #[test]
@@ -1566,12 +1566,12 @@ mod tests {
         assert!(stands_still(true, false, false));
         assert!(!stands_still(false, false, false) && !stands_still(true, true, false) && !stands_still(true, false, true));
         assert!([Some("streamline"), Some(" SL ")].into_iter().all(by_name));
-        assert!([None, Some(""), Some("auto"), Some("ngx"), Some("tequila")].into_iter().all(|b| !by_name(b)));
+        assert!([None, Some(""), Some("auto"), Some("ngx"), Some("rsstudio")].into_iter().all(|b| !by_name(b)));
     }
 
     #[test]
     fn its_folder_is_the_first_that_is_named_or_lies_near() {
-        let root = std::env::temp_dir().join(format!("tequila-streamline-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rsstudio-streamline-{}", std::process::id()));
         // (The launcher's: this program lies in a folder of its own.)
         let program = root.join("native");
         let all = || places(Some(root.join("named")), Some(&program), Some(root.join("home")));

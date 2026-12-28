@@ -4,7 +4,7 @@
 //! then `LARP_STREAMLINE_DIR` and `streamline` beside the program or one level up, and the folder `darner get-dlss` fills, once every
 //! file of that is there (Darner's `fetched.rs`, GPL-3.0-or-later). NGX gets the folders in the order they are to count.
 //!
-//! Frame Warp's library may lie in a folder of its own, as in Tequila: `LARP_LATEWARP_PATH` names it or the file, else `reflex2` beside the program, or
+//! Frame Warp's library may lie in a folder of its own, as in R&S Studio: `LARP_LATEWARP_PATH` names it or the file, else `reflex2` beside the program, or
 //! where NVIDIA's own programs leave it.
 //!
 //! The library for neural rendering goes about in two kinds with one name: NVIDIA's own, and the one of Darner's releases, which nobody signed and
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub(super) const NEURAL: &str = "nvngx_dlssnr.dll";
 const DLSS: &str = "nvngx_dlss.dll";
 const RAYS: &str = "nvngx_dlssd.dll";
-/// Frame generation's, which Tequila's launcher keeps in a folder of its own.
+/// Frame generation's, which R&S Studio's launcher keeps in a folder of its own.
 const BETWEEN: &str = "nvngx_dlssg.dll";
 pub(super) const LATE: &str = "nvngx_latewarp.dll";
 /// Where NVIDIA's programs leave it, some folders further down.
@@ -27,7 +27,7 @@ const FETCHED: [&str; 8] =
 pub(super) fn folders() -> Vec<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    let home = of("TEQUILA_HOME");
+    let home = of("RSSTUDIO_HOME");
     let late = crate::mods::beside("reflex2");
     let all = in_order(there(of("LARP_DLSS_PATH"), of("LARP_STREAMLINE_DIR"), program, home), signed);
     with_late(all, of("LARP_LATEWARP_PATH"), late, Path::new(LATE_LEFT))
@@ -59,7 +59,7 @@ fn below(folder: &Path, deep: u32) -> Option<PathBuf> {
 
 fn there(named: Option<PathBuf>, streamline: Option<PathBuf>, program: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
     let has = |folder: &PathBuf, file: &str| folder.join(file).is_file();
-    // The launcher keeps the models beside native/, one level above native/tequila.exe.
+    // The launcher keeps the models beside native/, one level above native/rinphetamin.exe.
     let near = [program.as_deref(), program.as_deref().and_then(Path::parent)];
     let [dlss, above] = near.map(|p| p.map(|p| p.join("dlss")));
     let [beside, parent] = near.map(|p| p.map(|p| p.join("streamline")));
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn native_finds_the_launchers_models_without_overrides() {
-        let root = std::env::temp_dir().join(format!("tequila-native-models-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rinphetamin-native-models-{}", std::process::id()));
         let [program, dlss, stream] = ["native", "dlss", "streamline"].map(|f| root.join(f));
         let all = || there(None, None, Some(program.clone()), None);
         put(&program, &[]);
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn streamline_can_supply_dlss_without_frame_generation() {
-        let root = std::env::temp_dir().join(format!("tequila-stream-models-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rsstudio-stream-models-{}", std::process::id()));
         let program = root.join("native");
         let stream = root.join("streamline");
         put(&program, &[RAYS]);
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn frame_warps_library_may_have_a_folder_of_its_own() {
-        let root = std::env::temp_dir().join(format!("tequila-late-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rsstudio-late-{}", std::process::id()));
         let [dlss, named, beside, left] = ["dlss", "named", "reflex2", "left"].map(|f| root.join(f));
         let all = |named: Option<PathBuf>| with_late(vec![dlss.clone()], named, Some(beside.clone()), &left);
         put(&dlss, &["nvngx_dlss.dll"]);
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn the_players_folders_count_and_a_signed_library_goes_first() {
-        let root = std::env::temp_dir().join(format!("tequila-nvidia-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rsstudio-nvidia-{}", std::process::id()));
         let (program, home) = (root.join("program"), root.join("home"));
         let (dlss, fetched) = (program.join("dlss"), home.join(r"nvidia-sdk\Streamline\bin\x64"));
         let all = || there(None, None, Some(program.clone()), Some(home.clone()));

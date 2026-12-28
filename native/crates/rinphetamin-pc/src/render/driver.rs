@@ -147,7 +147,7 @@ pub(super) fn without_its_own(device: &ID3D12Device) -> &'static str {
 
 /// Asks that the driver compile no program anew beside the game: on NVIDIA's cards its threads for that take a part of three to six processors where the
 /// processor is the limit. `LARP_D3D_BG_WORK=0`: with every card; `1`: with none; `fixed`: it does not even measure them. Windows does that only where the
-/// PC is set up for developers, and all goes on as before where it is not. From Tequila's `host.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3.
+/// PC is set up for developers, and all goes on as before where it is not. From R&S Studio's `host.rs` (GPL-3.0-or-later), there after larp-more-better v0.6.3.
 pub(super) fn leaves_programs(device: &ID3D12Device, vendor: u32) {
     let asked = std::env::var("LARP_D3D_BG_WORK").ok();
     let Some(how) = left_alone(vendor == super::driver_profile::NVIDIA, asked.as_deref()) else { return };
@@ -522,7 +522,7 @@ mod tests {
     fn cache_probe_is_independent_on_the_compilers_adapter_with_the_same_debug_layer() {
         // InitializeFromGlobalState must not race another test enabling the
         // debug layer on the process singleton. Production also probes alone.
-        const CHILD: &str = "TEQUILA_TEST_PROBE_DEVICE";
+        const CHILD: &str = "RSSTUDIO_TEST_PROBE_DEVICE";
         if std::env::var_os(CHILD).is_none() {
             let name = "render::driver::tests::cache_probe_is_independent_on_the_compilers_adapter_with_the_same_debug_layer";
             let result = std::process::Command::new(std::env::current_exe().unwrap())

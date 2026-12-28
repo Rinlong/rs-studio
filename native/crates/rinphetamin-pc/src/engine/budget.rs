@@ -26,7 +26,7 @@ fn bytes(width: u32, height: u32, apart: bool, plane: (u32, u32)) -> Option<u32>
 static FITS: OnceLock<(u32, u32)> = OnceLock::new();
 
 /// Whether the interface has a plane of its own at an output of 3840x2160 too, for which the engine by itself draws it into the picture: generated
-/// pictures and Frame Warp would move it with the scene. `LARP_UI_PLANE_4K=0`: it has none. (Tequila's switch, which is off by itself there: that
+/// pictures and Frame Warp would move it with the scene. `LARP_UI_PLANE_4K=0`: it has none. (R&S Studio's switch, which is off by itself there: that
 /// renderer copies the picture before the interface comes into it instead.)
 pub(crate) fn apart() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

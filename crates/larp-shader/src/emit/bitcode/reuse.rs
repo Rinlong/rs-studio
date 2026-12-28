@@ -4,7 +4,7 @@
 //!
 //! GPL-3.0-or-later adaptation of `emit/bitcode/reuse.rs` (and of the
 //! uniformity and control helpers of `emit/bitcode/uniformity.rs`) from the
-//! larp-more-better v0.6.1 sibling fork, rewritten for Tequila's IR (its
+//! larp-more-better v0.6.1 sibling fork, rewritten for R&S Studio's IR (its
 //! three-operand [`Op::Bin`], its private globals and its lack of a shared
 //! dominator-tree type outside `opt`). Everything iterates in block or
 //! instruction order, or over `BTreeMap`s, so the emitted code never depends

@@ -147,7 +147,7 @@ impl Sound {
         let said = |name| std::env::var(name).ok();
         let (priority, asked) = priority(said("LARP_AUDIO_PRIORITY").as_deref(), said("LARP_XMA_PRIORITY").as_deref());
         for n in 1..=count {
-            if let Err(e) = std::thread::Builder::new().name(format!("tequila sound {n}")).spawn(move || self.run(priority, asked)) {
+            if let Err(e) = std::thread::Builder::new().name(format!("rsstudio sound {n}")).spawn(move || self.run(priority, asked)) {
                 tracing::error!("sound: thread {n} of {count} did not begin: {e}");
             }
         }
