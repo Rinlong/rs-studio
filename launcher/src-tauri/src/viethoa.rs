@@ -270,10 +270,12 @@ pub fn status_for(root: &Path) -> VietHoaStatus {
 
 pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
     let mods = root.join("mods");
-    ensure!(
-        larp_modman::game_folder_of(&mods).is_none(),
-        "Cannot install VietHoa inside the game folder"
-    );
+    if let Some(game_dir) = larp_modman::game_folder_of(&mods) {
+        bail!(
+            "Cannot install VietHoa inside the game folder ({}). Move the entire rs-studio-win64 folder out to a separate directory (e.g. C:\\RS-Studio or D:\\RS-Studio) — do NOT move game_scarlett_master.exe alone.",
+            game_dir.display()
+        );
+    }
     let pkg = match find_package_dir(root) {
         Some(existing) => existing,
         None => download_and_extract_bundle(root).map_err(|e| {

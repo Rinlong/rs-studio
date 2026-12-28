@@ -1,5 +1,11 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v0.9.12 (2026-12-28) — Embedded Full Pipeline List (~116k Shaders) & Game-Folder Guard Diagnostics
+
+- **Embedded Full Pipeline List (`rinphetamin.exe` via `-PipelineList`):** bundles the carried `render.pipelines` list (`VICPSOS1`, ~113.4k graphics pipelines alongside the 2,699 compute pipelines) directly inside `rinphetamin.exe` so fresh installs pre-compile the full ~116,000 pipeline set before play instead of stalling 10–83s compiling live in-game (fixing severe first-run hitches and `0xCFFFFFFF` hangs observed on fresh RTX 4050 / RTX 2060 installs).
+- **Release Safeguard (`scripts/build-release.ps1`):** refuses Fat-LTO release builds without `-PipelineList` (or `TEQUILA_NATIVE_LIST`) unless `-AllowNoPipelineList` is explicitly passed.
+- **Actionable Game-Folder Guard Errors (`launcher/src-tauri/src/viethoa.rs`, `mods.rs`):** includes the detected game folder path and instructs users to move the entire `rs-studio-win64` folder outside (never move `game_scarlett_master.exe` alone).
+
 ## v0.9.11 (2026-12-28) — EPYC/VM 2 FPS Fix, DLSS 5 12 GB & F10 Persistence, Home Transfer Modal (VODKA/Tequila/LMB), VISF `mods.ini` Zip Installer & Controller Prompt Fix
 
 - **EPYC / VM & Multi-CCX 2 FPS Fix (`native/crates/rinphetamin-pc/src/engine/placement.rs`):** requires the first L3 cache domain to contain at least 12 fast logical processors before enabling split placement, preventing VM/EPYC topologies (1-thread or 4-thread L3 domains) from pinning the entire game (`game="0"`) to a single CPU core (`2.4 FPS` → full multi-core speed).

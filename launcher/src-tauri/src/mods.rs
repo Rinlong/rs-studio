@@ -705,13 +705,20 @@ fn change(config: &Config, operation: impl FnOnce(&Path) -> io::Result<()>) -> R
     snapshot(dir)
 }
 
+fn ensure_not_in_game_folder(dir: &Path) -> Result<()> {
+    if let Some(game_dir) = larp_modman::game_folder_of(dir) {
+        bail!(
+            "rinphetamin.exe is inside the game folder ({}), where R&S Studio never writes. Move the entire rs-studio-win64 folder out to a separate directory (e.g. C:\\RS-Studio or D:\\RS-Studio) — do NOT move game_scarlett_master.exe alone.",
+            game_dir.display()
+        );
+    }
+    Ok(())
+}
+
 fn folder_to_open(config: &Config) -> Result<PathBuf> {
     let dir = mods_dir(config)?;
     if !dir.is_dir() {
-        ensure!(
-            larp_modman::game_folder_of(&dir).is_none(),
-            "rinphetamin.exe is inside the game folder, where R&S Studio never writes"
-        );
+        ensure_not_in_game_folder(&dir)?;
         fs::create_dir_all(&dir).context("Creating the mods folder")?;
     }
     Ok(dir)
@@ -745,10 +752,7 @@ pub fn add_mod(config: Config, source: PathBuf, overwrite: bool) -> Reply<ModLis
 pub fn install_mod_package(config: Config, source: PathBuf, overwrite: bool) -> Reply<InstallPackageReport> {
     reply((|| {
         let dir = mods_dir(&config)?;
-        ensure!(
-            larp_modman::game_folder_of(&dir).is_none(),
-            "rinphetamin.exe is inside the game folder, where R&S Studio never writes"
-        );
+        ensure_not_in_game_folder(&dir)?;
         let root = dir.parent().context("Missing runtime root")?.to_owned();
         fs::create_dir_all(&dir)?;
         let ext = source
@@ -869,10 +873,7 @@ pub fn repair_mod_core(
 ) -> Reply<ModCoreRepairReport> {
     reply((|| {
         let dir = mods_dir(&config)?;
-        ensure!(
-            larp_modman::game_folder_of(&dir).is_none(),
-            "rinphetamin.exe is inside the game folder, where R&S Studio never writes"
-        );
+        ensure_not_in_game_folder(&dir)?;
         let root = dir.parent().context("Missing runtime root")?.to_owned();
         fs::create_dir_all(&dir)?;
 

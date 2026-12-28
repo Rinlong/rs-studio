@@ -52,6 +52,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [switch]$AllowDirty,
+    [switch]$AllowNoPipelineList,
     [switch]$Help
 )
 
@@ -235,6 +236,9 @@ if ((Get-FileHash -LiteralPath $D3D12Core -Algorithm SHA256).Hash -ne '70A6D47D3
 if ($PipelineList) {
     $PipelineList = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PipelineList)
     if (-not (Test-Path -LiteralPath $PipelineList -PathType Leaf)) { throw "Missing '$PipelineList' (-PipelineList)." }
+}
+if ($Lto -eq 'fat' -and -not $SkipBuild -and -not $PipelineList -and -not $AllowNoPipelineList) {
+    throw "Refusing Fat-LTO release build without -PipelineList (or TEQUILA_NATIVE_LIST). Fresh installs would skip pre-compiling ~113k graphics pipelines and stutter heavily in-game. Pass -PipelineList <carry.pipelines> or -AllowNoPipelineList to override."
 }
 $nativeFiles = [ordered]@{
     'native/rinphetamin_native.dll' = Join-Path $nativeOutput 'rinphetamin_native.dll'
