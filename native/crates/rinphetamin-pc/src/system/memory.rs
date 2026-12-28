@@ -11,8 +11,8 @@ use std::time::Instant;
 
 use windows::Win32::Foundation::S_OK;
 use windows::Win32::System::Memory::{
-    MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_DECOMMIT, MEM_EXTENDED_PARAMETER, MEM_RESERVE,
-    MemExtendedParameterAddressRequirements, PAGE_NOACCESS, PAGE_READWRITE, VIRTUAL_ALLOCATION_TYPE, VirtualAlloc, VirtualAlloc2, VirtualFree,
+    MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_DECOMMIT, MEM_EXTENDED_PARAMETER, MEM_RESERVE, MEMORY_BASIC_INFORMATION,
+    MemExtendedParameterAddressRequirements, PAGE_NOACCESS, PAGE_READWRITE, VIRTUAL_ALLOCATION_TYPE, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualQuery,
 };
 use windows::core::HRESULT;
 
@@ -64,10 +64,44 @@ pub(super) fn commit(at: usize, bytes: usize) -> bool {
 
 /// Gives it back, and what was in it is gone.
 pub(super) fn empty(at: usize, bytes: usize) {
+    if bytes == 0 {
+        return;
+    }
     let began = Instant::now();
     // SAFETY: pages of a range of ours that nobody uses any more (the caller's).
     if let Err(e) = unsafe { VirtualFree(at as *mut c_void, bytes, MEM_DECOMMIT) } {
-        tracing::error!("memory: {bytes:#x} bytes at {at:#x} did not go back: {e}");
+        let mut cur = at;
+        let end = at.saturating_add(bytes);
+        let mut err_detail: Option<(windows::core::Error, MEMORY_BASIC_INFORMATION)> = None;
+        while cur < end {
+            let mut info = MEMORY_BASIC_INFORMATION::default();
+            // SAFETY: querying virtual address state of a range of ours.
+            let queried = unsafe { VirtualQuery(Some(cur as *const c_void), &mut info, size_of_val(&info)) };
+            if queried == 0 || info.RegionSize == 0 {
+                err_detail = Some((e, info));
+                break;
+            }
+            let chunk = info.RegionSize.min(end - cur);
+            if info.State == MEM_COMMIT {
+                // SAFETY: chunk lies within [cur, end) and is currently committed.
+                if let Err(chunk_err) = unsafe { VirtualFree(cur as *mut c_void, chunk, MEM_DECOMMIT) } {
+                    err_detail = Some((chunk_err, info));
+                    break;
+                }
+            }
+            cur = cur.saturating_add(chunk);
+        }
+        if let Some((err, info)) = err_detail {
+            static LOGGED: AtomicU64 = AtomicU64::new(0);
+            if LOGGED.fetch_add(1, Relaxed) < 16 {
+                tracing::error!(
+                    "memory: {bytes:#x} bytes at {at:#x} did not go back: {err} (state={:#x}, type={:#x}, region_size={:#x})",
+                    info.State.0,
+                    info.Type.0,
+                    info.RegionSize
+                );
+            }
+        }
     }
     slow::spent(On::Memory, began.elapsed());
 }
@@ -249,7 +283,9 @@ mod place {
 /// renderer's memory before anything is written, see `render::hooks::arena`.)
 extern "system" fn frames(own: usize, more: usize, first: usize, second: usize, third: usize) -> bool {
     let (before, of_frames) = (own + more, first + second + third);
-    let Some(block) = range(before + of_frames, 0, true) else { return false };
+    let total = before + of_frames;
+    let align = total.checked_next_power_of_two().unwrap_or(0).min(1usize << 31);
+    let Some(block) = range(total, align, true).or_else(|| range(total, 0, true)) else { return false };
     let base = super::base();
     let parts = [block + before, block + before + first, block + before + first + second];
     /// A plain buffer, as Direct3D describes it.
@@ -427,6 +463,10 @@ mod tests {
         assert!(commit(none + PAGE, PAGE) && is_there(none + PAGE) && !is_there(none + 2 * PAGE));
         // SAFETY: memory from the line above.
         unsafe { ((none + PAGE) as *mut u8).write(1) };
+        empty(none + PAGE, PAGE);
+        assert!(!is_there(none + PAGE));
+        // Decommitting zero bytes or an already-decommitted page must be a no-op.
+        empty(none + PAGE, 0);
         empty(none + PAGE, PAGE);
         assert!(!is_there(none + PAGE));
         assert_eq!(region(plain, PAGE, 0x1000, 0, 4), 0);

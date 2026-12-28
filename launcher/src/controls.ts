@@ -659,6 +659,9 @@ export function resolutionForAspect(
   if (vram > 0 && vram < 5 * 1024 ** 3) {
     maxW = Math.min(maxW, 1600)
     maxH = Math.min(maxH, 900)
+  } else if (vram > 0 && vram < 7 * 1024 ** 3) {
+    maxW = Math.min(maxW, 1920)
+    maxH = Math.min(maxH, 1200)
   } else if (vram > 0 && vram < 9.5 * 1024 ** 3) {
     maxW = Math.min(maxW, 2560)
     maxH = Math.min(maxH, aspect === '21:9' ? 1080 : 1440)

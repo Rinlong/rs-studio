@@ -471,6 +471,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("kofi", "https://paypal.me/rinnin"),
     ("fluxer", "https://discord.gg/nmjyD93DR"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
+    ("rs-legacy-releases", "https://github.com/Rinlong/rs-studio/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     ("discord-dev", "https://discord.com/developers/applications"),
 ];

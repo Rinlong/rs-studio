@@ -624,6 +624,7 @@ fn apply_telemetry_env(child: &mut Command, mode: &str, logs_dir: &Path) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct EffectiveLaunchOptions {
     engine: String,
+    resolution: String,
     stream_budget: Option<u64>,
     card_budget: Option<u64>,
     kept_mips_mb: Option<u64>,
@@ -657,6 +658,7 @@ fn resolve_effective_launch(
 ) -> EffectiveLaunchOptions {
     let mut eff = EffectiveLaunchOptions {
         engine: launch.engine.clone(),
+        resolution: launch.resolution.clone(),
         stream_budget: launch.stream_budget,
         card_budget: launch.card_budget,
         kept_mips_mb: launch.kept_mips_mb,
@@ -698,6 +700,9 @@ fn resolve_effective_launch(
     if vram_bytes == 0 {
         return eff;
     }
+    if let Some(clamped) = settings::safe_resolution_for_vram(&launch.resolution, vram_bytes, display) {
+        eff.resolution = clamped;
+    }
     match settings::VramTier::from_bytes(vram_bytes) {
         settings::VramTier::Gb4 => {
             eff.stream_budget = Some(launch.stream_budget.map_or(1024, |v| v.min(1024)));
@@ -716,7 +721,7 @@ fn resolve_effective_launch(
             }
         }
         settings::VramTier::Gb6 => {
-            eff.stream_budget = Some(launch.stream_budget.map_or(1792, |v| v.min(1792)));
+            eff.stream_budget = Some(launch.stream_budget.map_or(1536, |v| v.min(1536)));
             eff.card_budget = None;
             eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(64, |v| v.min(64)));
             eff.texture_policy = Some("vram".into());
@@ -951,10 +956,6 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             _ => {}
         }
     }
-    if launch.resolution != DEFAULT {
-        let resolution = SETTINGS.iter().find(|def| def.key == "resolution").unwrap();
-        child.env(resolution.env.unwrap(), &launch.resolution);
-    }
     let force_int8 = dlss_int8_forced_by_env();
     let eff = if kind == Kind::Play {
         resolve_effective_launch(
@@ -977,6 +978,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             None,
         )
     };
+    if eff.resolution != launch.resolution {
+        eprintln!(
+            "launcher: clamping resolution {} -> {} to fit GPU VRAM budget",
+            launch.resolution, eff.resolution
+        );
+    }
+    if eff.resolution != DEFAULT {
+        let resolution = SETTINGS.iter().find(|def| def.key == "resolution").unwrap();
+        child.env(resolution.env.unwrap(), &eff.resolution);
+    }
     if launch.dlss_int8 != "off" && eff.dlss_int8 == "off" && !gpu_supports_sm86_int8 && !force_int8 {
         eprintln!(
             "launcher: blocking DLSS INT8 (dlssg_sm86.dll) — SM86 INT8 is for RTX 30 (Ampere) only (set LARP_DLSS_INT8_FORCE=1 to override)"
@@ -1253,6 +1264,12 @@ struct RunReport {
     bad_game_image: bool,
     /// True when the GPU or driver lacks Shader Model 6.6 / Enhanced Barriers (`0x887A0004`).
     unsupported_gpu_sm66: bool,
+    /// True when `MFGUnlocker.dll` was loaded or referenced in a crash during this session.
+    mfg_unlocker_loaded: bool,
+    /// True when a foreign `mods\dxgi.dll` proxy was loaded during this session.
+    foreign_dxgi_mod: bool,
+    /// True when Streamline reported Hardware-Accelerated GPU Scheduling (HAGS) disabled.
+    hags_disabled: bool,
     /// Why the native game says it cannot start.
     cannot: Option<String>,
 }
@@ -1268,7 +1285,30 @@ struct Findings {
     vram_exhausted: bool,
     bad_game_image: bool,
     unsupported_gpu_sm66: bool,
+    mfg_unlocker_loaded: bool,
+    foreign_dxgi_mod: bool,
+    hags_disabled: bool,
     cannot: Option<String>,
+}
+
+/// Distinguishes real Shader Model 6.6 / Enhanced Barriers failures from benign
+/// Classic-engine startup lines such as `perf: narrowed Enhanced Barriers sync/access scopes`.
+fn line_indicates_unsupported_sm66(lower: &str) -> bool {
+    if lower.contains("narrowed enhanced barriers") || lower.contains("larp_deep_barriers") {
+        return false;
+    }
+    if lower.contains("0x887a0004") || lower.contains("dxgi_error_unsupported") {
+        return true;
+    }
+    (lower.contains("shader model 6.6") || lower.contains("enhanced barriers"))
+        && (lower.contains("does not support")
+            || lower.contains("unsupported")
+            || lower.contains("error")
+            || lower.contains("cannot start")
+            || lower.contains("requires")
+            || lower.contains("lacks")
+            || lower.contains("missing")
+            || lower.contains("failed"))
 }
 
 impl Findings {
@@ -1295,12 +1335,27 @@ impl Findings {
         {
             self.bad_game_image = true;
         }
-        if lower.contains("shader model 6.6")
-            || lower.contains("enhanced barriers")
-            || lower.contains("0x887a0004")
-            || lower.contains("dxgi_error_unsupported")
-        {
+        if line_indicates_unsupported_sm66(&lower) {
             self.unsupported_gpu_sm66 = true;
+        }
+        if lower.contains("mfgunlocker")
+            && (lower.contains("loaded")
+                || lower.contains("inject")
+                || lower.contains("sl.")
+                || lower.contains("unhandled exception"))
+        {
+            self.mfg_unlocker_loaded = true;
+        }
+        if lower.contains("mod_name=dxgi")
+            || lower.contains("\\mods\\dxgi.dll")
+            || lower.contains("/mods/dxgi.dll")
+        {
+            self.foreign_dxgi_mod = true;
+        }
+        if lower.contains("hardware-accelerated gpu scheduling is off")
+            || lower.contains("requires gpu hardware scheduling")
+        {
+            self.hags_disabled = true;
         }
         if self.panic.is_none()
             && let Some(at) = lower.find("panicked at ")
@@ -1340,6 +1395,9 @@ impl Findings {
             vram_exhausted: self.vram_exhausted,
             bad_game_image: self.bad_game_image,
             unsupported_gpu_sm66: self.unsupported_gpu_sm66,
+            mfg_unlocker_loaded: self.mfg_unlocker_loaded,
+            foreign_dxgi_mod: self.foreign_dxgi_mod,
+            hags_disabled: self.hags_disabled,
             cannot: self.cannot,
         }
     }
@@ -1551,9 +1609,17 @@ impl Runner {
         ensure!(active.kind.is_none(), "An operation is already running");
         ensure!(!native::running(), native::RUNNING);
         config.validate()?;
+        let is_gtx = settings::detected_gpu_is_gtx();
         if config.launch.core_lock {
-            config.launch.engine = config::ENGINE_NATIVE.into();
-            config.launch.prepare_mode = "full".into();
+            if is_gtx {
+                config.launch.engine = config::ENGINE_CLASSIC.into();
+                if config.launch.prepare_mode == "full" {
+                    config.launch.prepare_mode = "balanced".into();
+                }
+            } else {
+                config.launch.engine = config::ENGINE_NATIVE.into();
+                config.launch.prepare_mode = "full".into();
+            }
         }
         let root = runtime_dir(&config.paths.larp_exe)?;
         let mut healed_note: Option<String> = None;
@@ -1561,7 +1627,13 @@ impl Runner {
             config::data_dir(&config.paths.data_dir)?;
             settings::save(&config.paths.data_dir, &changes)?;
             if config.launch.core_lock {
-                match settings::enforce_safe_title_settings(&config.paths.data_dir, &config.launch.resolution) {
+                let effective_res = settings::safe_resolution_for_vram(
+                    &config.launch.resolution,
+                    settings::detected_vram(),
+                    crate::hardware::primary_display(),
+                )
+                .unwrap_or_else(|| config.launch.resolution.clone());
+                match settings::enforce_safe_title_settings(&config.paths.data_dir, &effective_res) {
                     Ok(healed) if !healed.is_empty() => {
                         let summary = healed
                             .iter()
@@ -1699,6 +1771,9 @@ impl Runner {
             }
             let mut active = runner.active.lock().unwrap();
             output.status.active = false;
+            let hags_hint = kind == Kind::Play
+                && !active.cancelled
+                && result.as_ref().is_ok_and(|r| r.hags_disabled);
             let message = if active.cancelled {
                 if kind == Kind::Play {
                     "Game stopped".into()
@@ -1733,6 +1808,9 @@ impl Runner {
                     }
                 }
             };
+            if hags_hint {
+                output.note("Tip: Hardware-Accelerated GPU Scheduling (HAGS) is OFF in Windows Settings. Enable HAGS (Settings -> System -> Display -> Graphics -> Default graphics settings) and restart Windows to use DLSS Frame Generation on RTX 40/50 GPUs.");
+            }
             let was_cancelled = active.cancelled;
             let was_failed = output.status.failed;
             output.note(&message);
@@ -2066,7 +2144,7 @@ const UNSUPPORTED_SM66_MSG: &str = "Unsupported GPU or outdated graphics driver 
 
 fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -> String {
     if let Some(reason) = report.removal_reason {
-        return removal_message(reason, report.exit.code(), report.vram_exhausted);
+        return removal_message(reason, report.exit.code(), report.vram_exhausted, report.foreign_dxgi_mod);
     }
     if report.lost {
         if report.vram_exhausted {
@@ -2098,7 +2176,7 @@ fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -
         tail.push('\n');
         tail.push_str(line);
     }
-    diagnose_exit_code(kind, report.exit.code(), &tail)
+    diagnose_exit_code(kind, report.exit.code(), &tail, report.mfg_unlocker_loaded)
 }
 
 /// R&S Studio stopped on an internal error of its own (a Rust panic). Those also
@@ -2142,22 +2220,29 @@ fn host_removal_reason(line: &str) -> Option<u32> {
     u32::from_str_radix(digits, 16).ok().filter(|v| *v >= 0x8000_0000)
 }
 
-fn removal_message(reason: u32, exit: Option<i32>, vram_exhausted: bool) -> String {
+fn removal_message(reason: u32, exit: Option<i32>, vram_exhausted: bool, foreign_dxgi_mod: bool) -> String {
     let name = match reason {
         0x887A_0005 => "DXGI_ERROR_DEVICE_REMOVED",
         0x887A_0006 => "DXGI_ERROR_DEVICE_HUNG",
         0x887A_0007 => "DXGI_ERROR_DEVICE_RESET",
+        0x887A_002B => "DXGI_ERROR_ACCESS_DENIED",
         _ => "D3D12 device removed",
     };
     let wrapper = exit.map(|v| v as u32).filter(|v| *v != reason)
         .map(|v| format!(" (process exit 0x{v:08X})")).unwrap_or_default();
+    if reason == 0x887A_002B {
+        if foreign_dxgi_mod {
+            return format!("{name} 0x{reason:08X}{wrapper}: a foreign mods\\dxgi.dll proxy conflicted with DXGI/Streamline swapchain access (read-only shared resource write). Remove or disable mods\\dxgi.dll and any conflicting overlay/mod menu, then click Play again.");
+        }
+        return format!("{name} 0x{reason:08X}{wrapper}: a third-party DXGI proxy, overlay, or mod menu conflicted with swapchain access (read-only shared resource write). Disable conflicting overlays/mods (especially dxgi.dll proxies) and click Play again.");
+    }
     if vram_exhausted {
         return format!("Out of VRAM ({name} 0x{reason:08X}{wrapper}): the GPU exceeded its DXGI video memory budget while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.");
     }
     format!("{name} 0x{reason:08X}{wrapper}. Please keep the latest log from Console → Open Logs Folder. Include the error, GPU, driver version, Frame Generation setting and scene in your report. Redact personal paths.")
 }
 
-fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String {
+fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, mfg_unlocker_loaded: bool) -> String {
     let Some(raw) = code else {
         return format!("{} ended unexpectedly", kind.label());
     };
@@ -2167,14 +2252,10 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
         || lower.contains("a heap for textures")
         || lower.contains("out of video memory")
         || lower.contains("e_outofmemory");
-    if matches!(hex, 0x887A_0005..=0x887A_0007) {
-        return removal_message(hex, code, vram_exhausted);
+    if matches!(hex, 0x887A_0005..=0x887A_0007 | 0x887A_002B) {
+        return removal_message(hex, code, vram_exhausted, lower.contains("mod_name=dxgi") || lower.contains("\\mods\\dxgi.dll") || lower.contains("/mods/dxgi.dll"));
     }
-    if hex == 0x887A_0004
-        || lower.contains("shader model 6.6")
-        || lower.contains("enhanced barriers")
-        || lower.contains("0x887a0004")
-    {
+    if hex == 0x887A_0004 || lower.lines().any(line_indicates_unsupported_sm66) {
         return UNSUPPORTED_SM66_MSG.into();
     }
     if lower.contains("malformed image")
@@ -2189,7 +2270,11 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
     {
         return "Windows ran out of virtual memory / pagefile (os error 1455): Your Windows commit limit was exhausted. Set Windows pagefile to System Managed in PC Setup (with 20+ GB free on your Windows drive), close heavy background apps, and restart Windows.".into();
     }
+    let has_mfg = mfg_unlocker_loaded || lower.contains("mfgunlocker");
     match hex {
+        0xCFFF_FFFF => {
+            "Application Hang (0xCFFFFFFF): The game stopped responding (GPU or main thread stall) and was terminated by Windows or the user. Lower Texture/Shadow settings or Frame Generation, check VRAM usage in logs, and click Play again.".into()
+        }
         0xC000_0005 if kind == Kind::Shaders => {
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()
         }
@@ -2201,11 +2286,17 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
             } else if lower.contains("nvgpucomp64.dll") {
                 "Crash (0xC0000005 in NVIDIA shader compiler): Update or roll back your NVIDIA driver and clear the shader cache folder.".into()
             } else if lower.contains("nvwgf2umx.dll") || lower.contains("sl.interposer") || lower.contains("mfgunlocker") {
-                "Crash (0xC0000005 in NVIDIA / Frame Gen driver): Try turning off Built-in MFG-Unlocker or Frame Generation, and update your NVIDIA driver.".into()
+                if has_mfg {
+                    "Crash (0xC0000005 in NVIDIA / Frame Gen driver): Try turning off Built-in MFG-Unlocker or Frame Generation, and update your NVIDIA driver.".into()
+                } else {
+                    "Crash (0xC0000005 in NVIDIA / Frame Gen driver): Try turning off Frame Generation and update your NVIDIA driver.".into()
+                }
             } else if lower.contains("larp-image-") {
                 "Crash (0xC0000005 inside game code): Check that your Windows pagefile is System Managed (at least 2x RAM) and verify your game .rpf files are not corrupted.".into()
-            } else {
+            } else if has_mfg {
                 "Crash (0xC0000005 access violation): Try disabling Built-in MFG-Unlocker in Settings -> Upscaling, ensure Windows pagefile is System Managed, and check crashes.log in Open Logs Folder.".into()
+            } else {
+                "Crash (0xC0000005 access violation): Ensure Windows pagefile is System Managed, check crashes.log in Open Logs Folder, and try disabling third-party .asi/.dll mods (such as mod menus) if installed.".into()
             }
         }
         0xC000_0409 => {
@@ -2226,7 +2317,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
                 "Game Assertion / Breakpoint (0x80000003): Check data\\7952987A\\crashes.log for the +0x offset, or verify your game files.".into()
             }
         }
-        0xE06D_7363 => diagnose_cpp_exception(kind, crash_tail),
+        0xE06D_7363 => diagnose_cpp_exception(kind, crash_tail, has_mfg),
         78 => {
             "Unsupported GPU (exit 78): Your GPU does not support DirectX 12 Hardware Ray Tracing (DXR), which this title requires (RTX 20-series / RX 6000-series or newer).".into()
         }
@@ -2237,7 +2328,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
 /// An unhandled C++ exception (0xE06D7363): thrown by the game or by a graphics
 /// component (driver, Streamline, frame generation). VODKA's crash line names
 /// what was thrown; it is shown, with a hint for the causes it points to.
-fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
+fn diagnose_cpp_exception(kind: Kind, crash_tail: &str, mfg_unlocker_loaded: bool) -> String {
     let lower = crash_tail.to_ascii_lowercase();
     let thrown = crash_tail
         .lines()
@@ -2260,6 +2351,7 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
         message.push_str(&format!(" ({thrown})"));
     }
     message.push_str(". ");
+    let has_mfg = mfg_unlocker_loaded || lower.contains("mfgunlocker");
     let hint = if lower.contains("887a0005") || lower.contains("887a0006") || lower.contains("887a0007") {
         "A graphics device error appears in the crash log. Keep the full error and driver version from Console → Open Logs Folder."
     } else if lower.contains("d3d12 xdxr error") || lower.contains("887e0003") {
@@ -2267,9 +2359,15 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
     } else if lower.contains("8007000e") || lower.contains("bad_alloc") || lower.contains("out of memory") {
         "Windows ran out of memory: set your pagefile to System Managed and close other heavy apps."
     } else if lower.contains("sl.") || lower.contains("mfgunlocker") || lower.contains("nvngx") {
-        "It came from DLSS / Frame Generation: turn off Built-in MFG-Unlocker or Frame Generation and update your NVIDIA driver."
-    } else {
+        if has_mfg {
+            "It came from DLSS / Frame Generation: turn off Built-in MFG-Unlocker or Frame Generation and update your NVIDIA driver."
+        } else {
+            "It came from DLSS / Frame Generation: turn off Frame Generation and update your NVIDIA driver."
+        }
+    } else if has_mfg {
         "Update your GPU driver, try with Frame Generation and Built-in MFG-Unlocker off, and click Play again. If it keeps happening, report it on GitHub with your logs (Console -> Open Logs Folder)."
+    } else {
+        "Update your GPU driver, try with Frame Generation off, and click Play again. If it keeps happening, report it on GitHub with your logs (Console -> Open Logs Folder)."
     };
     message.push_str(hint);
     message
@@ -2502,37 +2600,40 @@ mod tests {
     #[test]
     fn removal_reasons_survive_wrapper_exits_and_stale_crash_text() {
         for (code, label) in [(0x887a0005u32, "REMOVED"), (0x887a0006, "HUNG"), (0x887a0007, "RESET")] {
-            let direct = diagnose_exit_code(Kind::Play, Some(code as i32), "os error 1455");
+            let direct = diagnose_exit_code(Kind::Play, Some(code as i32), "os error 1455", false);
             assert!(direct.contains(label) && direct.contains(&format!("0x{code:08X}")));
             let line = format!("error: device removed; dxgi_removal_reason=0x{code:08x}; debug layer");
             assert_eq!(host_removal_reason(&line), Some(code));
-            let wrapped = removal_message(code, Some(101), false);
+            let wrapped = removal_message(code, Some(101), false, false);
             assert!(wrapped.contains(label) && wrapped.contains("process exit 0x00000065"));
-            let oom = removal_message(code, Some(101), true);
+            let oom = removal_message(code, Some(101), true, false);
             assert!(oom.contains("Out of VRAM") && oom.contains(label) && oom.contains("VODKA-CarPacks"));
         }
         for line in ["0x887a0006", "; dxgi_removal_reason=0x887a0",
                      "; dxgi_removal_reason=0x887a00055", "; dxgi_removal_reason=0x00000000"] {
             assert_eq!(host_removal_reason(line), None);
         }
-        let fail_fast = diagnose_exit_code(Kind::Play, Some(0xc0000409u32 as i32), "");
+        let fail_fast = diagnose_exit_code(Kind::Play, Some(0xc0000409u32 as i32), "", false);
         assert!(!fail_fast.contains("VRAM"));
     }
 
     #[test]
     fn cpp_exceptions_show_what_was_thrown() {
         let tail = "unhandled exception 0xe06d7363 at KERNELBASE.dll+0xc569a (C++ .J = 0x887e0003 thrown)\ntitle said: D3D12 XDXR Error:";
-        let message = diagnose_exit_code(Kind::Play, Some(0xE06D_7363_u32 as i32), tail);
+        let message = diagnose_exit_code(Kind::Play, Some(0xE06D_7363_u32 as i32), tail, false);
         assert!(message.contains("0xE06D7363"), "{message}");
         assert!(message.contains("D3D12 XDXR Error:"), "{message}");
-        let message = diagnose_exit_code(Kind::Play, Some(0xE06D_7363_u32 as i32), "");
+        let message = diagnose_exit_code(Kind::Play, Some(0xE06D_7363_u32 as i32), "", false);
         assert!(message.contains("Update your GPU driver"), "{message}");
+        assert!(!message.contains("MFG-Unlocker"), "{message}");
         assert!(!message.contains("exit code"), "{message}");
+        let message = diagnose_exit_code(Kind::Play, Some(0xE06D_7363_u32 as i32), "", true);
+        assert!(message.contains("MFG-Unlocker"), "{message}");
     }
 
     #[test]
     fn shader_prepare_crashes_get_their_own_advice() {
-        let message = diagnose_exit_code(Kind::Shaders, Some(0xC000_0005_u32 as i32), "");
+        let message = diagnose_exit_code(Kind::Shaders, Some(0xC000_0005_u32 as i32), "", false);
         assert!(message.contains("Prepare Shaders again"), "{message}");
         assert!(!message.contains("MFG"), "{message}");
     }
@@ -3043,7 +3144,7 @@ mod tests {
 
         let guarded = resolve_effective_launch(&launch, 6 << 30, true, true, false, false, None);
         assert_eq!(guarded.engine, config::ENGINE_NATIVE);
-        assert_eq!(guarded.stream_budget, Some(1792));
+        assert_eq!(guarded.stream_budget, Some(1536));
         assert_eq!(guarded.card_budget, None);
         assert_eq!(guarded.kept_mips_mb, Some(64));
         assert_eq!(guarded.texture_policy.as_deref(), Some("vram"));
@@ -3058,6 +3159,32 @@ mod tests {
         assert!(guarded.rcas_tiled);
         assert!(guarded.aniso_all);
         assert!(guarded.keep_mod_job_hooks);
+
+        let mut launch_6_qhd = launch.clone();
+        launch_6_qhd.resolution = "2560x1600".into();
+        assert_eq!(
+            resolve_effective_launch(&launch_6_qhd, 6 << 30, true, false, false, false, None).resolution,
+            "1920x1200"
+        );
+        assert_eq!(
+            resolve_effective_launch(&launch_6_qhd, 6 << 30, false, false, false, false, None).resolution,
+            "2560x1600"
+        );
+        launch_6_qhd.resolution = DEFAULT.into();
+        assert_eq!(
+            resolve_effective_launch(&launch_6_qhd, 6 << 30, true, false, false, false, Some((2560, 1600))).resolution,
+            "1920x1200"
+        );
+        launch_6_qhd.resolution = "1920x1200".into();
+        assert_eq!(
+            resolve_effective_launch(&launch_6_qhd, 6 << 30, true, false, false, false, None).resolution,
+            "1920x1200"
+        );
+        launch_6_qhd.resolution = "1920x1080".into();
+        assert_eq!(
+            resolve_effective_launch(&launch_6_qhd, 4 << 30, true, false, false, false, None).resolution,
+            "1280x720"
+        );
 
         // Unlocked core_lock respects manual overrides on RTX 30 (Ampere), but blocks SM86 INT8 on RTX 20/40/50/GTX unless forced.
         let unlocked = resolve_effective_launch(&launch, 6 << 30, false, true, false, false, None);
@@ -3149,8 +3276,28 @@ mod tests {
         let msg = diagnose_exit(Kind::Play, &sm.report(exit), Path::new("x"), Path::new(""));
         assert!(msg.contains("Shader Model 6.6") && msg.contains("0x887A0004"), "{msg}");
 
-        let code_msg = diagnose_exit_code(Kind::Play, Some(0x887A_0004u32 as i32), "");
+        let code_msg = diagnose_exit_code(Kind::Play, Some(0x887A_0004u32 as i32), "", false);
         assert!(code_msg.contains("Shader Model 6.6") && code_msg.contains("0x887A0004"), "{code_msg}");
+
+        // Classic startup line mentioning Enhanced Barriers must never trigger SM 6.6 error.
+        let mut classic = Findings::default();
+        classic.read("INFO larp_gpu::perf_flags: perf: narrowed Enhanced Barriers sync/access scopes (LARP_DEEP_BARRIERS, default off; 1 enables) on=false choice=Auto");
+        assert!(!classic.unsupported_gpu_sm66);
+        let classic_exit = command("cmd.exe").args(["/c", "exit -1073741819"]).status().unwrap();
+        let classic_msg = diagnose_exit(Kind::Play, &classic.report(classic_exit), Path::new("x"), Path::new(""));
+        assert!(!classic_msg.contains("Shader Model 6.6") && !classic_msg.contains("0x887A0004"), "{classic_msg}");
+        assert!(!classic_msg.contains("MFG-Unlocker"), "{classic_msg}");
+
+        let no_mfg = diagnose_exit_code(Kind::Play, Some(0xC000_0005u32 as i32), "", false);
+        assert!(!no_mfg.contains("MFG-Unlocker"), "{no_mfg}");
+        let with_mfg = diagnose_exit_code(Kind::Play, Some(0xC000_0005u32 as i32), "", true);
+        assert!(with_mfg.contains("MFG-Unlocker"), "{with_mfg}");
+
+        let dxgi_denied = removal_message(0x887A_002B, Some(1), false, true);
+        assert!(dxgi_denied.contains("DXGI_ERROR_ACCESS_DENIED") && dxgi_denied.contains("mods\\dxgi.dll"), "{dxgi_denied}");
+
+        let hang = diagnose_exit_code(Kind::Play, Some(0xCFFF_FFFFu32 as i32), "", false);
+        assert!(hang.contains("Application Hang (0xCFFFFFFF)"), "{hang}");
     }
 
     #[test]

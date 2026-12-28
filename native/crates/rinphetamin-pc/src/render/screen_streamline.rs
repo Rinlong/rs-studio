@@ -10,13 +10,13 @@
 //! 4. The present, between Reflex's two markers of that number.
 //! 5. What came of it ([`Through::presented`]).
 //!
-//! A frame with nothing to be made of (a menu, a film, a load), one that somebody takes a picture of, and those under a menu of ours are shown alone:
-//! DLSS's pictures are off for such a present, and the first behind it has nothing before it. `LARP_MENU_FG_PAUSE=0`: they go on under our menus.
+//! A frame with nothing to be made of (a menu, a film, a load), one that somebody takes a picture of, and those under a menu of ours (when
+//! `LARP_MENU_FG_PAUSE=1` is set) are shown alone: DLSS's pictures are off for such a present, and the first behind it has nothing before it. By default
+//! they stay on under our menus so toggling F9/F10 does not interrupt Streamline's async present loop.
 //!
 //! The rules are those of Tequila's `crates/larp-gpu/src/dlssfg.rs` and `slfg.rs` (GPL-3.0-or-later).
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-use super::super::dlss_inputs::says;
 use super::super::generate::{Generator, Inputs, MOST, View};
 use super::super::streamline::{Constants, Extent, Recovery, Tag, Tags};
 use super::generated::copy_all;
@@ -143,6 +143,14 @@ impl Flow {
         }
     }
 
+    /// True when this present changes whether Streamline generates frames (ON <-> OFF or re-arm).
+    fn transitions(&self, turn: Option<&Turn>) -> bool {
+        match turn {
+            None => self.on,
+            Some(t) => t.does == Does::Anew || self.on != t.makes(),
+        }
+    }
+
     /// A present is over, and Streamline `refused` something of it or not. True: it does so all the time.
     fn ends(&mut self, refused: bool) -> bool {
         self.refusals = if refused { self.refusals + 1 } else { 0 };
@@ -246,10 +254,11 @@ fn part([left, top]: [u32; 2], [width, height]: [u32; 2]) -> Extent {
     Extent { top, left, width, height }
 }
 
-/// Whether nothing is made under our menus. (They are part of the window's buffer: between two pictures of one that scrolls the words would be smeared.)
+/// Whether nothing is made under our menus. Default off: toggling DLSS-G mid-session on F9/F10 can stall Streamline's async present mutex.
+/// Opt in with `LARP_MENU_FG_PAUSE=1` (or `on`/`true`/`yes`).
 fn rests_under_menus() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| says("LARP_MENU_FG_PAUSE"))
+    *ON.get_or_init(|| on("LARP_MENU_FG_PAUSE"))
 }
 
 /// Whether the window is in front of all others. (For a moment there may be none that is.)
@@ -287,6 +296,11 @@ impl Through {
     /// Whether [`Self::asked`] has anything to do.
     pub(super) fn is_news(&self, asked: bool) -> bool {
         self.flow.asked != asked || self.flow.frees > 0
+    }
+
+    /// True when this present changes whether Streamline generates frames (ON <-> OFF or re-arm).
+    pub(super) fn transitions(&self, turn: Option<&Turn>) -> bool {
+        self.flow.transitions(turn)
     }
 
     /// Whether DLSS's pictures are asked for: at each present, before anybody makes any. The window's turn is the caller's.
@@ -605,5 +619,23 @@ mod tests {
         let canvas = Canvas::of([2560, 1440], Some([5120, 1440]));
         assert_eq!((canvas.size, canvas.at), ([5120, 1440], [1280, 0]));
         assert_eq!(part(canvas.at, canvas.picture), Extent { top: 0, left: 1280, width: 2560, height: 1440 });
+    }
+
+    #[test]
+    fn transitions_detect_only_dlssg_mode_changes_and_rearm() {
+        let make_turn = |does| Turn { number: 1, count: 1, does, frame: None, earlier: None };
+        let off = Flow { on: false, ..Flow::default() };
+        let on = Flow { on: true, ..Flow::default() };
+        assert!(!off.transitions(None));
+        assert!(on.transitions(None));
+        let makes = make_turn(Does::Makes);
+        let menu = make_turn(Does::Alone(Why::Menu));
+        let anew = make_turn(Does::Anew);
+        assert!(!on.transitions(Some(&makes)));
+        assert!(off.transitions(Some(&makes)));
+        assert!(on.transitions(Some(&menu)));
+        assert!(!off.transitions(Some(&menu)));
+        assert!(on.transitions(Some(&anew)));
+        assert!(off.transitions(Some(&anew)));
     }
 }

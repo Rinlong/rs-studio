@@ -397,6 +397,10 @@ function isNvidiaGpu(): boolean {
   return !hardware?.gpu || /nvidia|geforce|rtx|gtx/i.test(hardware.gpu)
 }
 
+function isGtxGpu(gpu: string | null | undefined = hardware?.gpu): boolean {
+  return /\bgtx\b/i.test((gpu ?? '').trim())
+}
+
 function nvidiaSupportsDlssFg(gpu: string | null | undefined = hardware?.gpu): boolean {
   if (!gpu) return true
   const lower = gpu.trim().toLowerCase()
@@ -2649,6 +2653,20 @@ function renderModConflictCallout(): string {
     </div>`
 }
 
+function renderGtxLegacyCallout(): string {
+  if (!isGtxGpu()) return ''
+  return `
+    <div class="callout" role="note">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.info}</span>
+        <p class="callout-text"><strong>GTX GPU detected (no DXR 1.1 / Mesh Shaders):</strong> This main edition routes GTX cards to Classic, which must compile ~87k pipelines slowly. Switch to <strong>R&amp;S Studio Legacy (GTX Edition)</strong> for Pascal shaders and much faster startup.</p>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="open-link" data-link="rs-legacy-releases">Download Legacy (GTX)</button>
+      </div>
+    </div>`
+}
+
 function renderNativeRecommendCallout(): string {
   if (
     config.launch.engine !== 'classic' ||
@@ -3010,6 +3028,7 @@ function renderPlay(): string {
 
       <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
       ${renderModConflictCallout()}
+      ${renderGtxLegacyCallout()}
       ${renderNrVramWarningOnPlay()}
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
@@ -5501,8 +5520,9 @@ async function launchProcess(kind: ProcessKind, benchmark = false): Promise<void
       prePlayPct = 78
       updatePreGamePanel()
       if (
-        !config.hardwareProfile ||
-        (!config.initialProfileApplied && Object.keys(values).length < 5)
+        !config.initialProfileApplied &&
+        !config.hardwareProfile &&
+        Object.keys(values).length < 5
       ) {
         const profileId: HardwareProfileCard['id'] = recommendedProfileId() ?? 'ps5_pro'
         const reply = await invoke<HardwareProfileReply>('apply_hardware_profile', {
@@ -5515,8 +5535,9 @@ async function launchProcess(kind: ProcessKind, benchmark = false): Promise<void
         hasSettingsBackup = true
       }
       if (config.launch.coreLock !== false) {
-        config.launch.engine = 'native'
-        config.launch.prepareMode = 'full'
+        const gtx = isGtxGpu()
+        config.launch.engine = gtx ? 'classic' : 'native'
+        config.launch.prepareMode = gtx ? 'balanced' : 'full'
         config.launch.lazyPipelines = false
         config.launch.lightingSplit = 'on'
         config.launch.asyncBvhBuilds = 'on'
@@ -7528,6 +7549,21 @@ function evaluateLaunchDowngrade(
       )
     }
   }
+  if (key === 'resolution' && vram > 0 && vram < 7 && typeof nextValue === 'string') {
+    const nextWH = parseResWH(nextValue)
+    if (nextWH && (nextWH[0] > 1920 || nextWH[0] * nextWH[1] > 1920 * 1200)) {
+      const safeRevert =
+        vram < 5
+          ? '1280x720'
+          : resolutionAspect(nextValue) === '16:10'
+            ? '1920x1200'
+            : '1920x1080'
+      return make(
+        'Resolutions above 1920×1200 exceed 4–6 GB VRAM budgets and cause checkerboard road textures or DXGI_ERROR_DEVICE_HUNG (0x887A0006). Lower to 1920×1200 / 1920×1080 (or 1280×720 on 4 GB).',
+        safeRevert,
+      )
+    }
+  }
   if (key === 'resolution' && vram > 0 && vram < 9.5 && typeof nextValue === 'string') {
     const nextWH = parseResWH(nextValue)
     if (nextWH && isHighResPair(nextWH[0], nextWH[1])) {
@@ -7581,6 +7617,12 @@ function evaluateTitleDowngrade(
     return make(
       'Turning off the Upscaler forces native rendering with full ray tracing, heavily bottlenecking your GPU and dropping FPS drastically.',
       prevValue || 'default',
+    )
+  }
+  if (vram > 0 && vram < 7 && key === 'upscaler_mode' && ['quality', 'ultra quality', 'native'].includes(nextValue)) {
+    return make(
+      'On 4–6 GB GPUs, Quality / Ultra Quality / Native upscaling overflows VRAM and causes missing or checkerboard road textures. Performance mode is strongly recommended.',
+      'performance',
     )
   }
   if (vram > 0 && vram < 9.5 && isHighResActive()) {

@@ -403,6 +403,8 @@ impl State {
                     made => made,
                 };
                 self.chain = Some(made?);
+                let _ = self.pass.pipeline(&self.device, shown, false);
+                let _ = self.pass.pipeline(&self.device, shown, true);
                 window
             }
         };
@@ -424,6 +426,8 @@ impl State {
             self.air.settle([Some(&self.queue), self.presents.as_ref(), self.beside.as_ref(), self.ends.as_ref()])?;
             window::shows(meant);
             chain.change(&self.device, size, shown)?;
+            let _ = self.pass.pipeline(&self.device, shown, false);
+            let _ = self.pass.pipeline(&self.device, shown, true);
         }
         if let Some(through) = chain.streamline.as_mut().filter(|t| t.is_news(dlss)) {
             let _its = lock(&turn);
@@ -552,6 +556,9 @@ impl State {
             self.air.settle([Some(&self.queue), self.presents.as_ref(), self.beside.as_ref(), self.ends.as_ref()])?;
             let shot = Shot { size, format: shown, pitch: footprint.RowPitch as usize, rows: mapped(&bytes)?, white: chain.white() };
             self.shots.take(frame, shot);
+        }
+        if chain.streamline.as_ref().is_some_and(|through| through.transitions(told.as_ref())) {
+            self.air.settle([Some(&self.queue), self.presents.as_ref(), self.beside.as_ref(), self.ends.as_ref()])?;
         }
         if let Some(through) = &mut chain.streamline {
             through.asks(told.as_mut());

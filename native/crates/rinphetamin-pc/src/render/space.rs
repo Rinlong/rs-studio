@@ -1418,8 +1418,8 @@ impl Space {
     /// of the card. The rest it reads too (lists of things placed in the world, for one, some thousands a frame): that is ordinary memory for
     /// the processor and other memory for the card, which gets there what the engine is done with ([`Self::written_back`]).
     pub(crate) fn arena(&self, address: u64, len: u64, named: u64, read: u64) -> Result<usize, String> {
-        if address % GRANULE != 0 || !Self::holds(address, len) || address / STEP != (address + len - 1) / STEP {
-            return Err(format!("an arena of {len} bytes at {address:#x} does not begin on a granule of one window"));
+        if len == 0 || address % GRANULE != 0 || !Self::holds(address, len) || len > STEP {
+            return Err(format!("an arena of {len} bytes at {address:#x} does not fit on granules of one or two windows"));
         }
         let tiles = len.div_ceil(GRANULE);
         let mut b = self.lock();
@@ -1452,18 +1452,30 @@ impl Space {
         b.heaps.extend(heaps.into_iter().map(|(_, h)| Tiles::whole(h)));
         let second = b.heaps.len() as u32;
         b.heaps.extend(copy.map(Tiles::whole));
-        let mut runs = Vec::new();
+        let base_window = address / STEP;
+        let mut runs = Runs::default();
+        let mut over_seam = Vec::new();
         for (heap, tile, count) in [(first, 0, card), (second, card, own)].into_iter().filter(|(.., count)| *count != 0) {
-            runs.push(Run { window: address / STEP, earlier: 0, to: (address % STEP / GRANULE + tile) as u32, heap, from: 0, tiles: count as u32 });
             for t in 0..count {
-                b.places.insert(from + tile + t, (heap, t as u32));
-                runs.extend(self.seen_earlier(from + tile + t).map(|(window, earlier, to)| Run { window, earlier, to, heap, from: t as u32, tiles: 1 }));
+                let g = from + tile + t;
+                b.places.insert(g, (heap, t as u32));
+                runs.add(g / PER, 0, (g % PER) as u32, (heap, t as u32));
+                if g / PER != base_window {
+                    runs.add(base_window, 0, (g - base_window * PER) as u32, (heap, t as u32));
+                    over_seam.push(g);
+                }
+                for (window, earlier, to) in self.seen_earlier(g) {
+                    runs.add(window, earlier, to, (heap, t as u32));
+                }
             }
         }
-        self.map(&mut b, runs)?;
+        self.map(&mut b, runs.0)?;
         for (tile, g) in (from..to).enumerate() {
             *b.held.entry(g).or_default() += 1;
             self.set_granule(g, cpu + tile * GRANULE as usize);
+        }
+        for g in over_seam {
+            self.set_also_before(g, true);
         }
         drop(b);
         let short = self.short(address, named).unwrap_or(0);
@@ -2264,6 +2276,26 @@ mod tests {
             let (window, at) = space.place(address + len - 4).expect("a window");
             assert_eq!((gpu.read_buffer(window, at, 4), space.arena.get().map(|b| b.on_card)), (vec![77, 0, 0, 0], Some(read)));
         }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_arena_may_cross_a_window_boundary() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Space::new(&gpu.device).expect("the space");
+        let len = 4u64 << 20;
+        let address = STEP - (2u64 << 20);
+        let cpu = space.arena(address, len, 1 << 20, len).expect("arena crossing STEP");
+        let marker = bytes_of(42, 4096);
+        // SAFETY: inside the arena's mapping on both sides of the STEP boundary.
+        unsafe {
+            std::ptr::copy_nonoverlapping(marker.as_ptr(), (cpu + (2usize << 20) - 2048) as *mut u8, marker.len());
+        }
+        let (window, at) = space.place(STEP - 2048).expect("placed across seam");
+        assert_eq!(gpu.read_buffer(window, at, marker.len() as u64), marker);
+        let (next_window, next_at) = space.place(STEP).expect("placed on next window");
+        assert_eq!(gpu.read_buffer(next_window, next_at, 2048), marker[2048..]);
+        assert!(space.also_before(STEP / GRANULE));
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 

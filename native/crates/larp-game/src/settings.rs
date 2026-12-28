@@ -624,7 +624,22 @@ const fn ours(key: &'static str, label: &'static str, about: &'static str, what:
 /// (`bind_` and `macro_`: buttons of the pad.)
 pub fn anothers_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
-    ["pipeline_cache_dir", "keep_graphics_pipelines"].contains(&key.as_str())
+    [
+        "pipeline_cache_dir",
+        "keep_graphics_pipelines",
+        "full_reflections",
+        "perf_overlay",
+        "overlay_opacity",
+        "frame_pacing",
+        "texture_sharpness",
+        "anisotropic_filtering",
+        "neural_rendering_strength",
+        "neural_rendering_preset",
+        "neural_rendering_skin_detail",
+        "neural_rendering_detail",
+        "neural_rendering_passes",
+    ]
+    .contains(&key.as_str())
         || key.starts_with("bind_")
         || key.starts_with("macro_")
 }

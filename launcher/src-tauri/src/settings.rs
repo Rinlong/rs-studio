@@ -559,6 +559,7 @@ fn tune_graphics_for_vram_tier(values: &mut Values, profile_id: &str, tier: Vram
             values.insert("traffic_density".into(), "50%".into());
         }
         VramTier::Gb6 => {
+            values.insert("texture_detail".into(), "1 level down".into());
             values.insert("texture_streaming_quality".into(), "low".into());
             values.insert("texture_quality".into(), "medium".into());
             values.insert("ped_max_texture_quality".into(), "medium".into());
@@ -1190,6 +1191,38 @@ pub(crate) fn is_1080p_or_higher(resolution: &str, display: Option<(u32, u32)>) 
     wh.is_some_and(|(w, h)| w >= 1920 || (u64::from(w) * u64::from(h)) >= (1920u64 * 1080u64))
 }
 
+/// Returns a safe clamped output resolution when the active resolution (or primary display
+/// when set to Auto) exceeds a 4 GB or 6 GB GPU's VRAM budget.
+pub(crate) fn safe_resolution_for_vram(
+    resolution: &str,
+    vram_bytes: u64,
+    display: Option<(u32, u32)>,
+) -> Option<String> {
+    let (w, h) = if !resolution.trim().is_empty() && resolution != DEFAULT {
+        parse_resolution_wh(resolution)
+    } else {
+        display
+    }?;
+    let is_16_10 = u64::from(w) * 10 == u64::from(h) * 16;
+    match VramTier::from_bytes(vram_bytes) {
+        VramTier::Gb6 => {
+            if w > 1920 || (u64::from(w) * u64::from(h)) > (1920u64 * 1200u64) {
+                Some(if is_16_10 { "1920x1200" } else { "1920x1080" }.into())
+            } else {
+                None
+            }
+        }
+        VramTier::Gb4 => {
+            if w > 1600 || (u64::from(w) * u64::from(h)) > (1600u64 * 900u64) {
+                Some(if is_16_10 { "1440x900" } else { "1280x720" }.into())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn apply_hardware_profile_for(
     data_dir: &Path,
     config: &mut crate::config::Config,
@@ -1307,7 +1340,7 @@ pub(crate) fn apply_hardware_profile_with_display(
             config.launch.rt_ultra = "off".into();
         }
         (VramTier::Gb6, _) => {
-            config.launch.stream_budget = Some(1792);
+            config.launch.stream_budget = Some(1536);
             config.launch.card_budget = None;
             config.launch.kept_mips_mb = Some(64);
             config.launch.texture_policy = Some("vram".into());
@@ -1519,6 +1552,12 @@ pub(crate) fn enforce_safe_title_settings_with_res(
                 }
             }
             VramTier::Gb6 => {
+                let td = existing.get("texture_detail").map(String::as_str);
+                set_if(
+                    "texture_detail",
+                    "1 level down",
+                    td.is_none() || matches!(td, Some("default" | "full")),
+                );
                 set_if("texture_streaming_quality", "low", true);
                 let tq = existing.get("texture_quality").map(String::as_str);
                 set_if(
@@ -1532,11 +1571,19 @@ pub(crate) fn enforce_safe_title_settings_with_res(
                 set_if("bvh_quality", "low", true);
                 set_if("vehicle_hd_count", "0", true);
                 let up_mode = existing.get("upscaler_mode").map(String::as_str);
-                set_if(
-                    "upscaler_mode",
-                    "performance",
-                    matches!(up_mode, Some("native" | "ultra quality" | "quality")),
-                );
+                if is_1440p_or_higher(resolution, display) {
+                    set_if(
+                        "upscaler_mode",
+                        "ultra performance",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality" | "balanced" | "performance")),
+                    );
+                } else {
+                    set_if(
+                        "upscaler_mode",
+                        "performance",
+                        matches!(up_mode, Some("native" | "ultra quality" | "quality")),
+                    );
+                }
             }
             VramTier::Gb8 => {
                 set_if("texture_streaming_quality", "low", true);
@@ -2387,18 +2434,19 @@ mod tests {
         let rtx3080_10g = Some(make_gpu(VENDOR_NVIDIA, 10 << 30, "NVIDIA GeForce RTX 3080"));
         let temp = tempfile::tempdir().unwrap();
 
-        // 6 GB GPU: always series-s, 1792 MiB stream cap, 4096 MiB card cap, 64 MiB kept-mips,
-        // medium textures, 0 HD vehicles, performance upscaler, and every key valid across all 4 profiles.
+        // 6 GB GPU: always series-s, 1536 MiB stream cap, 64 MiB kept-mips,
+        // medium textures (1 level down mip), 0 HD vehicles, performance upscaler, and every key valid across all 4 profiles.
         for profile in ["low", "medium", "ps5_pro", "ultra"] {
             let mut cfg = crate::config::Config::default();
             let (vals, console) = apply_hardware_profile_for(temp.path(), &mut cfg, profile, rtx3060m_6g.clone()).unwrap();
             assert_eq!(console, "series-s", "6GB {profile}");
             assert_eq!(cfg.launch.console, "series-s", "6GB {profile}");
-            assert_eq!(cfg.launch.stream_budget, Some(1792), "6GB {profile}");
+            assert_eq!(cfg.launch.stream_budget, Some(1536), "6GB {profile}");
             assert_eq!(cfg.launch.card_budget, None, "6GB {profile}");
             assert_eq!(cfg.launch.kept_mips_mb, Some(64), "6GB {profile}");
             assert_eq!(cfg.launch.texture_policy.as_deref(), Some("vram"), "6GB {profile}");
             assert!(!cfg.launch.use_mfg_unlocker, "RTX 3060 Laptop must not enable MFGUnlocker");
+            assert_eq!(vals["texture_detail"], "1 level down", "6GB {profile}");
             assert_eq!(vals["texture_streaming_quality"], "low", "6GB {profile}");
             assert_eq!(vals["texture_quality"], "medium", "6GB {profile}");
             assert_eq!(vals["vehicle_hd_count"], "0", "6GB {profile}");
@@ -2722,5 +2770,45 @@ mod tests {
         assert_eq!(after["upscaler"], "fsr");
         assert_eq!(after["frame_generator"], "fsr");
         assert_eq!(after["ray_reconstruction"], "off");
+    }
+
+    #[test]
+    fn safe_resolution_clamps_4gb_and_6gb_and_preserves_texture_detail_override() {
+        assert_eq!(
+            safe_resolution_for_vram("2560x1600", 6 << 30, None).as_deref(),
+            Some("1920x1200")
+        );
+        assert_eq!(
+            safe_resolution_for_vram("2560x1440", 6 << 30, None).as_deref(),
+            Some("1920x1080")
+        );
+        assert_eq!(safe_resolution_for_vram("1920x1200", 6 << 30, None), None);
+        assert_eq!(
+            safe_resolution_for_vram("default", 6 << 30, Some((2560, 1600))).as_deref(),
+            Some("1920x1200")
+        );
+        assert_eq!(
+            safe_resolution_for_vram("1920x1080", 4 << 30, None).as_deref(),
+            Some("1280x720")
+        );
+        assert_eq!(
+            safe_resolution_for_vram("2560x1600", 4 << 30, None).as_deref(),
+            Some("1440x900")
+        );
+        assert_eq!(safe_resolution_for_vram("2560x1440", 8 << 30, None), None);
+
+        let temp = tempfile::tempdir().unwrap();
+        let rtx4050_6g = Some(make_gpu(VENDOR_NVIDIA, 6 << 30, "NVIDIA GeForce RTX 4050 Laptop GPU"));
+        atomic_write(&path(temp.path()), "texture_detail = full\r\nupscaler_mode = quality\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx4050_6g.clone(), "2560x1600", None).unwrap();
+        let healed_qhd = load(temp.path()).unwrap();
+        assert_eq!(healed_qhd["texture_detail"], "1 level down");
+        assert_eq!(healed_qhd["upscaler_mode"], "ultra performance");
+
+        atomic_write(&path(temp.path()), "texture_detail = 2 levels down\r\nupscaler_mode = quality\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), rtx4050_6g, "1920x1200", None).unwrap();
+        let healed_fhd = load(temp.path()).unwrap();
+        assert_eq!(healed_fhd["texture_detail"], "2 levels down");
+        assert_eq!(healed_fhd["upscaler_mode"], "performance");
     }
 }

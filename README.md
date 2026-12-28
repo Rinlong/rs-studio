@@ -2,12 +2,12 @@
 
 **[Đọc bản Tiếng Việt (README.vi.md)](README.vi.md)** · **[Discord Community](https://discord.gg/nmjyD93DR)** · **[Support via PayPal](https://paypal.me/rinnin)** · **[MoMo (VN)](https://me.momo.vn/znTAIdu1TNIvCBI9Tz)**
 
-![Version](https://img.shields.io/badge/version-v0.9.9-00aaff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.9.10-00aaff?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-VI%20%7C%20EN%20%7C%20ZH%20%7C%20RU%20%7C%20ES%20%7C%20FR-0f766e?style=flat-square)
 
-**R&S Studio by rinphetamin v0.9.9** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, live DXGI VRAM budgeting with 7-tier tuning (4 GB to 24+ GB), 8 GB Ultrawide anti-spill protection, Windows 10 ReBAR via NVAPI CVV + non-ReBAR Native PC support, global **Simple / Advanced** UI modes, live bi-directional **F10** in-game settings sync, and full out-of-the-box mod support on NVIDIA RTX GPUs.
+**R&S Studio by rinphetamin v0.9.10** is a Windows D3D12 compatibility runtime and PS5 Pro-inspired desktop launcher, built for crisp visuals, smooth frame pacing, live DXGI VRAM budgeting with 7-tier tuning (4 GB to 24+ GB), 8 GB Ultrawide anti-spill protection, Windows 10 ReBAR via NVAPI CVV + non-ReBAR Native PC support, global **Simple / Advanced** UI modes, live bi-directional **F10** in-game settings sync, and full out-of-the-box mod support on NVIDIA RTX GPUs.
 
 > **GPU support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are **not supported**.
 
@@ -45,14 +45,17 @@ Pick **one** release — no extra merging needed:
 
 | Edition | Release Page | Download File | Best For |
 |---|---|---|---|
-| **Standard Edition (International)** | **[`v0.9.9`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.9)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, integrated VISE 1.0.0 + ViceHook 0.33.0 + Luau stdlib mod core, `shader-replace/`, `ultrawide/`). |
-| **Vietnamese All-in-One Edition** | **[`v0.9.9-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.9-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
+| **Standard Edition (International)** | **[`v0.9.10`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.10)** | **`rs-studio-win64.zip`** | Lightweight portable core (`rinphetamin-launcher.exe`, `rinphetamin.exe`, Native PC core, `D3D12Core.dll`, `SDL3.dll`, integrated VISE 1.0.0 + ViceHook 0.33.0 + Luau stdlib mod core, `shader-replace/`, `ultrawide/`). |
+| **Vietnamese All-in-One Edition** | **[`v0.9.10-viethoa`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.10-viethoa)** | **`rs-studio-win64-viethoa.zip`** | **Vietnamese players — single ZIP download.** Everything from Standard Edition plus the complete **RSStudio-VietHoa v2.1** pack pre-bundled inside. Extract once, open launcher, click **Cài Việt hóa 1-Click**, and play. |
 
 Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each release.
 
 ---
 
-## Highlights in v0.9.9
+## Highlights in v0.9.10
+
+- **4–6 GB QHD+ Resolution Guards & `texture_detail` Healing:** clamps 6 GB GPUs above `1920×1200` and 4 GB GPUs above `1600×900` under `core_lock`, heals `texture_detail = full` to `1 level down` without overriding `2 levels down`, keeps 6 GB upscaling safe (`ultra performance` at `≥ 2560×1440`), and updates Simple-mode `resolutionForAspect` + Opt-Guard warnings.
+- **Settings Reset Fix, GTX Legacy Routing & Accurate Diagnostics:** stops `main.ts` from overwriting saved `settings.ini` when `hardwareProfile` is unset, silences 11 legacy `nobody knows` keys, keeps GTX cards on `Classic` + `balanced` with a Play-tab Legacy download callout, fixes false `Shader Model 6.6 / 0x887A0004` errors, adds `DXGI_ERROR_ACCESS_DENIED (0x887A002B)` / `Application Hang (0xCFFFFFFF)` / HAGS tips, and improves `Space::arena()`, `memory::empty()`, and DLSS-G mode transitions.
 
 - **4 GB VRAM Tier & 8 GB Ultrawide (`3440×1440` / 4K) Anti-Spill Guards:** adds dedicated `VramTier::Gb4` (`1024 MiB` stream, `32 MiB` kept mips, `ultra performance`), smart `21:9` pill routing (`2560×1080` on `≤ 8 GB`), `stream_budget ≤ 2600 MiB` + `texture_quality = medium` + `upscaler_mode = performance` + `frame_generation ≤ 3×` on 8 GB `≥ 3440×1440`, and Opt-Guard warnings for `3440×1440` / 4K / `4×` FG / HDR on `≤ 8 GB`.
 - **RTX 40/50 & GTX Stability + Accurate Telemetry:** restricts `MFGUnlocker.dll` on RTX 40 to `3×`/`4×` only (fixes RTX 4080 SUPER `2×` crash), restricts SM86 `DLSS INT8` strictly to RTX 30 (Ampere), keeps GTX GPUs on `FSR` + `Classic`, eliminates false `DLSS unavailable` FG fallback warnings (`Stands::failed()`), and reports `Classic (fallback)` accurately in telemetry with `smart_launcher_excerpt`.
@@ -106,7 +109,7 @@ Checksums (`SHA256SUMS.txt` / `SHA256SUMS-viethoa.txt`) are attached to each rel
 
 ## Quick Start (5 Steps)
 
-1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.9`) or `rs-studio-win64-viethoa.zip` (`v0.9.9-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
+1. **Download & extract** either `rs-studio-win64.zip` (`v0.9.10`) or `rs-studio-win64-viethoa.zip` (`v0.9.10-viethoa`) into a short, writable folder (for example `C:\Games\RS-Studio`). Do **not** extract into the game folder or `Program Files`.
 2. **Launch** `Start-RS-Studio.cmd` or `rinphetamin-launcher.exe`.
 3. **Select your game folder** in **Play / PC Setup**, then click **1-Click Optimize & Core** right on the Play page to download all official GPU runtimes (DLSS / FSR / XeSS / Streamline) and apply the optimal preset for your RTX GPU automatically.
 4. *(Vietnamese All-in-One Edition only)* Open the **Mods** tab and click **Cài Việt hóa 1-Click** — everything is already inside the folder.
@@ -142,7 +145,7 @@ R&S Studio runs the game by default as a native Windows program built locally on
 
 ## Building from Source (Windows x64)
 
-Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.9-source.zip` under [`v0.9.9`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.9).
+Full GPL-3.0 corresponding source code is published in `rs-studio-v0.9.10-source.zip` under [`v0.9.10`](https://github.com/Rinlong/rs-studio/releases/tag/v0.9.10).
 
 Requirements: Rust (`x86_64-pc-windows-msvc`), LLVM/Clang, Windows SDK (`dxc.exe`), Node.js 22+ & `npm`.
 
