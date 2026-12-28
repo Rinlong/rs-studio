@@ -6653,6 +6653,71 @@ html[data-game-running="true"] :is(.top-tab-glass, .teq-shell .seg-glass-thumb) 
   overflow-y: auto;
 }
 
+.rs-migrate-backdrop {
+  z-index: 1198;
+}
+
+.rs-migrate-modal {
+  z-index: 1199;
+  width: min(740px, calc(100vw - 36px));
+  max-height: calc(100vh - 40px);
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+  overflow-y: auto;
+}
+
+.rs-migrate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rs-migrate-title {
+  margin: 0;
+  font: 700 18px/1.25 var(--font-sans);
+  color: var(--fg);
+}
+
+.rs-migrate-sub {
+  margin: 4px 0 0;
+  font: 400 12.5px/1.4 var(--font-sans);
+  color: var(--fg-muted);
+}
+
+.rs-migrate-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  font: 500 20px/1 var(--font-sans);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rs-migrate-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rs-migrate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rs-migrate-body .runtimes-header-bar {
+  margin: 0;
+}
+
+.rs-migrate-body .vodka-migrate-card {
+  margin: 0;
+}
+
 .rs-log-modal.is-crash {
   border-color: rgba(239, 68, 68, 0.36);
   box-shadow:

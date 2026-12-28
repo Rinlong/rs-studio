@@ -274,6 +274,39 @@ fn read_tail_bytes(path: &Path, max_bytes: usize) -> Option<String> {
     Some(String::from_utf8_lossy(slice).into_owned())
 }
 
+fn detect_pc_name() -> String {
+    for key in ["COMPUTERNAME", "HOSTNAME"] {
+        if let Ok(v) = std::env::var(key) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_owned();
+            }
+        }
+    }
+    "Unknown-PC".to_owned()
+}
+
+fn with_pc_name_in_bundle(bundle: String, pc_name: &str) -> String {
+    let line = format!("PC: {pc_name}\n");
+    if let Some(pos) = bundle.find("== System ==\n") {
+        let insert_at = pos + "== System ==\n".len();
+        let mut out = String::with_capacity(bundle.len() + line.len());
+        out.push_str(&bundle[..insert_at]);
+        out.push_str(&line);
+        out.push_str(&bundle[insert_at..]);
+        out
+    } else if let Some(pos) = bundle.find("== System ==\r\n") {
+        let insert_at = pos + "== System ==\r\n".len();
+        let mut out = String::with_capacity(bundle.len() + line.len() + 1);
+        out.push_str(&bundle[..insert_at]);
+        out.push_str(&format!("PC: {pc_name}\r\n"));
+        out.push_str(&bundle[insert_at..]);
+        out
+    } else {
+        format!("{line}{bundle}")
+    }
+}
+
 fn sanitize_slug(s: &str) -> String {
     let out: String = s
         .chars()
@@ -325,8 +358,10 @@ fn build_diagnostic_zip(
     user_note: &str,
 ) -> Result<(Vec<u8>, PathBuf, EmbedMeta)> {
     let anonymizer = Anonymizer::from_env();
-    let (bundle_text, _saved) = support::collect(base, hardware, env, build_id)
+    let pc_name = detect_pc_name();
+    let (bundle_raw, _saved) = support::collect(base, hardware, env, build_id)
         .context("Collecting anonymized support bundle")?;
+    let bundle_text = with_pc_name_in_bundle(bundle_raw, &pc_name);
 
     let logs_dir = base.join("logs");
     let _ = fs::create_dir_all(&logs_dir);
@@ -421,23 +456,41 @@ fn build_diagnostic_zip(
         format!("{:.0} KB", (zip_bytes.len() as f64 / 1024.0).max(1.0))
     };
     let tag = if failed { "crash" } else { "session" };
+    let pc_slug: String = sanitize_slug(&pc_name).chars().take(18).collect();
     let slug = sanitize_slug(gpu_name);
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let filename = format!(
-        "rs-studio-v{}-{}-{}-{}.zip",
-        env!("CARGO_PKG_VERSION"),
-        tag,
-        if slug.is_empty() { "gpu" } else { &slug },
-        ts % 100_000
-    );
+    let gpu_part = if slug.is_empty() { "gpu" } else { &slug };
+    let filename = if pc_slug.is_empty() {
+        format!(
+            "rs-studio-v{}-{}-{}-{}.zip",
+            env!("CARGO_PKG_VERSION"),
+            tag,
+            gpu_part,
+            ts % 100_000
+        )
+    } else {
+        format!(
+            "rs-studio-v{}-{}-{}-{}-{}.zip",
+            env!("CARGO_PKG_VERSION"),
+            tag,
+            pc_slug,
+            gpu_part,
+            ts % 100_000
+        )
+    };
 
     let mut fields = vec![
         serde_json::json!({
             "name": "Build & Engine",
             "value": format!("`v{}` (`{}`) · **{}** · `{}`", env!("CARGO_PKG_VERSION"), build_id, engine, config.launch.resolution),
             "inline": false
+        }),
+        serde_json::json!({
+            "name": "Tên PC",
+            "value": format!("`{}`", clip_embed(&pc_name, 64)),
+            "inline": true
         }),
         serde_json::json!({
             "name": "GPU / VRAM",
@@ -484,7 +537,7 @@ fn build_diagnostic_zip(
     }
     fields.push(serde_json::json!({
         "name": "Tệp đính kèm",
-        "value": format!("`{filename}` ({size_label}) · Đã ẩn danh `<USER>`"),
+        "value": format!("`{filename}` ({size_label}) · PC `{}` · Ẩn đường dẫn `<USER>`", clip_embed(&pc_name, 64)),
         "inline": false
     }));
 
@@ -492,9 +545,9 @@ fn build_diagnostic_zip(
         "username": "R&S Studio Telemetry",
         "embeds": [{
             "title": if failed {
-                format!("CRASH REPORT · R&S Studio v{}", env!("CARGO_PKG_VERSION"))
+                format!("CRASH REPORT · {} · R&S Studio v{}", clip_embed(&pc_name, 48), env!("CARGO_PKG_VERSION"))
             } else {
-                format!("SESSION REPORT · R&S Studio v{}", env!("CARGO_PKG_VERSION"))
+                format!("SESSION REPORT · {} · R&S Studio v{}", clip_embed(&pc_name, 48), env!("CARGO_PKG_VERSION"))
             },
             "color": if failed { 0xEF4444u32 } else { 0x22C55Eu32 },
             "fields": fields,
@@ -755,5 +808,39 @@ mod tests {
             detect_actual_engine(crate::config::ENGINE_NATIVE, Some("[launcher] Play\nengine native\n")),
             "Native PC"
         );
+    }
+
+    #[test]
+    fn diagnostic_zip_includes_pc_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::initial(tmp.path());
+        let mut hardware = crate::hardware::detect();
+        hardware.gpu = Some("NVIDIA GeForce RTX 4070".into());
+        hardware.vram_bytes = Some(12 << 30);
+        hardware.ram_bytes = Some(32 << 30);
+        let pc_name = detect_pc_name();
+        let pc_slug: String = sanitize_slug(&pc_name).chars().take(18).collect();
+        let (zip_bytes, _path, meta) = build_diagnostic_zip(
+            tmp.path(),
+            &config,
+            &hardware,
+            &[],
+            "test-build-id",
+            false,
+            "ok",
+            "smooth",
+            "",
+        )
+        .unwrap();
+        assert!(meta.payload_json.contains(&format!("SESSION REPORT · {}", clip_embed(&pc_name, 48))));
+        assert!(meta.payload_json.contains("Tên PC"));
+        assert!(meta.payload_json.contains(&clip_embed(&pc_name, 64)));
+        if !pc_slug.is_empty() {
+            assert!(meta.filename.contains(&pc_slug), "filename={} missing {pc_slug}", meta.filename);
+        }
+        let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).unwrap();
+        let mut bundle = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("support-bundle.txt").unwrap(), &mut bundle).unwrap();
+        assert!(bundle.contains(&format!("PC: {pc_name}")));
     }
 }

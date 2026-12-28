@@ -988,9 +988,13 @@ fn raw_input(lparam: isize) {
         if mouse.lLastX != 0 || mouse.lLastY != 0 {
             crate::vehicle::note_mouse_motion();
         }
-        // Require at least 4 raw counts in a single packet so nudging the desk
-        // does not switch live prompts back to keyboard/mouse.
-        if mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4 {
+        // Require at least 4 raw counts in a single packet while focused so nudging
+        // the desk or moving the mouse outside the game window does not switch prompts.
+        let gw = GAME_WINDOW.load(Ordering::Relaxed);
+        // SAFETY: plain foreground window query.
+        let focused = gw == 0
+            || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } as usize == gw;
+        if focused && mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4 {
             crate::modules::gameinput::note_input(crate::modules::gameinput::LastInput::KeyboardMouse);
         }
         if STICK_ROUTED.load(Ordering::Relaxed) {

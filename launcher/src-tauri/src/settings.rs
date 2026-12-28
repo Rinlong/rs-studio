@@ -1635,7 +1635,6 @@ pub(crate) fn enforce_safe_title_settings_with_res(
                     "medium",
                     existing.get("texture_streaming_quality").map(String::as_str) == Some("ultra"),
                 );
-                set_if("neural_rendering", "off", true);
                 if high_res {
                     let up_mode = existing.get("upscaler_mode").map(String::as_str);
                     set_if("upscaler_mode", "quality", matches!(up_mode, Some("native" | "ultra quality")));
@@ -2635,6 +2634,7 @@ mod tests {
             "frame_generation = 2x\r\n",
             "frame_warp = on\r\n",
             "upscaler_mode = native\r\n",
+            "neural_rendering = on\r\n",
         );
         atomic_write(&path(temp.path()), ini.as_bytes()).unwrap();
         let gpu_12 = Some(make_gpu(VENDOR_NVIDIA, 12 << 30, "NVIDIA GeForce RTX 4070 SUPER"));
@@ -2642,6 +2642,13 @@ mod tests {
         let after = load(temp.path()).unwrap();
         assert_eq!(after["frame_warp"], "off");
         assert_eq!(after["upscaler_mode"], "quality");
+        assert_eq!(after["neural_rendering"], "on");
+
+        // 10 GB still clamps neural_rendering to off under core_lock.
+        let gpu_10 = Some(make_gpu(VENDOR_NVIDIA, 10 << 30, "NVIDIA GeForce RTX 3080"));
+        atomic_write(&path(temp.path()), "neural_rendering = on\r\n".as_bytes()).unwrap();
+        enforce_safe_title_settings_with_res(temp.path(), gpu_10, "1920x1080", None).unwrap();
+        assert_eq!(load(temp.path()).unwrap()["neural_rendering"], "off");
 
         // 12 GB at 2560x1440 does not clamp upscaler_mode.
         atomic_write(&path(temp.path()), "upscaler_mode = ultra quality\r\n".as_bytes()).unwrap();

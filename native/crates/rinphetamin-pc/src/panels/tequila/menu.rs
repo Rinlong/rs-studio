@@ -431,8 +431,12 @@ impl Menu {
         }
         if let Err(why) = settings::choose(o.def.key, to) {
             tracing::warn!("menu: {}: {why}", o.def.key);
-            _ = settings::try_pick(o.def.key, was);
-            self.note = Some("Could not save settings.ini. Check file access and try again.".into());
+            if why.contains("not kept") {
+                self.note = Some("Active for this session only — could not save settings.ini (check file permissions).".into());
+            } else {
+                _ = settings::try_pick(o.def.key, was);
+                self.note = Some("Could not apply setting. Check file access and try again.".into());
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "rinphetamin-launcher"
-version = "0.9.10"
+version = "0.9.11"
 edition = "2024"
 description = "R&S Studio by rinphetamin Launcher"
 

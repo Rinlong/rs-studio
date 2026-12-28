@@ -137,6 +137,49 @@ struct Reader {
     every_press: bool,
     /// The keyboard in the frame before.
     held: Keys,
+    /// Filtered real keyboard keys seen last frame (edge-triggered prompt switching).
+    prev_prompt_keys: Keys,
+    /// Whether synthesized KB/M pad output was active last frame.
+    prev_typed_pressed: bool,
+}
+
+/// Real keyboard virtual keys eligible to switch live button prompts to KB/M.
+/// Excludes `VK_GAMEPAD_*` (`0xC3..=0xDA`), IME (`0x15..=0x1F`, `0xE5`), `VK_PACKET`
+/// (`0xE7`), media/volume (`0xA6..=0xB9`), and reserved/vendor VKs.
+fn is_prompt_keyboard_vk(vk: u8) -> bool {
+    matches!(
+        vk,
+        0x08 | 0x09 | 0x0D
+            | 0x10..=0x14
+            | 0x1B
+            | 0x20..=0x2F
+            | 0x30..=0x39
+            | 0x41..=0x5D
+            | 0x60..=0x87
+            | 0x90..=0x91
+            | 0xA0..=0xA5
+            | 0xBA..=0xC0
+            | 0xDB..=0xDF
+            | 0xE2
+    )
+}
+
+/// Switches prompts to KB/M only on a rising edge of a real keyboard key or
+/// synthesized KB/M pad press so held/stuck/phantom keys cannot snap back on
+/// controller release.
+fn kb_mouse_prompt_triggered(
+    pad_pressed: bool,
+    keyboard: Keys,
+    prev_prompt_keys: &mut Keys,
+    typed_pressed: bool,
+    prev_typed_pressed: &mut bool,
+) -> bool {
+    let current: Keys = keyboard.iter().filter(|&vk| is_prompt_keyboard_vk(vk)).collect();
+    let newly_pressed_key = !current.without(*prev_prompt_keys).is_empty();
+    *prev_prompt_keys = current;
+    let newly_pressed_typed = typed_pressed && !*prev_typed_pressed;
+    *prev_typed_pressed = typed_pressed;
+    !pad_pressed && (newly_pressed_key || newly_pressed_typed)
 }
 
 /// What all pads together read, and which kind of them the player is using.
@@ -167,6 +210,8 @@ impl Reader {
             out: false,
             every_press: false,
             held: Keys::default(),
+            prev_prompt_keys: Keys::default(),
+            prev_typed_pressed: false,
         }
     }
 
@@ -333,7 +378,13 @@ pub(crate) fn next() -> Keys {
         }
         Look::Menu => pad.buttons |= MENU,
     }
-    if !pad.pressed() && (!keyboard.is_empty() || typed.pressed()) {
+    if kb_mouse_prompt_triggered(
+        pad.pressed(),
+        keyboard,
+        &mut reader.prev_prompt_keys,
+        typed.pressed(),
+        &mut reader.prev_typed_pressed,
+    ) {
         note_input(LastInput::KeyboardMouse);
     }
     lock(&SHOWN).next(with_keys(pad, &typed));
@@ -506,6 +557,38 @@ mod tests {
         assert_eq!((shown.pad.buttons, shown.before), (0, A));
         shown.next(with(0, 0.5));
         assert_eq!((shown.pad.buttons, shown.before), (0, 0));
+    }
+
+    #[test]
+    fn controller_release_does_not_snap_back_to_kb_mouse_on_held_or_phantom_keys() {
+        let keys = |vks: &[u8]| -> Keys { vks.iter().copied().collect() };
+        let (mut prev_keys, mut prev_typed) = (Keys::default(), false);
+        let mut trigger = |pad, kb: &[u8], typed| {
+            kb_mouse_prompt_triggered(pad, keys(kb), &mut prev_keys, typed, &mut prev_typed)
+        };
+
+        // 1. Phantom/gamepad/IME/media VKs never trigger even on rising edge.
+        for vk in [0xC3u8, 0xD0, 0xE5, 0xE7, 0xAF, 0xFE] {
+            assert!(!trigger(false, &[vk], false), "phantom vk {vk:#x}");
+            assert!(!trigger(false, &[], false), "release phantom vk {vk:#x}");
+        }
+
+        // 2. Real key held before/during pad press does not snap back on pad release.
+        assert!(trigger(false, &[b'W'], false));
+        assert!(!trigger(true, &[b'W'], false));
+        assert!(!trigger(false, &[b'W'], false));
+
+        // 3. Releasing and freshly pressing a real key while pad is idle triggers once.
+        assert!(!trigger(false, &[], false));
+        assert!(trigger(false, &[b'W'], false));
+        assert!(!trigger(false, &[b'W'], false));
+
+        // 4. Held synthesized typed state across pad release does not snap back; fresh edge does.
+        assert!(trigger(false, &[], true));
+        assert!(!trigger(true, &[], true));
+        assert!(!trigger(false, &[], true));
+        assert!(!trigger(false, &[], false));
+        assert!(trigger(false, &[], true));
     }
 
     /// Without the focus, so the keys' part is not in it ([`crate::keys`] measures that), and without PlayStation pads.

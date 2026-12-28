@@ -1464,9 +1464,9 @@ thread_local! {
     pub(super) static TEST_ROAD_GRADIENTS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether program `h` is [`ROAD_MATERIAL`] and `LARP_ROAD_GRADIENTS` is `1`, `on`, `true` or
-/// `yes`: off until the road's picture and card time are compared. Not in [`crate::SWITCHES`]:
-/// [`rules_for`] keys it, for this one program.
+/// Whether program `h` is [`ROAD_MATERIAL`]; on by default (`LARP_ROAD_GRADIENTS=0`/`off`/`false`
+/// leaves the road material as the title made it). Not in [`crate::SWITCHES`]: [`rules_for`] keys
+/// it, for this one program.
 fn road_gradients_of(h: u64) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if h != ROAD_MATERIAL {
@@ -1476,7 +1476,7 @@ fn road_gradients_of(h: u64) -> bool {
     if let Some(on) = TEST_ROAD_GRADIENTS.get() {
         return on;
     }
-    *ON.get_or_init(|| super::lower::env_opt_in("LARP_ROAD_GRADIENTS"))
+    *ON.get_or_init(|| super::lower::env_switch_on("LARP_ROAD_GRADIENTS"))
 }
 
 /// [`road_gradients_of`] the current program.

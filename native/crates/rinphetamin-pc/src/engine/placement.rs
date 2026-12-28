@@ -118,12 +118,20 @@ fn select(cores: &[(u8, u64)], caches: &[(u64, u64)], allowed: u64, mode: Mode) 
     let halved = mode == Mode::Split || mode == Mode::Auto && one.is_none();
     let whole = match over.first() {
         // (Two of twelve, of which the engine gets one, if the other is there and no other kind.)
-        Some(first) if halved && one.is_none() && (fast & allowed & !first.1).count_ones() >= 8 && known & !fast == 0 => first.1 & fast,
+        Some(first)
+            if halved
+                && one.is_none()
+                && (first.1 & fast & allowed).count_ones() >= 12
+                && (fast & allowed & !first.1).count_ones() >= 8
+                && known & !fast == 0 =>
+        {
+            first.1 & fast
+        }
         _ => one.unwrap_or_else(|| over.iter().fold(0, |all, c| all | c.1 & fast)),
     };
     let better = if whole & allowed != 0 { whole & allowed } else { fast & allowed };
     let rest = fast & allowed & !better;
-    if halved && rest.count_ones() >= 8 && known & !fast == 0 && (better == whole || enough(better)) {
+    if halved && rest.count_ones() >= 8 && better.count_ones() >= 12 && known & !fast == 0 && (better == whole || enough(better)) {
         return Placement { bound: Some(better as usize), ours: Some(rest as usize), behind: Some(rest as usize), ..Default::default() };
     }
     let bound = match mode {
@@ -581,6 +589,22 @@ mod tests {
         }
         // One half has nothing to split.
         assert_eq!(select(&cores(0, 0, 8, 2), &[(96, 0xFFFF)], 0xFFFF, Mode::Split), Placement::default());
+    }
+
+    #[test]
+    fn epyc_vm_per_vcpu_l3_never_pins_game_to_one_core() {
+        let vcpus = cores(0, 0, 16, 1);
+        let caches: Vec<(u64, u64)> = (0..16).map(|i| (32, 1u64 << i)).collect();
+        assert_eq!(select(&vcpus, &caches, 0xFFFF, Mode::Auto), Placement::default());
+        assert_eq!(select(&vcpus, &caches, 0xFFFF, Mode::Split), Placement::default());
+    }
+
+    #[test]
+    fn small_ccx_domains_never_starve_the_game() {
+        let all = cores(0, 0, 16, 1);
+        let caches = [(16, 0x000F), (16, 0x00F0), (16, 0x0F00), (16, 0xF000)];
+        assert_eq!(select(&all, &caches, 0xFFFF, Mode::Auto), Placement::default());
+        assert_eq!(select(&all, &caches, 0xFFFF, Mode::Split), Placement::default());
     }
 
     #[test]

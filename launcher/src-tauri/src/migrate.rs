@@ -209,6 +209,33 @@ pub fn default_tequila_dir() -> Option<PathBuf> {
     candidates.into_iter().next()
 }
 
+/// Default LMB (`larp-more-better`) profile/install folder candidates.
+pub fn default_lmb_dir() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
+        candidates.push(appdata.join("larp-more-better"));
+        candidates.push(appdata.join("lmb"));
+    }
+    if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        candidates.push(local.join("larp-more-better"));
+    }
+    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+        candidates.push(home.join("Downloads").join("larp-more-better"));
+        candidates.push(home.join("Downloads").join("Compressed").join("larp-more-better"));
+    }
+    if let Some(found) = candidates.iter().find(|p| {
+        p.join("launcher-config.json").is_file()
+            || p.join("data").is_dir()
+            || p.join("mods").is_dir()
+    }) {
+        return Some(found.clone());
+    }
+    if let Some(found) = candidates.iter().find(|p| p.is_dir()) {
+        return Some(found.clone());
+    }
+    candidates.into_iter().next()
+}
+
 fn is_core_mod_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.starts_with("tequila")
@@ -318,6 +345,24 @@ fn copy_external_mods(src_runtime: &Path, dst_runtime: &Path) -> Result<(u64, us
             }
         }
     }
+    let src_mods_ini = src_runtime.join("mods.ini");
+    if src_mods_ini.is_file() {
+        let dst_mods_ini = dst_runtime.join("mods.ini");
+        let incoming = fs::read_to_string(&src_mods_ini).unwrap_or_default();
+        if dst_mods_ini.is_file() {
+            let existing = fs::read_to_string(&dst_mods_ini).unwrap_or_default();
+            let merged = crate::mods::merge_ini_preserving_existing(&existing, &incoming);
+            fs::write(&dst_mods_ini, merged.as_bytes())?;
+        } else {
+            fs::create_dir_all(dst_runtime)?;
+            fs::write(&dst_mods_ini, incoming.as_bytes())?;
+        }
+        copied += 1;
+        let native_dir = dst_runtime.join(crate::native::FOLDER);
+        if native_dir.is_dir() {
+            let _ = fs::copy(&dst_mods_ini, native_dir.join("mods.ini"));
+        }
+    }
     Ok((copied, patched))
 }
 
@@ -339,6 +384,15 @@ pub fn inspect_tequila_profile(
     inspect_external_profile("tequila", rs_base, rs_data_dir, custom_dir)
 }
 
+/// Inspects an LMB (`larp-more-better`) profile/install folder (read-only).
+pub fn inspect_lmb_profile(
+    rs_base: &Path,
+    rs_data_dir: &Path,
+    custom_dir: Option<&Path>,
+) -> VodkaProfilePreview {
+    inspect_external_profile("lmb", rs_base, rs_data_dir, custom_dir)
+}
+
 fn inspect_external_profile(
     kind: &str,
     tequila_base: &Path,
@@ -348,7 +402,11 @@ fn inspect_external_profile(
     let auto_detected = custom_dir.is_none();
     let candidate = custom_dir
         .map(Path::to_owned)
-        .or_else(|| if kind == "tequila" { default_tequila_dir() } else { default_vodka_dir() })
+        .or_else(|| match kind {
+            "tequila" => default_tequila_dir(),
+            "lmb" => default_lmb_dir(),
+            _ => default_vodka_dir(),
+        })
         .unwrap_or_default();
 
     if candidate.as_os_str().is_empty() || !candidate.is_dir() {
@@ -571,6 +629,15 @@ pub fn import_from_tequila(
     import_from_external("tequila", rs_base, current_config, source_dir, options)
 }
 
+pub fn import_from_lmb(
+    rs_base: &Path,
+    current_config: Config,
+    source_dir: &Path,
+    options: &VodkaImportOptions,
+) -> Result<VodkaImportReport> {
+    import_from_external("lmb", rs_base, current_config, source_dir, options)
+}
+
 fn import_from_external(
     kind: &str,
     tequila_base: &Path,
@@ -578,7 +645,11 @@ fn import_from_external(
     source_dir: &Path,
     options: &VodkaImportOptions,
 ) -> Result<VodkaImportReport> {
-    let label = if kind == "tequila" { "Tequila" } else { "VODKA" };
+    let label = match kind {
+        "tequila" => "Tequila",
+        "lmb" => "LMB",
+        _ => "VODKA",
+    };
     ensure!(
         options.saves || options.settings || options.bindings || options.launcher_options || options.mods,
         "Select at least one item to import from {label}"
@@ -693,7 +764,7 @@ fn import_from_external(
 
         // Merge launch options with R&S Studio's safety invariants
         let mut launch = vcfg.launch;
-        if kind == "vodka" {
+        if matches!(kind, "vodka" | "lmb") {
             launch.engine = current_config.launch.engine.clone();
             launch.fg_camera = current_config.launch.fg_camera.clone();
         }
@@ -1078,5 +1149,49 @@ mod tests {
         assert!(rs_base.join("plugins").join("UserPlugin.asi").is_file());
         assert!(!rs_base.join("plugins").join("vise-vfs.asi").exists());
         assert!(rs_data.join(DEFAULT_TITLE).join("saves").join("slot1.bin").is_file());
+    }
+
+    #[test]
+    fn inspect_and_import_lmb_profile_merges_root_mods_ini() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src_dir = tmp.path().join("larp-more-better");
+        fs::create_dir_all(src_dir.join("data").join(DEFAULT_TITLE).join("saves")).unwrap();
+        fs::create_dir_all(src_dir.join("mods")).unwrap();
+        fs::write(src_dir.join("data").join(DEFAULT_TITLE).join("saves").join("slot.bin"), b"LMB").unwrap();
+        fs::write(src_dir.join("mods").join("LmbAddon.dll"), b"MZaddon").unwrap();
+        fs::write(src_dir.join("mods.ini"), "intimacy.enabled = 1\n").unwrap();
+
+        let rs_base = tmp.path().join("rs-home");
+        let rs_data = rs_base.join("data");
+        fs::create_dir_all(&rs_data).unwrap();
+        fs::create_dir_all(rs_base.join("native")).unwrap();
+        fs::write(rs_base.join("mods.ini"), "other.mod = 1\n").unwrap();
+        let mut rs_cfg = Config::initial(&rs_base);
+        rs_cfg.paths.larp_exe = rs_base.join("rinphetamin.exe");
+        rs_cfg.paths.data_dir = rs_data.clone();
+        rs_cfg.save(&rs_base).unwrap();
+
+        let preview = inspect_lmb_profile(&rs_base, &rs_data, Some(&src_dir));
+        assert!(preview.found);
+        assert_eq!(preview.mods_count, 1);
+
+        let report = import_from_lmb(
+            &rs_base,
+            rs_cfg,
+            &src_dir,
+            &VodkaImportOptions {
+                saves: true,
+                settings: false,
+                bindings: false,
+                launcher_options: false,
+                mods: true,
+            },
+        )
+        .unwrap();
+        assert!(report.imported_sections.iter().any(|s| s.contains("Mods")));
+        assert!(rs_base.join("mods").join("LmbAddon.dll").is_file());
+        let merged = fs::read_to_string(rs_base.join("mods.ini")).unwrap();
+        assert!(merged.contains("other.mod = 1") && merged.contains("intimacy.enabled = 1"));
+        assert_eq!(merged, fs::read_to_string(rs_base.join("native/mods.ini")).unwrap());
     }
 }

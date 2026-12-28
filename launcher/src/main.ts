@@ -2911,6 +2911,9 @@ function renderEasyHome(): string {
           </div>
         </div>
         <div class="easy-mod-actions">
+          <button type="button" class="btn sm" data-action="open-migrate-modal">
+            ${icons.download}<span>Transfer Data &amp; Mods</span>
+          </button>
           <button type="button" class="btn sm" data-action="${vhAction}"${vietHoaBusy ? ' disabled' : ''}>
             <span>${esc(vhBtnLabel)}</span>
           </button>
@@ -4212,11 +4215,12 @@ function drawSettingsTabContent(): void {
               <div class="setting-label-row">
                 <span class="setting-label">Migrate from Tequila</span>
               </div>
-              <p class="setting-desc">Bring your saves, settings, keybinds, shader cache &amp; mods from Tequila or VODKA (copy-only, automatic backup).</p>
+              <p class="setting-desc">Bring your saves, settings, keybinds, shader cache &amp; mods from VODKA, Tequila or LMB (copy-only, automatic backup).</p>
             </div>
             <div class="setting-control-cell">
-              <button type="button" class="btn sm primary" data-action="open-tequila-migrate">${icons.download}<span>Import from Tequila</span></button>
-              <button type="button" class="btn sm" data-action="open-vodka-migrate">${icons.download}<span>Import from VODKA</span></button>
+              <button type="button" class="btn sm primary" data-action="open-vodka-migrate">${icons.download}<span>Import from VODKA</span></button>
+              <button type="button" class="btn sm" data-action="open-tequila-migrate">${icons.download}<span>Import from Tequila</span></button>
+              <button type="button" class="btn sm" data-action="open-lmb-migrate">${icons.download}<span>Import from LMB</span></button>
             </div>
           </div>
         </div>
@@ -6026,8 +6030,9 @@ let nativeResult = ''
 let shaderToolResult = ''
 let nativeAsked = false
 let savesExtra: string | null = null
-type MigrateSource = 'tequila' | 'vodka'
-let migrateSource: MigrateSource = 'tequila'
+type MigrateSource = 'tequila' | 'vodka' | 'lmb'
+let migrateSource: MigrateSource = 'vodka'
+let migrateModalOpen = false
 let vodkaPreview: VodkaProfilePreview | null = null
 let vodkaCustomDir: string | null = null
 let vodkaOptions: VodkaImportOptions = {
@@ -6042,10 +6047,59 @@ let vodkaImporting = false
 let vodkaReport: VodkaImportReport | null = null
 let vodkaError: string | null = null
 
+function migrateMeta(src: MigrateSource): { name: string; hint: string; inspectCmd: string; importCmd: string } {
+  if (src === 'tequila') {
+    return {
+      name: 'Tequila',
+      hint: '%APPDATA%\\app.tequila.launcher',
+      inspectCmd: 'inspect_tequila_profile',
+      importCmd: 'import_from_tequila',
+    }
+  }
+  if (src === 'lmb') {
+    return {
+      name: 'LMB',
+      hint: '%APPDATA%\\larp-more-better',
+      inspectCmd: 'inspect_lmb_profile',
+      importCmd: 'import_from_lmb',
+    }
+  }
+  return {
+    name: 'VODKA',
+    hint: '%APPDATA%\\app.skuza.vodka',
+    inspectCmd: 'inspect_vodka_profile',
+    importCmd: 'import_from_vodka',
+  }
+}
+
+function drawMigrateModal(): void {
+  const modal = el('migrate-modal')
+  const backdrop = el('migrate-modal-backdrop')
+  if (!modal || !backdrop) return
+  modal.classList.toggle('is-open', migrateModalOpen)
+  backdrop.classList.toggle('is-open', migrateModalOpen)
+  modal.setAttribute('aria-hidden', String(!migrateModalOpen))
+  if (!migrateModalOpen) return
+  modal.innerHTML = `
+    <div class="rs-migrate-head">
+      <div>
+        <h2 class="rs-migrate-title" id="migrate-modal-title">Transfer Data &amp; Mods</h2>
+        <p class="rs-migrate-sub">Copy saves, settings, keybinds, shader cache &amp; mods from VODKA, Tequila, or LMB (copy-only, automatic backup).</p>
+      </div>
+      <button type="button" class="rs-migrate-close" data-action="close-migrate-modal" aria-label="Close"${vodkaImporting ? ' disabled' : ''}>×</button>
+    </div>
+    <div class="rs-migrate-body">${renderVodkaMigration()}</div>`
+}
+
+function syncMigrateViews(): void {
+  if (migrateModalOpen) drawMigrateModal()
+  if (tab === 'Setup') renderPane()
+}
+
 async function refreshVodkaPreview(): Promise<void> {
   try {
-    const cmd = migrateSource === 'tequila' ? 'inspect_tequila_profile' : 'inspect_vodka_profile'
-    const preview = await invoke<VodkaProfilePreview>(cmd, {
+    const meta = migrateMeta(migrateSource)
+    const preview = await invoke<VodkaProfilePreview>(meta.inspectCmd, {
       dataDir: config.paths.dataDir,
       customDir: vodkaCustomDir,
     })
@@ -6302,8 +6356,33 @@ function renderSaves(): string {
 
 function renderVodkaMigration(): string {
   const p = vodkaPreview
-  const srcName = migrateSource === 'tequila' ? 'Tequila' : 'VODKA'
-  const srcHint = migrateSource === 'tequila' ? '%APPDATA%\\app.tequila.launcher' : '%APPDATA%\\app.skuza.vodka'
+  const meta = migrateMeta(migrateSource)
+  const srcName = meta.name
+  const srcHint = meta.hint
+  const pickLabel =
+    migrateSource === 'tequila'
+      ? 'Pick Tequila folder'
+      : migrateSource === 'lmb'
+        ? 'Pick LMB folder'
+        : 'Pick VODKA folder'
+  const migrateTitle =
+    migrateSource === 'tequila'
+      ? 'Migrate from Tequila'
+      : migrateSource === 'lmb'
+        ? 'Migrate from LMB'
+        : 'Migrate from VODKA'
+  const detectedLabel =
+    migrateSource === 'tequila'
+      ? 'Tequila detected'
+      : migrateSource === 'lmb'
+        ? 'LMB detected'
+        : 'VODKA detected'
+  const importBtnLabel =
+    migrateSource === 'tequila'
+      ? 'Import Selected from Tequila'
+      : migrateSource === 'lmb'
+        ? 'Import Selected from LMB'
+        : 'Import Selected from VODKA'
   const hasAny = Boolean(p?.found)
   const savesAvail = Boolean(p && p.saveFiles > 0)
   const settingsAvail = Boolean(p?.hasSettingsIni)
@@ -6352,7 +6431,7 @@ function renderVodkaMigration(): string {
     : p.sameAsCurrent
       ? `<span class="readiness-pill"><span class="dot warn"></span><span>Same as R&amp;S Studio profile</span></span>`
       : p.found
-        ? `<span class="readiness-pill"><span class="dot ok"></span><span>${p.autoDetected ? `${srcName} detected` : 'Folder ready'}</span></span>`
+        ? `<span class="readiness-pill"><span class="dot ok"></span><span>${p.autoDetected ? detectedLabel : 'Folder ready'}</span></span>`
         : `<span class="readiness-pill"><span class="dot hollow"></span><span>Not found automatically</span></span>`
 
   const sourceLine = p?.sourceDir ? esc(p.sourceDir) : srcHint
@@ -6362,7 +6441,7 @@ function renderVodkaMigration(): string {
     : p.sameAsCurrent
       ? `<div class="empty-state">Same as R&amp;S Studio profile</div>`
       : !p.found
-        ? `<div class="empty-state"><code>${esc(p.sourceDir || srcHint)}</code> — <strong>${migrateSource === 'tequila' ? 'Pick Tequila folder' : 'Pick VODKA folder'}</strong></div>`
+        ? `<div class="empty-state"><code>${esc(p.sourceDir || srcHint)}</code> — <strong>${pickLabel}</strong></div>`
         : `
           <div class="vodka-opt-grid">
             <label class="vodka-opt-tile${savesAvail ? '' : ' is-disabled'}${vodkaOptions.saves && savesAvail ? ' is-checked' : ''}">
@@ -6408,7 +6487,7 @@ function renderVodkaMigration(): string {
             </div>
             <button type="button" class="btn primary" data-action="vodka-import"${canImport ? '' : ' disabled'}>
               ${vodkaImporting ? icons.refresh : icons.download}
-              <span>${vodkaImporting ? 'Importing…' : migrateSource === 'tequila' ? 'Import Selected from Tequila' : 'Import Selected from VODKA'}</span>
+              <span>${vodkaImporting ? 'Importing…' : importBtnLabel}</span>
             </button>
           </div>`
 
@@ -6425,21 +6504,22 @@ function renderVodkaMigration(): string {
     <section class="runtimes-header-bar" id="vodka-migrate-section">
       <div class="runtimes-summary">
         <div class="runtimes-summary-top">
-          <span class="card-title">${migrateSource === 'tequila' ? 'Migrate from Tequila' : 'Migrate from VODKA'}</span>
+          <span class="card-title">${migrateTitle}</span>
           ${statusPill}
         </div>
         <div class="runtimes-dir"><span class="runtimes-dir-text">${sourceLine}</span></div>
       </div>
       <div class="runtimes-top-actions">
         <div class="segmented" role="radiogroup" aria-label="Source launcher">
-          <button type="button" class="seg-btn" data-action="migrate-src-tequila" aria-pressed="${migrateSource === 'tequila'}">Tequila</button>
           <button type="button" class="seg-btn" data-action="migrate-src-vodka" aria-pressed="${migrateSource === 'vodka'}">VODKA</button>
+          <button type="button" class="seg-btn" data-action="migrate-src-tequila" aria-pressed="${migrateSource === 'tequila'}">Tequila</button>
+          <button type="button" class="seg-btn" data-action="migrate-src-lmb" aria-pressed="${migrateSource === 'lmb'}">LMB</button>
         </div>
         <button type="button" class="btn sm" data-action="vodka-rescan"${vodkaImporting ? ' disabled' : ''}>${icons.refresh}<span>Refresh</span></button>
-        <button type="button" class="btn sm" data-action="vodka-browse"${vodkaImporting ? ' disabled' : ''}>${icons.folder}<span>${migrateSource === 'tequila' ? 'Pick Tequila folder' : 'Pick VODKA folder'}</span></button>
+        <button type="button" class="btn sm" data-action="vodka-browse"${vodkaImporting ? ' disabled' : ''}>${icons.folder}<span>${pickLabel}</span></button>
       </div>
     </section>
-    <section class="card vodka-migrate-card" aria-label="Migrate from Tequila">
+    <section class="card vodka-migrate-card" aria-label="${esc(migrateTitle)}">
       ${bodyHtml}
       ${feedbackHtml}
     </section>`
@@ -7063,17 +7143,30 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
+    case 'open-migrate-modal':
+      vodkaCustomDir = null
+      vodkaOptionsInit = false
+      vodkaReport = null
+      vodkaError = null
+      migrateModalOpen = true
+      drawMigrateModal()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
+      break
+    case 'close-migrate-modal':
+      if (!vodkaImporting) {
+        migrateModalOpen = false
+        drawMigrateModal()
+      }
+      break
     case 'open-tequila-migrate':
       migrateSource = 'tequila'
       vodkaCustomDir = null
       vodkaOptionsInit = false
       vodkaReport = null
       vodkaError = null
-      selectTab('Setup')
-      void refreshVodkaPreview().then(() => { if (tab === 'Setup') renderPane() })
-      window.setTimeout(() => {
-        el('vodka-migrate-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }, 60)
+      migrateModalOpen = true
+      drawMigrateModal()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
       break
     case 'open-vodka-migrate':
       migrateSource = 'vodka'
@@ -7081,11 +7174,19 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       vodkaOptionsInit = false
       vodkaReport = null
       vodkaError = null
-      selectTab('Setup')
-      void refreshVodkaPreview().then(() => { if (tab === 'Setup') renderPane() })
-      window.setTimeout(() => {
-        el('vodka-migrate-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }, 60)
+      migrateModalOpen = true
+      drawMigrateModal()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
+      break
+    case 'open-lmb-migrate':
+      migrateSource = 'lmb'
+      vodkaCustomDir = null
+      vodkaOptionsInit = false
+      vodkaReport = null
+      vodkaError = null
+      migrateModalOpen = true
+      drawMigrateModal()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
       break
     case 'migrate-src-tequila':
       migrateSource = 'tequila'
@@ -7093,8 +7194,8 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       vodkaOptionsInit = false
       vodkaReport = null
       vodkaError = null
-      renderPane()
-      void refreshVodkaPreview().then(() => { if (tab === 'Setup') renderPane() })
+      syncMigrateViews()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
       break
     case 'migrate-src-vodka':
       migrateSource = 'vodka'
@@ -7102,8 +7203,17 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       vodkaOptionsInit = false
       vodkaReport = null
       vodkaError = null
-      renderPane()
-      void refreshVodkaPreview().then(() => { if (tab === 'Setup') renderPane() })
+      syncMigrateViews()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
+      break
+    case 'migrate-src-lmb':
+      migrateSource = 'lmb'
+      vodkaCustomDir = null
+      vodkaOptionsInit = false
+      vodkaReport = null
+      vodkaError = null
+      syncMigrateViews()
+      void refreshVodkaPreview().then(() => syncMigrateViews())
       break
     case 'open-discord-settings':
       settingsTab = 'advanced'
@@ -7120,16 +7230,21 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       vodkaError = null
       vodkaReport = null
       await refreshVodkaPreview()
-      if (tab === 'Setup') renderPane()
+      syncMigrateViews()
       break
     case 'vodka-browse': {
-      const chosen = await open({ title: 'Select your VODKA profile folder (e.g. app.skuza.vodka)', directory: true, multiple: false })
+      const meta = migrateMeta(migrateSource)
+      const chosen = await open({
+        title: `Select your ${meta.name} profile folder`,
+        directory: true,
+        multiple: false,
+      })
       if (typeof chosen === 'string') {
         vodkaCustomDir = chosen
         vodkaError = null
         vodkaReport = null
         await refreshVodkaPreview()
-        if (tab === 'Setup') renderPane()
+        syncMigrateViews()
       }
       break
     }
@@ -7138,11 +7253,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       vodkaImporting = true
       vodkaError = null
       vodkaReport = null
-      renderPane()
+      syncMigrateViews()
       try {
-        const cmd = migrateSource === 'tequila' ? 'import_from_tequila' : 'import_from_vodka'
-        const srcLabel = migrateSource === 'tequila' ? 'Tequila' : 'VODKA'
-        const report = await invoke<VodkaImportReport>(cmd, {
+        const meta = migrateMeta(migrateSource)
+        const report = await invoke<VodkaImportReport>(meta.importCmd, {
           config,
           sourceDir: vodkaPreview.sourceDir,
           options: vodkaOptions,
@@ -7152,14 +7266,14 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         await Promise.all([refreshSettings(), refreshBindings(), refreshReady(), refreshMods(), refreshVietHoa()])
         updateChrome()
         setNotice(
-          `Imported from ${srcLabel} (${report.filesCopied} file${report.filesCopied === 1 ? '' : 's'}). Backup saved in ${report.backupPath}.`,
+          `Imported from ${meta.name} (${report.filesCopied} file${report.filesCopied === 1 ? '' : 's'}). Backup saved in ${report.backupPath}.`,
         )
       } catch (error) {
         vodkaError = String(error)
         setNotice(error, true)
       } finally {
         vodkaImporting = false
-        if (tab === 'Setup') renderPane()
+        syncMigrateViews()
       }
       break
     }
@@ -8030,6 +8144,11 @@ function wireEvents(): void {
       drawOptGuardModal()
       return
     }
+    if (target.id === 'migrate-modal-backdrop' && !vodkaImporting) {
+      migrateModalOpen = false
+      drawMigrateModal()
+      return
+    }
 
     const dropEl = target.closest<HTMLElement>('.ps5-dropzone[data-action="mods-add"]')
     if (dropEl) {
@@ -8251,7 +8370,7 @@ function wireEvents(): void {
     } else if (target.dataset.vodkaOpt) {
       const key = target.dataset.vodkaOpt as keyof VodkaImportOptions
       vodkaOptions = { ...vodkaOptions, [key]: (target as HTMLInputElement).checked }
-      if (tab === 'Setup') renderPane()
+      syncMigrateViews()
     } else if (target.dataset.kbBool && bindingsState) {
       const key = target.dataset.kbBool as
         | 'nativeAim'
@@ -8371,6 +8490,12 @@ function wireEvents(): void {
         event.preventDefault()
         optGuardWarning = null
         drawOptGuardModal()
+        return
+      }
+      if (event.key === 'Escape' && migrateModalOpen && !vodkaImporting) {
+        event.preventDefault()
+        migrateModalOpen = false
+        drawMigrateModal()
         return
       }
       if (event.key === 'Escape' && logReportModalOpen && !logReportSending) {
@@ -8784,6 +8909,9 @@ function mountShell(): void {
                         ${icons.play}<span>Play game</span>
                       </button>
                     </div>
+                    <button type="button" class="btn ps5-sec-pill" id="home-migrate-btn" data-action="open-migrate-modal">
+                      ${icons.download}<span>Transfer Data &amp; Mods</span>
+                    </button>
                     <div class="ps5-more-wrap">
                       <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
                       <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
@@ -8921,7 +9049,10 @@ function mountShell(): void {
     <section class="rs-update-modal rs-log-modal" id="log-report-modal" role="dialog" aria-modal="true" aria-labelledby="log-report-title" aria-hidden="true"></section>
 
     <div class="rs-update-backdrop rs-opt-guard-backdrop" id="opt-guard-backdrop"></div>
-    <section class="rs-update-modal rs-opt-guard-modal" id="opt-guard-modal" role="dialog" aria-modal="true" aria-labelledby="opt-guard-title" aria-hidden="true"></section>`
+    <section class="rs-update-modal rs-opt-guard-modal" id="opt-guard-modal" role="dialog" aria-modal="true" aria-labelledby="opt-guard-title" aria-hidden="true"></section>
+
+    <div class="rs-update-backdrop rs-migrate-backdrop" id="migrate-modal-backdrop"></div>
+    <section class="rs-update-modal rs-migrate-modal" id="migrate-modal" role="dialog" aria-modal="true" aria-labelledby="migrate-modal-title" aria-hidden="true"></section>`
 }
 
 let hardwareAsked = false

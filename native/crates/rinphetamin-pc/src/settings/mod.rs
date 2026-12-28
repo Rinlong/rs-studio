@@ -286,7 +286,26 @@ fn write(path: &Path, before: Option<&str>, text: &str) -> std::io::Result<()> {
             if read(path)?.as_deref() != before {
                 return Err(std::io::Error::other("somebody else changed it meanwhile"));
             }
-            std::fs::rename(&new, path)
+            match std::fs::rename(&new, path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    if let Ok(meta) = std::fs::metadata(path) {
+                        let mut perms = meta.permissions();
+                        if perms.readonly() {
+                            perms.set_readonly(false);
+                            let _ = std::fs::set_permissions(path, perms);
+                        }
+                    }
+                    match std::fs::rename(&new, path) {
+                        Ok(()) => Ok(()),
+                        Err(retry_err) if retry_err.kind() == std::io::ErrorKind::PermissionDenied => {
+                            std::fs::write(path, text.as_bytes())
+                        }
+                        Err(retry_err) => Err(retry_err),
+                    }
+                }
+                Err(e) => Err(e),
+            }
         })
     })();
     if done.is_err() {
@@ -1480,6 +1499,21 @@ mod tests {
         });
         assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "nothing is left over");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn write_clears_readonly_on_existing_settings_ini() {
+        let folder = std::env::temp_dir().join(format!("rsstudio-settings-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.ini");
+        std::fs::write(&path, "[picture]\nneural_rendering = off\n").unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms).unwrap();
+        keep(&path, setting("neural_rendering"), "on").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[picture]\nneural_rendering = on\n");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -267,7 +267,7 @@ fn snapshot(dir: PathBuf) -> Result<ModList> {
 }
 
 /// Ensures `native\{profiles,plugins,scripts}` point to root Vodka/VISE folders when present,
-/// and mirrors root VISE DLLs/config into `native\` when present at root and absent in `native\`.
+/// and mirrors root VISE DLLs/config (plus root `mods.ini`) into `native\`.
 #[cfg(windows)]
 pub fn ensure_vodka_compat_junctions(root: &Path) {
     let native = root.join(crate::native::FOLDER);
@@ -292,10 +292,78 @@ pub fn ensure_vodka_compat_junctions(root: &Path) {
             let _ = fs::copy(&src, &dst);
         }
     }
+    sync_root_ini_to_native(root, "mods.ini");
 }
 
 #[cfg(not(windows))]
 pub fn ensure_vodka_compat_junctions(_root: &Path) {}
+
+fn sync_root_ini_to_native(root: &Path, file_name: &str) {
+    let native = root.join(crate::native::FOLDER);
+    if !native.is_dir() {
+        return;
+    }
+    let src = root.join(file_name);
+    if !src.is_file() {
+        return;
+    }
+    let dst = native.join(file_name);
+    let needs_copy = match (fs::read(&src), fs::read(&dst)) {
+        (Ok(a), Ok(b)) => a != b,
+        (Ok(_), Err(_)) => true,
+        _ => false,
+    };
+    if needs_copy {
+        let _ = fs::copy(&src, &dst);
+    }
+}
+
+/// Appends key-value lines from `incoming` whose keys are not already present in `existing`,
+/// preserving existing comments, formatting, and user values verbatim.
+pub(crate) fn merge_ini_preserving_existing(existing: &str, incoming: &str) -> String {
+    let key_of = |line: &str| -> Option<String> {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') || trimmed.starts_with('[') {
+            return None;
+        }
+        let (k, _) = trimmed.split_once('=')?;
+        let k = k.trim();
+        (!k.is_empty()).then(|| k.to_ascii_lowercase())
+    };
+    let mut seen: std::collections::HashSet<String> = existing.lines().filter_map(key_of).collect();
+    let mut to_add = Vec::new();
+    for line in incoming.lines() {
+        if let Some(k) = key_of(line) {
+            if seen.insert(k) {
+                to_add.push(line.trim_end());
+            }
+        }
+    }
+    if to_add.is_empty() {
+        return existing.to_owned();
+    }
+    let nl = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = existing.to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    out.push_str(&to_add.join(nl));
+    out.push_str(nl);
+    out
+}
+
+/// Recognizes root-level runtime config files that mods expect beside the executable
+/// (either at archive root `mods.ini` or inside a single wrapper dir like `VISF-1.2.6/mods.ini`).
+fn is_root_runtime_ini(rel: &Path, lower_name: &str) -> bool {
+    if !matches!(
+        lower_name,
+        "mods.ini" | "intimacy-keys.ini" | "intimacy-positions.ini" | "vise.ini"
+    ) {
+        return false;
+    }
+    let depth = rel.components().count();
+    depth == 1 || depth == 2
+}
 
 /// Patches strict `1.0.2.1` `.asi` plugins that compare `SizeOfImage == 0x0B06D000`
 /// so they also accept Native PC Renderer's `0x0B073000` image size (`JNE` -> `JB`).
@@ -587,6 +655,30 @@ fn install_zip_archive(root: &Path, mods: &Path, source: &Path, overwrite: bool)
             if overwrite || !dst.exists() {
                 fs::write(&dst, &buf)?;
                 installed.push(format!("mods\\textures\\{file_name}"));
+            }
+        } else if is_root_runtime_ini(&rel, &lower_name) {
+            let dst = root.join(&file_name);
+            if lower_name == "mods.ini" {
+                if dst.is_file() {
+                    let existing = fs::read_to_string(&dst).unwrap_or_default();
+                    let incoming = String::from_utf8_lossy(&buf);
+                    let merged = merge_ini_preserving_existing(&existing, &incoming);
+                    fs::write(&dst, merged.as_bytes())?;
+                } else {
+                    fs::write(&dst, &buf)?;
+                }
+                sync_root_ini_to_native(root, &file_name);
+                installed.push(file_name.clone());
+            } else if lower_name == "vise.ini" {
+                if !dst.exists() {
+                    fs::write(&dst, &buf)?;
+                    sync_root_ini_to_native(root, &file_name);
+                    installed.push(file_name.clone());
+                }
+            } else if overwrite || !dst.exists() {
+                fs::write(&dst, &buf)?;
+                sync_root_ini_to_native(root, &file_name);
+                installed.push(file_name.clone());
             }
         } else if matches!(ext.as_str(), "ini" | "toml" | "json" | "dtx" | "gfx" | "tsv") {
             let dst = mods.join(&rel);
@@ -1046,5 +1138,42 @@ mod tests {
         assert!(!root.path().join("mods/ExtendedShops-Setup.exe").exists());
         assert!(!root.path().join("tools").exists());
         assert_eq!(report.installed_files.len(), 3);
+    }
+
+    #[test]
+    fn zip_mod_installer_places_visf_mods_ini_at_root_and_native_mirror() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, _) = setup(root.path());
+        fs::create_dir_all(root.path().join("native")).unwrap();
+        fs::write(root.path().join("mods.ini"), "; existing\r\ncustom.flag = 1\r\n").unwrap();
+
+        let zip_path = root.path().join("VISF-VISE-Port-1.2.6.zip");
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("mods.ini", opts).unwrap();
+            zw.write_all(b"custom.flag = 99\nintimacy.enabled = 1\nintimacy.pester_photos = 1\n")
+                .unwrap();
+            zw.start_file("mods/visf.dll", opts).unwrap();
+            zw.write_all(b"MZvisf").unwrap();
+            zw.start_file("mods/intimacy/packs/car_front/pack.json", opts).unwrap();
+            zw.write_all(b"{}").unwrap();
+            zw.start_file("mods/intimacy/packs/car_front/01.panim", opts).unwrap();
+            zw.write_all(b"PANIM").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let _report = install_mod_package(config, zip_path, true).unwrap();
+        let root_ini = fs::read_to_string(root.path().join("mods.ini")).unwrap();
+        let native_ini = fs::read_to_string(root.path().join("native/mods.ini")).unwrap();
+        assert_eq!(root_ini, native_ini);
+        assert!(root_ini.contains("custom.flag = 1"));
+        assert!(!root_ini.contains("custom.flag = 99"));
+        assert!(root_ini.contains("intimacy.enabled = 1"));
+        assert!(root_ini.contains("intimacy.pester_photos = 1"));
+        assert!(!root.path().join("mods/mods.ini").exists());
+        assert!(root.path().join("mods/visf.dll").is_file());
+        assert!(root.path().join("mods/intimacy/packs/car_front/01.panim").is_file());
     }
 }

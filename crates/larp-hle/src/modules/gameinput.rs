@@ -2347,6 +2347,54 @@ struct State {
     pending: Vec<Event>,
     /// Device callbacks running now: token and thread.
     running: Vec<(u64, ThreadId)>,
+    /// Filtered real keyboard keys seen last poll (edge-triggered prompt switching).
+    prev_prompt_keys: [u64; 4],
+    /// Whether synthesized KB/M pad output was active last poll.
+    prev_typed_pressed: bool,
+}
+
+/// Real keyboard virtual keys eligible to switch live button prompts to KB/M.
+/// Excludes `VK_GAMEPAD_*` (`0xC3..=0xDA`), IME (`0x15..=0x1F`, `0xE5`), `VK_PACKET`
+/// (`0xE7`), media/volume (`0xA6..=0xB9`), and reserved/vendor VKs.
+fn is_prompt_keyboard_vk(vk: u8) -> bool {
+    matches!(
+        vk,
+        0x08 | 0x09 | 0x0D
+            | 0x10..=0x14
+            | 0x1B
+            | 0x20..=0x2F
+            | 0x30..=0x39
+            | 0x41..=0x5D
+            | 0x60..=0x87
+            | 0x90..=0x91
+            | 0xA0..=0xA5
+            | 0xBA..=0xC0
+            | 0xDB..=0xDF
+            | 0xE2
+    )
+}
+
+/// Switches prompts to KB/M only on a rising edge of a real keyboard key or
+/// synthesized KB/M pad press so held/stuck/phantom keys cannot snap back on
+/// controller release.
+fn kb_mouse_prompt_triggered(
+    pad_pressed: bool,
+    keys: &[KeyState],
+    prev_prompt_keys: &mut [u64; 4],
+    typed_pressed: bool,
+    prev_typed_pressed: &mut bool,
+) -> bool {
+    let mut current = [0u64; 4];
+    for k in keys {
+        if is_prompt_keyboard_vk(k.virtual_key) {
+            current[usize::from(k.virtual_key / 64)] |= 1u64 << (k.virtual_key % 64);
+        }
+    }
+    let newly_pressed_key = (0..4).any(|i| (current[i] & !prev_prompt_keys[i]) != 0);
+    *prev_prompt_keys = current;
+    let newly_pressed_typed = typed_pressed && !*prev_typed_pressed;
+    *prev_typed_pressed = typed_pressed;
+    !pad_pressed && (newly_pressed_key || newly_pressed_typed)
 }
 
 pub struct Hub {
@@ -2401,6 +2449,8 @@ impl Hub {
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
+                prev_prompt_keys: [0; 4],
+                prev_typed_pressed: false,
             }),
             returned: Condvar::new(),
         }));
@@ -2609,7 +2659,13 @@ impl State {
             None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
             None => (fallback(&keys), false),
         };
-        if !pad.pressed() && (!keys.is_empty() || typed.pressed()) {
+        if kb_mouse_prompt_triggered(
+            pad.pressed(),
+            &keys,
+            &mut self.prev_prompt_keys,
+            typed.pressed(),
+            &mut self.prev_typed_pressed,
+        ) {
             note_input(LastInput::KeyboardMouse);
         }
         // Compare the title's keys after F10 and pipeline filtering, before
@@ -3680,5 +3736,35 @@ mod extended_scan_tests {
         ] {
             assert_eq!(extended_scan_code(vk, raw), raw, "vk {vk:#x}");
         }
+    }
+
+    #[test]
+    fn controller_release_does_not_snap_back_to_kb_mouse_on_held_or_phantom_keys() {
+        use super::{KeyState, kb_mouse_prompt_triggered};
+        let keys = |vks: &[u8]| -> Vec<KeyState> {
+            vks.iter().map(|&virtual_key| KeyState { virtual_key, ..Default::default() }).collect()
+        };
+        let (mut prev_keys, mut prev_typed) = ([0u64; 4], false);
+        let mut trigger = |pad, kb: &[u8], typed| {
+            kb_mouse_prompt_triggered(pad, &keys(kb), &mut prev_keys, typed, &mut prev_typed)
+        };
+
+        for vk in [0xC3u8, 0xD0, 0xE5, 0xE7, 0xAF, 0xFE] {
+            assert!(!trigger(false, &[vk], false), "phantom vk {vk:#x}");
+            assert!(!trigger(false, &[], false), "release phantom vk {vk:#x}");
+        }
+        assert!(trigger(false, &[b'W'], false));
+        assert!(!trigger(true, &[b'W'], false));
+        assert!(!trigger(false, &[b'W'], false));
+
+        assert!(!trigger(false, &[], false));
+        assert!(trigger(false, &[b'W'], false));
+        assert!(!trigger(false, &[b'W'], false));
+
+        assert!(trigger(false, &[], true));
+        assert!(!trigger(true, &[], true));
+        assert!(!trigger(false, &[], true));
+        assert!(!trigger(false, &[], false));
+        assert!(trigger(false, &[], true));
     }
 }

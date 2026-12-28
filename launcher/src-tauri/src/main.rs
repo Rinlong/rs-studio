@@ -713,6 +713,15 @@ fn inspect_tequila_profile(
 }
 
 #[tauri::command]
+fn inspect_lmb_profile(
+    state: State<'_, Launcher>,
+    data_dir: PathBuf,
+    custom_dir: Option<PathBuf>,
+) -> migrate::VodkaProfilePreview {
+    migrate::inspect_lmb_profile(&state.base, &data_dir, custom_dir.as_deref())
+}
+
+#[tauri::command]
 async fn import_from_tequila(
     state: State<'_, Launcher>,
     config: Config,
@@ -723,6 +732,21 @@ async fn import_from_tequila(
     save_operation(state, access, move |state| {
         let _settings = state.settings_io.lock().unwrap();
         migrate::import_from_tequila(&state.base, config, &source_dir, &options)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn import_from_lmb(
+    state: State<'_, Launcher>,
+    config: Config,
+    source_dir: PathBuf,
+    options: migrate::VodkaImportOptions,
+) -> Reply<migrate::VodkaImportReport> {
+    let access = if options.saves { SaveAccess::Replace } else { SaveAccess::Inspect };
+    save_operation(state, access, move |state| {
+        let _settings = state.settings_io.lock().unwrap();
+        migrate::import_from_lmb(&state.base, config, &source_dir, &options)
     })
     .await
 }
@@ -1009,6 +1033,8 @@ fn main() {
             import_from_vodka,
             inspect_tequila_profile,
             import_from_tequila,
+            inspect_lmb_profile,
+            import_from_lmb,
             mods::list_mods,
             mods::set_mod_enabled,
             mods::add_mod,
