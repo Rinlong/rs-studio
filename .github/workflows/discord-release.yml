@@ -1,0 +1,249 @@
+name: Announce Release to Discord
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to announce (defaults to latest)"
+        required: false
+        type: string
+      dry_run:
+        description: "Validate payload & webhook secret without posting to Discord"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send release embed to Discord
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PATH: ${{ github.event_path }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          PING_RELEASES = "1586421959456063580"
+          PING_VIETHOA = "1586421961834238093"
+
+          def format_bytes(size: int) -> str:
+              if size < 1024:
+                  return f"{size} B"
+              if size < 1024 * 1024:
+                  return f"{size / 1024:.1f} KB"
+              if size < 1024 * 1024 * 1024:
+                  return f"{size / (1024 * 1024):.2f} MB"
+              return f"{size / (1024 * 1024 * 1024):.2f} GB"
+
+          def fetch_json(url: str, token: str) -> dict:
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "RS-Studio-Release-Workflow/1.0",
+              }
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              req = urllib.request.Request(url, headers=headers, method="GET")
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def embed_char_count(embed: dict) -> int:
+              total = len(embed.get("title", "")) + len(embed.get("description", ""))
+              total += len(embed.get("footer", {}).get("text", ""))
+              for field in embed.get("fields", []):
+                  total += len(field.get("name", "")) + len(field.get("value", ""))
+              return total
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+          gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+          webhook_url = os.environ.get("DISCORD_RELEASE_WEBHOOK_URL", "").strip()
+          event_name = os.environ.get("EVENT_NAME", "").strip()
+          event_path = os.environ.get("EVENT_PATH", "").strip()
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          dry_run = os.environ.get("INPUT_DRY_RUN", "").strip().lower() == "true"
+
+          if not webhook_url.startswith("https://discord.com/api/webhooks/"):
+              print("ERROR: DISCORD_RELEASE_WEBHOOK_URL secret is missing or invalid.", file=sys.stderr)
+              sys.exit(1)
+
+          if event_name == "release":
+              with open(event_path, "r", encoding="utf-8") as fh:
+                  event_data = json.load(fh)
+              release = event_data.get("release") or {}
+          elif event_name == "workflow_dispatch":
+              if input_tag:
+                  encoded_tag = urllib.parse.quote(input_tag, safe="")
+                  api_url = f"https://api.github.com/repos/{repo}/releases/tags/{encoded_tag}"
+              else:
+                  api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+              release = fetch_json(api_url, gh_token)
+          else:
+              print(f"Unsupported event: {event_name}", file=sys.stderr)
+              sys.exit(1)
+
+          if release.get("draft"):
+              print(f"Skipping draft release: {release.get('tag_name', '<unknown>')}")
+              sys.exit(0)
+
+          tag = str(release.get("tag_name") or "").strip()
+          if not tag:
+              print("ERROR: Release payload missing tag_name.", file=sys.stderr)
+              sys.exit(1)
+
+          name = str(release.get("name") or tag).strip()
+          html_url = str(release.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}").strip()
+          body = str(release.get("body") or "").strip()
+          if not body:
+              body = (
+                  "A new release is now available on GitHub.\n"
+                  "Phiên bản mới đã sẵn sàng trên GitHub Releases."
+              )
+          if len(body) > 1800:
+              body = body[:1797].rstrip() + "..."
+
+          lower_tag = tag.lower()
+          is_viethoa = "viethoa" in lower_tag
+          is_legacy = "legacy" in lower_tag
+
+          if is_viethoa:
+              role_ids = [PING_VIETHOA]
+              content = f"<@&{PING_VIETHOA}> 🇻🇳 Bản Việt hóa mới đã lên sóng! | Vietnamese All-in-One release is live!"
+          elif is_legacy:
+              role_ids = [PING_RELEASES]
+              content = f"<@&{PING_RELEASES}> 🚀 New Legacy / GTX release is live! | Bản Legacy (GTX/AMD/Intel) mới đã lên sóng!"
+          else:
+              role_ids = [PING_RELEASES]
+              content = f"<@&{PING_RELEASES}> 🚀 New release is live! | Bản phát hành mới đã lên sóng!"
+
+          fields = []
+          assets = [a for a in (release.get("assets") or []) if isinstance(a, dict)]
+          if assets:
+              lines = []
+              for asset in assets[:10]:
+                  aname = str(asset.get("name", "unknown"))
+                  aurl = str(asset.get("browser_download_url", html_url))
+                  asize = int(asset.get("size", 0))
+                  line = f"• [`{aname}`]({aurl}) — **{format_bytes(asize)}**"
+                  if sum(len(x) + 1 for x in lines) + len(line) > 1020:
+                      break
+                  lines.append(line)
+              if lines:
+                  fields.append(
+                      {
+                          "name": "📦 Downloads | Tệp tải về",
+                          "value": "\n".join(lines),
+                          "inline": False,
+                      }
+                  )
+
+          if is_legacy:
+              update_text = (
+                  "**EN:** Extract `rs-studio-legacy-win64*.zip` into its own clean Legacy folder — **never** inside the game folder or mixed with RTX R&S Studio.\n"
+                  "**VI:** Giải nén `rs-studio-legacy-win64*.zip` vào thư mục Legacy riêng biệt — **không** chép vào thư mục game hoặc trộn chung với bản RTX."
+              )
+          elif is_viethoa:
+              update_text = (
+                  "**EN:** Extract `rs-studio-win64-viethoa.zip` over your existing folder (`data/`, `mods/`, and `launcher-config.json` stay safe), then click **Install 1-Click Việt hóa** in **Mods**.\n"
+                  "**VI:** Giải nén đè `rs-studio-win64-viethoa.zip` (giữ nguyên `data/`, `mods/` và `launcher-config.json`), sau đó bấm **Cài Việt hóa 1-Click** trong tab **Mods**."
+              )
+          else:
+              update_text = (
+                  "**EN:** Open R&S Studio Launcher to use built-in **Auto-Update**, or extract `rs-studio-win64.zip` over your existing folder (`data/`, `mods/`, and `launcher-config.json` stay safe).\n"
+                  "**VI:** Mở R&S Studio Launcher để dùng **Auto-Update**, hoặc giải nén đè `rs-studio-win64.zip` (dữ liệu `data/`, `mods/` và `launcher-config.json` được giữ nguyên)."
+              )
+
+          fields.append(
+              {
+                  "name": "🔄 How to Update | Cách cập nhật",
+                  "value": update_text,
+                  "inline": False,
+              }
+          )
+
+          title = f"🚀 New Release: {name}"
+          if len(title) > 250:
+              title = title[:247].rstrip() + "..."
+
+          footer_text = f"{repo} • Tag {tag} • Verify SHA256SUMS.txt"
+          embed = {
+              "title": title,
+              "url": html_url,
+              "description": body,
+              "color": 0x38BDF8 if is_legacy else 0x22C55E,
+              "fields": fields,
+              "footer": {"text": footer_text},
+          }
+
+          # Validate Discord embed limits strictly
+          assert len(embed["title"]) <= 256, "Embed title exceeds 256 chars"
+          assert len(embed["description"]) <= 4096, "Embed description exceeds 4096 chars"
+          for f in embed["fields"]:
+              assert len(f["name"]) <= 256, f"Field name too long: {f['name']}"
+              assert len(f["value"]) <= 1024, f"Field value too long: {f['name']}"
+          total_chars = embed_char_count(embed)
+          if total_chars > 6000:
+              overflow = total_chars - 6000
+              trimmed = max(0, len(embed["description"]) - overflow - 3)
+              embed["description"] = embed["description"][:trimmed].rstrip() + "..."
+              total_chars = embed_char_count(embed)
+          assert total_chars <= 6000, f"Embed exceeds 6000 chars ({total_chars})"
+
+          if dry_run:
+              print(
+                  json.dumps(
+                      {
+                          "dry_run": True,
+                          "tag": tag,
+                          "title": embed["title"],
+                          "asset_count": len(assets),
+                          "total_embed_chars": total_chars,
+                          "role_ids": role_ids,
+                          "webhook_configured": True,
+                      },
+                      ensure_ascii=False,
+                      indent=2,
+                  )
+              )
+              sys.exit(0)
+
+          payload = {
+              "username": "R&S Studio Releases",
+              "content": content,
+              "embeds": [embed],
+              "allowed_mentions": {"roles": role_ids},
+          }
+          req = urllib.request.Request(
+              webhook_url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Content-Type": "application/json",
+                  "User-Agent": "RS-Studio-Release-Workflow/1.0",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  if not (200 <= resp.status < 300):
+                      print(f"ERROR: Discord webhook returned HTTP {resp.status}", file=sys.stderr)
+                      sys.exit(1)
+                  print(f"Posted release {tag} to Discord (HTTP {resp.status}, {total_chars} chars).")
+          except urllib.error.HTTPError as exc:
+              print(f"ERROR: Discord webhook HTTP {exc.code}", file=sys.stderr)
+              sys.exit(1)
+          PY
