@@ -3,6 +3,82 @@ use super::super::testgpu::Gpu;
 use super::*;
 
 #[test]
+fn copied_warns_for_a_dropped_submission_and_a_returned_pair() {
+    use crate::render::recorder::assert_warns;
+
+    let Some(b) = twins::bench() else { return };
+    let (tex, known, _out) = twins::movie(&b);
+    let twin = known.twin(tex.id, overlap::RAYS).unwrap();
+    let owners = || (Arc::strong_count(&tex), Arc::strong_count(twin));
+    let before = owners();
+    let open = b.s.open(false).unwrap();
+    let pairs = Arc::new(Mutex::new(Vec::new()));
+    let dropped = TwinLists(Arc::downgrade(&pairs));
+    drop(pairs);
+    assert_warns("outlived its recording submission", || dropped.copied(&open.list, &tex, twin));
+    assert_eq!(owners(), before);
+
+    // The exact interface is still in the pool, but no longer recording.
+    let list = open.list.clone();
+    // SAFETY: return this fresh, empty list without ever submitting it.
+    unsafe { list.Close() }.unwrap();
+    b.s.waste(open);
+    let lists = TwinLists(Arc::downgrade(&b.s.pairs));
+    assert_warns("no recording pair", || lists.copied(&list, &tex, twin));
+    assert_eq!(owners(), before);
+    assert_eq!(b.gpu.complaints(), Vec::<String>::new());
+}
+
+#[test]
+fn repeated_word_wakes_keep_one_fence_wait_until_any_queue_advances() {
+    let mut wait = FenceWait::default();
+    let mut done = [0; CARDS];
+    let mut calls = 0;
+    for i in 0..100_000 {
+        if i % 100 == 0 {
+            done[i / 100 % CARDS] += 1;
+        }
+        wait.arm(done, true, |next| {
+            calls += 1;
+            assert_eq!(*next, done.map(|d| d + 1));
+            Ok::<_, ()>(())
+        }).unwrap();
+    }
+    assert_eq!(calls, 1000);
+    // Failure leaves the next poll responsible for registering the very same targets.
+    done[LAST] += 1;
+    assert!(wait.arm(done, true, |_| Err(())).is_err());
+    assert!(wait.arm(done, true, |_| Err(())).is_err());
+    wait.arm(done, true, |_| Ok::<_, ()>(())).unwrap();
+    assert!(wait.arm(done, true, |_| Err(())).is_ok());
+    assert!(wait.arm(done, false, |_| Err(())).is_err());
+}
+
+#[test]
+fn an_auto_reset_cpu_wake_and_timeout_leave_the_gpu_wait_armed() {
+    use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    let Some(b) = Bench::new() else { return };
+    let fences = std::array::from_fn(|i| Some(b.s.cards[i].done.clone()));
+    let event = b.s.signals.wake.0;
+    let mut wait = FenceWait::default();
+    for which in (0..CARDS).cycle().take(2 * CARDS) {
+        let done = b.s.land();
+        wait.arm(done, true, |next| b.s.register_wait(&fences, next)).unwrap();
+        // SAFETY: a private auto-reset event and queues, all kept alive by the bench.
+        unsafe {
+            SetEvent(event).unwrap();
+            assert_eq!(WaitForSingleObject(event, 1000), WAIT_OBJECT_0);
+            assert_eq!(WaitForSingleObject(event, 0), WAIT_TIMEOUT);
+            wait.arm(b.s.land(), true, |_| Err(())).expect("the existing registration must suffice");
+            b.s.cards[which].signal(done[which] + 1, true);
+            assert_eq!(WaitForSingleObject(event, 5000), WAIT_OBJECT_0, "queue {which} did not wake the follower");
+        }
+        assert_eq!(b.s.land()[which], done[which] + 1);
+    }
+    assert!(b.gpu.complaints().is_empty());
+}
+
+#[test]
 fn the_cpu_profile_can_turn_async_dispatches_off() {
     for text in ["0", " off ", "FALSE", "no", "OFF", "false", "NO"] {
         assert_eq!(dispatch_type(Some(text)), D3D12_COMMAND_LIST_TYPE_DIRECT);
@@ -16,34 +92,32 @@ fn the_cpu_profile_can_turn_async_dispatches_off() {
 struct Bench {
     gpu: Gpu,
     s: Arc<Submission>,
-    places: ID3D12Resource,
+    // Independent words really are independent resources. D3D12 tracks
+    // simultaneous queue access at buffer granularity, even for disjoint bytes.
+    places: [ID3D12Resource; 8],
 }
 
 impl Bench {
     fn new() -> Option<Bench> {
         let gpu = Gpu::get()?;
         let s = Arc::new(Submission::new(&gpu.device, gpu.queue.clone(), Mapper::new(&gpu.device).unwrap()).unwrap());
-        let places = own_buffer(&gpu.device, 1024).unwrap();
-        Some(Bench { gpu, s, places })
-    }
-
-    fn new_with(dispatch_type: D3D12_COMMAND_LIST_TYPE) -> Option<Bench> {
-        let gpu = Gpu::get()?;
-        let s = Arc::new(Submission::new_with(&gpu.device, gpu.queue.clone(), Mapper::new(&gpu.device).unwrap(), dispatch_type).unwrap());
-        let places = own_buffer(&gpu.device, 1024).unwrap();
+        let places = std::array::from_fn(|_| own_buffer(&gpu.device, 256).unwrap());
         Some(Bench { gpu, s, places })
     }
 
     fn put(&self, numbers: &[u32]) {
-        self.gpu.write_buffer(&self.places, 0, &numbers.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>());
+        for (place, number) in self.places[..numbers.len()].iter().zip(numbers) {
+            self.gpu.write_buffer(place, 0, &number.to_le_bytes());
+        }
     }
 
     fn has(&self, n: usize) -> Vec<u32> {
-        self.gpu.read_buffer(&self.places, 0, 4 * n as u64).chunks(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect()
+        self.places[..n].iter().map(|place| u32::from_le_bytes(self.gpu.read_buffer(place, 0, 4).try_into().unwrap())).collect()
     }
 
     /// A closed list that copies the number at `from` to `to`.
-    fn copy_open(&self, o: Open, from: u64, to: u64) -> Open {
+    fn copy(&self, compute: bool, from: u64, to: u64) -> Order {
+        let o = self.s.open(compute).unwrap();
         let all = [D3D12_GLOBAL_BARRIER {
             SyncBefore: D3D12_BARRIER_SYNC_ALL,
             SyncAfter: D3D12_BARRIER_SYNC_ALL,
@@ -55,27 +129,15 @@ impl Bench {
             NumBarriers: 1,
             Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: all.as_ptr() },
         }];
-        // SAFETY: a fresh list of ours; a buffer that lives as long as the test. (By way of a third place: a buffer is not copied onto itself.)
+        assert_ne!(from, to);
+        // SAFETY: a fresh list and distinct buffers that live through the test.
         unsafe {
-            let between = own_buffer(&self.gpu.device, 256).unwrap();
             o.list.Barrier(&group);
-            o.list.CopyBufferRegion(&between, 0, &self.places, 4 * from, 4);
-            o.list.Barrier(&group);
-            o.list.CopyBufferRegion(&self.places, 4 * to, &between, 0, 4);
+            o.list.CopyBufferRegion(&self.places[to as usize], 0, &self.places[from as usize], 0, 4);
             o.list.Barrier(&group);
             o.list.Close().unwrap();
-            // (It goes when the process does.)
-            std::mem::forget(between);
         }
-        o
-    }
-
-    fn copy(&self, compute: bool, from: u64, to: u64) -> Order {
-        Order::Run(self.copy_open(self.s.open(compute).unwrap(), from, to))
-    }
-
-    fn copy_beside(&self, from: u64, to: u64) -> Order {
-        Order::Beside(self.copy_open(self.s.open_beside().unwrap(), from, to))
+        Order::Run(o)
     }
 
     /// Until `f` says so, with what the thread that follows the queues does.
@@ -88,9 +150,8 @@ impl Bench {
         }
     }
 
-    /// (The layer looks at whole buffers: numbers of one that two queues are at, each at its own, are too near to each other for it.)
     fn quiet(&self) {
-        let said: Vec<_> = self.gpu.complaints().into_iter().filter(|c| !c.contains("is still referenced by")).collect();
+        let said = self.gpu.complaints();
         assert!(said.is_empty(), "{}", said.join(" | "));
     }
 }
@@ -100,7 +161,7 @@ fn lists_the_card_is_through_with_are_begun_anew_ahead() {
     let Some(b) = Bench::new() else { return };
     b.put(&[5, 0, 0]);
     let done = Arc::new(Word::default());
-    let pairs = |what: &[Mutex<Vec<usize>>; KINDS]| what.each_ref().map(|p| lock(p).len());
+    let pairs = |what: &[Mutex<Vec<usize>>; 2]| what.each_ref().map(|p| lock(p).len());
     // Two for graphics and one for dispatches, one after the other.
     let round = |value: u64| {
         b.s.go(0, vec![b.copy(false, 0, 1), b.copy(false, 1, 2)]);
@@ -111,16 +172,16 @@ fn lists_the_card_is_through_with_are_begun_anew_ahead() {
         b.until("the dispatches' batch", || done.now() == value + 1);
     };
     round(1);
-    assert_eq!((pairs(&b.s.free), pairs(&b.s.ready)), ([2, 1, 0], [0, 0, 0]));
+    assert_eq!((pairs(&b.s.free), pairs(&b.s.ready)), ([2, 1], [0, 0]));
     // Nobody made them ready: whoever wants one begins it.
     round(3);
     assert_eq!((lock(&b.s.pairs).len(), b.s.counts.unready.load(Relaxed)), (3, 3));
     // The thread that does it, from now on (it ends with the process).
     let s = b.s.clone();
     std::thread::spawn(move || s.make_ready());
-    b.until("they are ready", || pairs(&b.s.ready) == [2, 1, 0]);
+    b.until("they are ready", || pairs(&b.s.ready) == [2, 1]);
     round(5);
-    b.until("they are ready again", || pairs(&b.s.ready) == [2, 1, 0] && pairs(&b.s.free) == [0, 0, 0]);
+    b.until("they are ready again", || pairs(&b.s.ready) == [2, 1] && pairs(&b.s.free) == [0, 0]);
     round(7);
     assert_eq!((lock(&b.s.pairs).len(), b.s.counts.unready.load(Relaxed)), (3, 3), "none was made, none begun by who wanted it");
     assert_eq!(b.has(3), [5; 3]);
@@ -294,7 +355,10 @@ fn a_missing_tail_needs_a_wait_before_an_independent_list() {
 #[test]
 fn who_traces_waits_for_builds_beside_the_graphics_queue() {
     let Some(b) = Bench::new() else { return };
-    let beside = |from, to| b.copy_beside(from, to);
+    let beside = |from, to| match b.copy(true, from, to) {
+        Order::Run(o) => Order::Beside(o),
+        _ => unreachable!(),
+    };
     let traces = |from, to| match b.copy(false, from, to) {
         Order::Run(mut o) => {
             o.traces = true;
@@ -347,56 +411,6 @@ fn who_traces_waits_for_builds_beside_the_graphics_queue() {
     b.quiet();
 }
 
-/// Even when `LARP_ASYNC_COMPUTE=0` (e.g. `cpuProfile=hybrid` / `x3d`) forces the engine's
-/// dispatch queues onto DIRECT, the dedicated BESIDE BVH build queue stays COMPUTE and runs cleanly.
-#[test]
-fn builds_beside_still_run_on_compute_when_dispatch_queues_are_direct() {
-    let Some(b) = Bench::new_with(D3D12_COMMAND_LIST_TYPE_DIRECT) else { return };
-    assert!(Lists::beside(b.s.as_ref()), "dedicated BESIDE queue must stay available when dispatch_type is DIRECT");
-    let traces = |from, to| match b.copy(false, from, to) {
-        Order::Run(mut o) => {
-            o.traces = true;
-            Order::Run(o)
-        }
-        _ => unreachable!(),
-    };
-    let done: Arc<Word> = Arc::default();
-    b.put(&[11, 0, 0, 22, 0, 0]);
-    b.s.go(0, vec![b.copy(false, 0, 1), b.copy_beside(1, 2), b.copy(false, 3, 4), traces(2, 5)]);
-    b.s.signal(0, &done, 1);
-    b.until("direct-dispatch beside batch", || done.now() == 1);
-    assert_eq!(b.has(6), [11, 11, 11, 22, 22, 11]);
-    assert_eq!(b.s.counts.ran[BESIDE].load(Relaxed), 1);
-    assert_eq!(b.s.counts.wrong.load(Relaxed), 0);
-    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [3, 0, 1]);
-    b.quiet();
-}
-
-/// When `LARP_ASYNC_COMPUTE=0` forces the engine's dispatch queues onto DIRECT,
-/// `cards[ALONE]` (heavy end-of-frame Ray Reconstruction) follows `dispatch_type` (`kind = 1`)
-/// rather than forcing concurrent COMPUTE contention against the next frame's graphics queue.
-#[test]
-fn alone_end_of_frame_follows_dispatch_type_when_async_compute_is_off() {
-    let Some(b) = Bench::new_with(D3D12_COMMAND_LIST_TYPE_DIRECT) else { return };
-    overlap::is_ready(true);
-    b.put(&[3, 4, 0, 0, 0, 0]);
-    let Order::Run(mut alone) = b.copy(true, 0, 2) else { unreachable!() };
-    alone.touch = Some(Box::default());
-    let Order::Run(mut tail) = b.copy(false, 2, 3) else { unreachable!() };
-    tail.touch = Some(Box::default());
-    let done: Arc<Word> = Arc::default();
-    b.s.go(0, vec![Order::Alone(alone), Order::Run(tail)]);
-    b.s.is_over(&[]);
-    b.s.signal(0, &done, 1);
-    b.until("direct-dispatch alone batch", || done.now() == 1);
-    overlap::is_ready(false);
-    assert_eq!(b.has(4), [3, 4, 3, 3]);
-    assert_eq!(b.s.counts.ran[ALONE].load(Relaxed), 1);
-    assert_eq!(b.s.counts.wrong.load(Relaxed), 0);
-    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [1, 1, 0]);
-    b.quiet();
-}
-
 #[test]
 fn a_list_cannot_resume_a_split_that_was_thrown_away() {
     let Some(b) = Bench::new() else { return };
@@ -407,13 +421,13 @@ fn a_list_cannot_resume_a_split_that_was_thrown_away() {
     next.behind = first.name;
     b.s.forgotten(vec![Order::Run(first)]);
     // Builds that read what it was to write do not run either.
-    let Order::Beside(mut builds) = b.copy_beside(1, 2) else { unreachable!() };
+    let Order::Run(mut builds) = b.copy(true, 1, 2) else { unreachable!() };
     next.name = 18;
     builds.behind = next.name;
     b.s.go(0, vec![Order::Run(next), Order::Beside(builds)]);
     assert_eq!([0, BESIDE].map(|q| b.s.counts.ran[q].load(Relaxed)), [0; 2], "the expected layouts were never established");
     assert_eq!(b.s.counts.torn.load(Relaxed), 2);
-    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [2, 0, 1]);
+    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [2, 1]);
 }
 
 #[test]
@@ -442,7 +456,7 @@ fn lists_are_used_again_when_their_batch_is_through() {
     }
     let c = &b.s.counts;
     assert_eq!([&c.wrong, &c.stale, &c.nowhere].map(|c| c.load(Relaxed)), [1, 1, 1]);
-    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [3, 1, 0]);
+    assert_eq!(b.s.free.each_ref().map(|f| lock(f).len()), [3, 1]);
     assert!(b.s.line().contains("12+0+0+0+0+0+0+0 run in 4+0+0+0+0+0+0+0 calls"), "{}", b.s.line());
     b.quiet();
 }
@@ -603,12 +617,12 @@ fn the_next_frame_waits_for_the_end_of_the_last_only_where_they_meet() {
     overlap::is_ready(true);
     b.put(&[1, 2, 3, 4, 0, 0, 0, 0]);
     // SAFETY: a plain question.
-    let va = unsafe { b.places.GetGPUVirtualAddress() };
+    let va = |i: u64| unsafe { b.places[i as usize].GetGPUVirtualAddress() };
     let copy = |compute: bool, from: u64, to: u64| {
         let Order::Run(mut open) = b.copy(compute, from, to) else { unreachable!() };
         let mut touch = Box::new(overlap::Touch { program: 7, ..Default::default() });
-        touch.bytes(va + 4 * from, 4, false);
-        touch.bytes(va + 4 * to, 4, true);
+        touch.bytes(va(from), 4, false);
+        touch.bytes(va(to), 4, true);
         open.touch = Some(touch);
         open
     };
@@ -670,9 +684,14 @@ fn the_next_frame_waits_for_the_end_of_the_last_only_where_they_meet() {
 fn the_lights_measure_is_brought_when_a_frame_has_no_end() {
     let Some(b) = Bench::new() else { return };
     overlap::is_ready(true);
-    b.put(&[1, 0, 0, 0, 2, 0, 0, 0]);
+    b.put(&[1]);
+    // The two sixteen-byte measurements share one buffer, separate from the list markers.
+    let measures_buffer = own_buffer(&b.gpu.device, 32).unwrap();
+    let mut values = [0; 32];
+    (values[0], values[16]) = (1, 2);
+    b.gpu.write_buffer(&measures_buffer, 0, &values);
     // SAFETY: a plain question.
-    let va = unsafe { b.places.GetGPUVirtualAddress() };
+    let va = unsafe { measures_buffer.GetGPUVirtualAddress() };
     let heap = D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, NumDescriptors: 1, ..Default::default() };
     // SAFETY: a plain creation, and a plain question; the heap lives as long as the test.
     let heap: ID3D12DescriptorHeap = unsafe { b.gpu.device.CreateDescriptorHeap(&heap) }.unwrap();
@@ -682,7 +701,7 @@ fn the_lights_measure_is_brought_when_a_frame_has_no_end() {
         let Order::Run(mut open) = b.copy(false, 0, 7) else { unreachable!() };
         let mut touch = Box::new(overlap::Touch { program: overlap::MEASURES, ..Default::default() });
         touch.bytes(va + to, 16, true);
-        touch.later = Some(overlap::Later { buffer: b.places.clone(), from: to, va: va + to, place: 0, at });
+        touch.later = Some(overlap::Later { buffer: measures_buffer.clone(), from: to, va: va + to, place: 0, at, address: to, buffers: std::sync::Weak::new() });
         open.touch = Some(touch);
         Order::Run(open)
     };
@@ -801,6 +820,60 @@ fn what_the_end_leaves_alone_goes_ahead_of_it() {
     b.until("the frame without an end", || done.now() == 5);
     overlap::is_ready(false);
     assert!(lock(&b.s.pairs).iter().all(|p| !p.begun), "a list was forgotten");
+    b.quiet();
+}
+
+/// Lists begun, sent and given back by three threads at once while two follow the queues: what each keeps is there until its batch is through, is gone
+/// before anybody hears of that, and needs no new memory from the second time on.
+#[test]
+fn what_lists_keep_goes_with_their_batch_while_others_begin_some() {
+    const ROUNDS: u64 = 200;
+    for optimize in [false, true] {
+        let Some(mut b) = Bench::new() else { return };
+        Arc::get_mut(&mut b.s).unwrap().signals.optimize = optimize;
+        let done: [Arc<Word>; 3] = Default::default();
+        let over = AtomicU64::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| while over.load(Acquire) < 3 {
+                    b.s.land();
+                });
+            }
+            for which in 0..3 {
+                let (s, gpu, done, over) = (&b.s, &b.gpu.device, &done[which], &over);
+                scope.spawn(move || {
+                    // (Each its own, to see what is left of a batch.)
+                    let shelf = crate::render::shelf::Shelf::default();
+                    let began = Instant::now();
+                    let (mut wrong, mut rooms) = (0, HashMap::new());
+                    for n in 1..=ROUNDS {
+                        let mut open = s.open(which != 0).unwrap();
+                        // SAFETY: a fresh list of ours, with no commands.
+                        unsafe { open.list.Close() }.unwrap();
+                        let number = open.number;
+                        open.holds.extend((0..3).map(|_| shelf.take(gpu, 512).unwrap().0));
+                        open.touch = Some(Box::default());
+                        s.go(which, vec![Order::Run(open)]);
+                        wrong += u64::from(shelf.used() == 0);
+                        s.signal(which, done, n);
+                        while done.now() < n && began.elapsed() < Duration::from_secs(60) {
+                            std::hint::spin_loop();
+                        }
+                        wrong += u64::from(shelf.used() != 0);
+                        // (The other two take turns with theirs.)
+                        if which == 0 {
+                            let room = lock(&s.pairs)[number].holds.capacity();
+                            wrong += u64::from(room < 3 || *rooms.entry(number).or_insert(room) != room);
+                        }
+                    }
+                    over.fetch_add(1, Release);
+                    assert_eq!((wrong, done.now()), (0, ROUNDS));
+                });
+            }
+        });
+        assert!(lock(&b.s.pairs).iter().all(|p| !p.begun && !p.sent && p.holds.is_empty()));
+        b.quiet();
+    }
 }
 
 /// A list nobody on the card waits for runs behind the word that others wait for. The engine hears of the batch only when that is through too.
@@ -860,5 +933,39 @@ fn a_late_list_runs_behind_the_word_and_belongs_to_its_batch() {
     b.until("nothing", || done[1].now() == 3);
     assert_eq!((b.has(6)[4..].to_vec(), b.s.counts.torn.load(Relaxed) - torn, shelf.used()), (vec![0, 0], 1, 0));
     assert!(lock(&b.s.pairs).iter().all(|p| !p.begun), "a list was forgotten");
+    b.quiet();
+}
+
+/// A list that is through is none the card was at, one that waits on its queue was not begun ([`crate::render::trail`]).
+#[test]
+#[ignore = "by itself: what the card was at is asked once in a process"]
+fn a_list_that_waits_was_not_begun_when_the_card_stopped() {
+    use crate::render::{clock, trail};
+    let Some(b) = Bench::new() else { return };
+    trail::start(&b.gpu.device);
+    let list = |compute: bool| {
+        let o = b.s.open(compute).unwrap();
+        trail::kind(&o, clock::CLEARS);
+        trail::ends(&o);
+        // SAFETY: a fresh list of ours.
+        unsafe { o.list.Close() }.unwrap();
+        Order::Run(o)
+    };
+    let done = Arc::new(Word::default());
+    b.s.go(0, vec![list(false), list(false)]);
+    b.s.signal(0, &done, 1);
+    b.until("two lists", || done.now() == 1);
+    // SAFETY: a fence of our own that is said at the end.
+    let gate: ID3D12Fence = unsafe { b.gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap();
+    // SAFETY: as above.
+    unsafe { b.s.queue(1).Wait(&gate, 1) }.unwrap();
+    b.s.go(1, vec![list(true)]);
+    b.s.signal(1, &done, 2);
+    b.s.land();
+    let says = trail::stopped();
+    // SAFETY: as above.
+    unsafe { gate.Signal(1) }.unwrap();
+    b.until("the other", || done.now() == 2);
+    assert!(says.starts_with("; none of our lists was under way, 1 were not begun"), "{says}");
     b.quiet();
 }

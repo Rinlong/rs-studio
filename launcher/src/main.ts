@@ -579,6 +579,18 @@ function getFieldDimState(key: string): DimState {
   if (key === 'beer_rr' && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Needs a GeForce RTX card: it runs on DLSS Ray Reconstruction.' }
   }
+  if ((key === 'path_tracing' || key === 'standalone_rtao' || key === 'sharper_textures') && config.launch.engine !== 'native') {
+    return { disabled: true, offHint: 'Requires the Native PC renderer.' }
+  }
+  if (key === 'path_tracing' && (!isNvidiaGpu() || settingValue('ray_reconstruction') === 'off')) {
+    return { disabled: true, offHint: 'Requires Native PC, an RTX card, and DLSS Ray Reconstruction.' }
+  }
+  if ((key === 'rtFarObjects' || key === 'steadyLight') && config.launch.engine !== 'native') {
+    return { disabled: true, offHint: 'Native PC renderer only.' }
+  }
+  if (key === 'amdFoliageFix' && config.launch.engine === 'native') {
+    return { disabled: true, offHint: 'Classic AMD RX 6000 renderer only.' }
+  }
   if (key === 'upscaler_sharpener') {
     if (up === 'off' || up === 'fsr' || up === 'xess') {
       return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto (FSR/XeSS handle sharpening).' }
@@ -3118,7 +3130,7 @@ function renderTitleSettingRow(def: Definition): string {
     <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}" data-row-key="${esc(def.key)}"${dimTitle(dim)}>
       <div class="setting-info">
         <div class="setting-label-row">
-          <label class="setting-label" for="${id}">${esc(def.label)}</label>
+          <label class="setting-label" for="${id}">${esc(def.label)}</label>${def.key === 'path_tracing' ? ' <span class="badge warn" style="font-size:10px;padding:1px 6px">Experimental Path Tracing</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>

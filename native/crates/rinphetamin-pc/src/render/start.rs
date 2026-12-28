@@ -1,12 +1,13 @@
 //! Puts the renderer together and in the engine's place (`docs/PC_RENDER.md`, "Switches").
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
 
 use super::ahead::{Drawn, OFTEN, Wanted, often};
+use super::broken::Broken;
 use super::card;
 use super::compiled::{self, Compiled};
 use super::created;
@@ -23,12 +24,13 @@ use super::pace::Pace;
 use super::pack::Pack;
 use super::pipelines::{Pipelines, kept_here};
 use super::slow;
+use super::preload::{Preload, likely};
 use super::prepare;
 use super::programs::Programs;
 use super::raw;
 use super::raw_shadows;
 use super::recorder::Renderer;
-use super::sampler_places;
+use super::sampler_places::{self, Held};
 use super::screen::{Asked, Screen};
 use super::space::Space;
 use super::submit::Submission;
@@ -50,15 +52,8 @@ fn pipeline_threads() -> usize {
 const LOAD_THREADS: usize = 2;
 /// How long a draw waits for its pipeline before it is left out. (Some take the driver five seconds on a processor of their own, and longer beside others.)
 const WAIT: Duration = Duration::from_secs(60);
-/// Maximum time spent synchronously hydrating hot pipelines from disk before opening the game window.
-const PREWARM_TIMEOUT: Duration = Duration::from_secs(60);
 /// A turn of the pipelines ([`Pipelines::turn`]).
 const TURN: Duration = Duration::from_secs(1);
-
-fn env_on_default_true(name: &str) -> bool {
-    !std::env::var(name)
-        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
-}
 
 /// Where this renderer finds its things.
 #[derive(Clone)]
@@ -83,22 +78,46 @@ pub(super) fn known(places: &Places) -> Vec<PathBuf> {
 
 /// What the driver made of pipelines in earlier runs, and what those drew with. Without a folder, or if somebody else is at its files, the renderer
 /// does without: all is compiled at its first use.
-pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Option<&Path>) -> (Option<Compiled>, Option<Drawn>, Vec<Wanted>) {
-    let Some(folder) = folder else { return (None, None, Vec::new()) };
+/// And whether all of it is to be compiled anew.
+pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Option<&Path>, windows_cache: bool) -> (Option<Compiled>, Option<Drawn>, Vec<Wanted>, bool) {
+    let Some(folder) = folder else { return (None, None, Vec::new(), false) };
     let say = |why: String| tracing::warn!(why, "PC renderer: pipelines are not kept");
-    let compiled = compiled::card(device).and_then(|head| Compiled::open(folder, head));
-    let compiled = compiled.and_then(|all| sampler_places::hold(device, queue, folder).map(|()| all)).map_err(say).ok();
-    if compiled.is_some() {
-        let off = driver::without_its_own(device);
-        tracing::info!(off, "PC renderer: compiled pipelines are kept in {}; the driver's own cache", folder.display());
-    }
+    // The sampler check can already load a cached compute pipeline.
+    let off = driver::configure_cache(device, windows_cache);
+    let open = || {
+        let all = Compiled::open(folder, compiled::card(device)?)?;
+        Ok::<_, String>((sampler_places::hold(device, queue, folder)?, all))
+    };
+    let mut anew = false;
+    let compiled = open().and_then(|(held, all)| {
+        let Held::Rebuild(why) = held else { return Ok(all) };
+        tracing::warn!(why, "PC renderer: the kept pipelines are compiled anew");
+        anew = true;
+        drop(all);
+        prepare::gone_from(folder, true).map_err(|e| format!("{}: {e}", folder.display()))?;
+        match open()? {
+            (Held::Good, all) => Ok(all),
+            (Held::Rebuild(why), _) => Err(why),
+        }
+    });
+    let compiled = compiled
+        .inspect(|_| tracing::info!(off, "PC renderer: compiled pipelines are kept in {}; the driver's own cache", folder.display()))
+        .map_err(say)
+        .ok();
     match Drawn::open(folder) {
-        Ok((drawn, before)) => (compiled, Some(drawn), before),
+        Ok((drawn, before)) => (compiled, Some(drawn), before, anew),
         Err(why) => {
             say(why);
-            (compiled, None, Vec::new())
+            (compiled, None, Vec::new(), anew)
         }
     }
+}
+
+/// The pipelines this driver's compiler crashes on, as far as that is known. The log names them.
+pub(super) fn broken(device: &ID3D12Device, folder: Option<&Path>) -> Option<Broken> {
+    let broken = Broken::open(folder?, &compiled::card(device).ok()?);
+    broken.say();
+    Some(broken)
 }
 
 /// Replaces the engine's graphics functions. On an error the title must not be started: it would draw with half of each.
@@ -110,10 +129,11 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let device = device.clone();
     let folder = folder(places);
     let began = Instant::now();
-    let came = prepare::before_play(&device, places);
-    let prepared = came == prepare::Came::Whole;
+    let (came, windows_cache) = prepare::before_play(&device, places);
     let checked = Instant::now();
-    let (compiled, drawn, before) = kept(&device, graphics, folder.as_deref());
+    let (compiled, drawn, before, anew) = kept(&device, graphics, folder.as_deref(), windows_cache);
+    // What was prepared is gone if it had to be thrown away just now.
+    let prepared = came == prepare::Came::Whole && !anew;
     let opened = Instant::now();
     let pack = Arc::new(Pack::open(&places.programs)?.with_others(std::env::var_os("LARP_PC_RENDER_SWAP").map(Into::into)));
     let mapped = Instant::now();
@@ -121,11 +141,15 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     // SAFETY: the caller's.
     unsafe { raw::install(base, &pack, &device) }?;
     let most = std::env::var("LARP_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
+    let preload = Preload::asked(most);
+    let most = preload.stays(most);
     let evicts = std::env::var("LARP_COLD_PSO_EVICT").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"));
-    let pipelines = Pipelines::with(&device, pack.clone(), pipeline_threads(), compiled)?.at_most(most).drawn_stay(!evicts);
+    let pipelines = Pipelines::with(&device, pack.clone(), pipeline_threads(), compiled)?.at_most(most).drawn_stay(!evicts).without(broken(&device, folder.as_deref()));
     let workers = Instant::now();
     let space = Arc::new(Space::new(&device)?);
-    let textures = Arc::new(Textures::new(&device)?);
+    // SAFETY: the image and its tracker globals stay mapped for the renderer's lifetime.
+    let engine = unsafe { Engine::at(base) };
+    let textures = Arc::new(unsafe { Textures::with_trackers(&device, engine.trackers) }?);
     let tables = Arc::new(space.near(TABLES)?);
     let files = Files::new(&device)?;
     let views = Views::new(&device, space.clone(), textures.clone(), tables, files.clone())?;
@@ -137,14 +161,27 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let seconds = if raw::armed() { raw::forms() } else { Vec::new() };
     let programs = programs.with_seconds(&[seconds, raw_shadows::wanted(), super::recorder::prove::asked(&pack)].concat());
     super::clock::start(&device);
+    super::trail::start(&device);
     {
         let space = space.clone();
-        super::crash::ask(Box::new(move |va| space.what_is(va)));
+        // Darner 667a533 (GPL-3.0-or-later). Snapshot the heap ranges, without
+        // retaining the descriptor books or querying a device after removal.
+        let heaps: Vec<_> = views.heaps().into_iter().filter_map(|heap| {
+            let Some(heap) = heap else {
+                tracing::warn!("PC renderer: a shader-visible descriptor heap is missing: reports of a crash will not name it");
+                return None;
+            };
+            // SAFETY: plain queries on the renderer's live heaps and device.
+            unsafe {
+                let desc = heap.GetDesc();
+                let what = if desc.Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER { "samplers" } else { "views" };
+                Some((heap.GetGPUDescriptorHandleForHeapStart().ptr, u64::from(device.GetDescriptorHandleIncrementSize(desc.Type)), desc.NumDescriptors, what))
+            }
+        }).collect();
+        super::crash::ask(Box::new(move |va| space.what_is(va).or_else(|| super::crash::beside(va, &heaps))));
     }
     let lists = Arc::new(Submission::new(&device, graphics.clone(), space.mapper().clone())?);
     let screen = Arc::new(Screen::new(&device, lists.queue(0).clone(), textures.clone(), Box::new(Asked), |_| window::handle(), crate::panels::over)?);
-    // SAFETY: the caller's.
-    let engine = unsafe { Engine::at(base) };
     let met = Arc::new(Met::new(pack.clone()));
     let made: &'static Device = Box::leak(Device::new(Parts {
         objects: Objects::new(lists.clone(), screen.clone(), base),
@@ -178,56 +215,6 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         return Err("PC renderer: it is there already".into());
     }
     let descriptions = Arc::new(known(places).into_iter().map(created::List::new).collect::<Vec<_>>());
-    let prewarm = env_on_default_true("LARP_PC_RENDER_PREWARM");
-    let card_memory = card::get().map_or(0, |c| c.memory);
-    let prewarm_touch = prewarm_touch_enabled(
-        std::env::var("LARP_PC_RENDER_PREWARM_TOUCH").ok().as_deref(),
-        prepared,
-        card_memory,
-    );
-    if prewarm {
-        let warm_began = Instant::now();
-        if !prepared {
-            let compute = r.programs.at_once(&prepare::alone(&pack));
-            tracing::info!(prepared, compute, ms = ms(warm_began.elapsed()), "prewarm: compute check and wait");
-        }
-        match driver::wake(&device) {
-            Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
-            Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
-        }
-        let lookup = Instant::now();
-        let all = descriptions.iter().filter_map(|list| list.get().ok()).flatten();
-        let others = often(OFTEN, all, &before);
-        let lookup_ms = ms(lookup.elapsed());
-        let mut hot = Vec::with_capacity(before.len() + others.len());
-        hot.extend(before.iter().cloned());
-        hot.extend(others.iter().cloned());
-        let stats = r.programs.prewarm_before_play(
-            &device,
-            &hot,
-            true,
-            prewarm_touch,
-            PREWARM_TIMEOUT,
-            |done, total| crate::panels::waiting::warming(done, total),
-        );
-        tracing::info!(
-            prepared,
-            before = before.len(),
-            often = others.len(),
-            lookup_ms,
-            total = stats.total,
-            hydrated = stats.hydrated,
-            touched = stats.touched,
-            failed = stats.failed,
-            timed_out = stats.timed_out,
-            elapsed_ms = stats.elapsed_ms,
-            touch_ms = stats.touch_ms,
-            "PC renderer: synchronous pre-play hot-PSO hydration finished before game launch"
-        );
-        if stats.total > 0 {
-            crate::panels::waiting::begins();
-        }
-    }
     if let Some(folder) = folder {
         let (known, r) = (descriptions.clone(), r.clone());
         thread("pc-met".into(), Box::new(move || met.work(&folder, known, &|of| r.programs.soon(of))))?;
@@ -297,34 +284,41 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         };
         thread("pc-alive".into(), Box::new(turns))?;
     }
+    // Nothing more is made ahead.
+    let over = Arc::new(AtomicBool::new(false));
     {
-        let (r, own, places) = (r.clone(), prepare::own_list(places), places.clone());
+        let (r, own, places, over) = (r.clone(), prepare::own_list(places), places.clone(), over.clone());
         let ahead = move || {
-            if !prewarm {
-                let began = Instant::now();
-                let compute = if prepared { 0 } else { r.programs.at_once(&prepare::alone(&pack)) };
-                tracing::info!(prepared, compute, ms = ms(began.elapsed()), "pc-ahead: compute check and wait");
-                if compute > 0 {
-                    tracing::info!("PC renderer: {compute} compute programs were not compiled before play: they are now, after {:.1} s", began.elapsed().as_secs_f64());
-                }
-                let there = r.programs.ahead(&before, 0);
-                match driver::wake(&device) {
-                    Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
-                    Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
-                }
-                // What is often drawn with and this PC has not yet: from disk now, not in the middle of a drive.
-                let lookup = Instant::now();
-                let all = descriptions.iter().filter_map(|list| list.get().ok()).flatten();
-                let others = often(OFTEN, all, &before);
-                tracing::info!(ms = lookup.elapsed().as_millis() as u64, "pc-ahead: looked up frequent pipelines");
-                let now = r.programs.ahead(&others, there);
-                tracing::info!("PC renderer: {there} pipelines of earlier runs are made ahead, and {} of {} that are often drawn with", now - there, others.len());
+            let began = Instant::now();
+            let compute = if prepared { 0 } else { r.programs.at_once(&prepare::alone(&pack)) };
+            tracing::info!(prepared, compute, ms = ms(began.elapsed()), "pc-ahead: compute check and wait");
+            if compute > 0 {
+                tracing::info!("PC renderer: {compute} compute programs were not compiled before play: they are now, after {:.1} s", began.elapsed().as_secs_f64());
             }
+            let there = r.programs.ahead(&before, 0);
+            match driver::wake(&device) {
+                Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
+                Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
+            }
+            // What is often drawn with and this PC has not yet: from disk now, not in the middle of a drive.
+            let lookup = Instant::now();
+            let all = || descriptions.iter().filter_map(|list| list.get().ok()).flatten().chain(prepare::met(&pack));
+            let others = often(OFTEN, all(), &before);
+            tracing::info!(ms = lookup.elapsed().as_millis() as u64, "pc-ahead: looked up frequent pipelines");
+            let now = r.programs.ahead(&others, there);
+            tracing::info!("PC renderer: {there} pipelines of earlier runs are made ahead, and {} of {} that are often drawn with", now - there, others.len());
             let new = descriptions.iter().find(|l| l.path == own).and_then(|l| l.get().ok()).map_or(0, |all| r.programs.keep(all));
             if new > 0 {
                 tracing::info!("PC renderer: {new} pipelines the last runs met are compiled and kept");
             }
+            // (Without the step before play most of the others are not on disk, and each would be a compile.)
+            let room = if prepared { preload.room(now) } else { 0 };
+            let more = if room > 0 { likely(all().cloned().collect(), [&before[..], &others].concat(), room) } else { Vec::new() };
             drop(descriptions);
+            if !more.is_empty() {
+                preload.fill(&r.programs, more);
+            }
+            over.store(true, Ordering::Release);
             if prepare::has_rest(came) {
                 prepare::beside_play(&device, &places, &pack, &r.programs.pipelines, before);
             }
@@ -332,7 +326,15 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         thread("pc-ahead".into(), Box::new(ahead))?;
     }
     super::looks::start().map_err(|e| format!("PC renderer: a thread: {e}"))?;
+    preload.wait(&r.programs, &over);
     // SAFETY: as above, and no code of the title runs yet.
+    #[cfg(retail_pt_hooks)]
+    unsafe { super::pt::backend::register(base)?; }
+    // Resolve an explicit request even on a build where the verified title
+    // bridge is unavailable. Do not keep requesting a reset for a missing hook.
+    if super::pt::switch_pending() {
+        super::pt::on_frame_reset(super::rr::on() && super::upscaler::who() == super::upscaler::Who::Dlss);
+    }
     unsafe { hooks::install(base, r, lists, screen, made) }.map_err(|e| format!("PC renderer: {e}"))?;
     tracing::info!("PC renderer: it is in the engine's place");
     Ok(())
@@ -353,31 +355,9 @@ fn alive(beats: &AtomicU64, waiting: u64, since: Option<Instant>) -> Option<Inst
     since.or_else(|| Some(Instant::now()))
 }
 
-/// Decides whether pre-play PSO touch runs on a throwaway DIRECT list.
-/// An explicit `LARP_PC_RENDER_PREWARM_TOUCH` env override always wins; otherwise touch stays off
-/// when shaders are already prepared or on <= 12 GB GPUs (<= 14 GiB dedicated VRAM) to reclaim ~240–330 MiB VRAM.
-fn prewarm_touch_enabled(env_val: Option<&str>, prepared: bool, card_memory_bytes: u64) -> bool {
-    if let Some(val) = env_val.map(str::trim).filter(|v| !v.is_empty()) {
-        return !matches!(val.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no");
-    }
-    !prepared && card_memory_bytes > (14u64 << 30)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn prewarm_touch_defaults_off_when_prepared_or_on_12gb_cards() {
-        assert!(!prewarm_touch_enabled(None, true, 24 << 30));
-        assert!(!prewarm_touch_enabled(None, false, 12 << 30));
-        assert!(!prewarm_touch_enabled(None, false, 14 << 30));
-        assert!(prewarm_touch_enabled(None, false, 16 << 30));
-        assert!(prewarm_touch_enabled(Some("1"), true, 12 << 30));
-        assert!(!prewarm_touch_enabled(Some("0"), false, 24 << 30));
-        assert!(!prewarm_touch_enabled(Some("off"), false, 24 << 30));
-        assert!(prewarm_touch_enabled(Some(""), false, 16 << 30));
-    }
 
     #[test]
     fn the_engine_is_told_that_it_gets_on_only_while_pipelines_are_made() {

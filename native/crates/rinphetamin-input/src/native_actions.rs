@@ -496,7 +496,6 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 static KBM_SUBSCRIBED: AtomicBool = AtomicBool::new(false);
 static TRIGGER_CONTEXT: AtomicU8 = AtomicU8::new(TriggerContext::Idle as u8);
 static STICK_CONTEXT: AtomicU8 = AtomicU8::new(StickContext::Idle as u8);
-static MENU_STICK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
 static FORCE_RESCAN: AtomicBool = AtomicBool::new(false);
 static SLOT_USES_BUTTON: [AtomicBool; SLOT_COUNT] = [const { AtomicBool::new(false) }; SLOT_COUNT];
@@ -575,14 +574,6 @@ impl StickContext {
 
 pub(crate) fn right_stick_context(seat: impl FnOnce() -> crate::vehicle::Seat) -> StickContext {
     StickContext::resolve(STICK_CONTEXT.load(Ordering::Acquire), seat)
-}
-
-/// True when at least one non-camera, non-radio `RIGHT_X`/`RIGHT_Y` (`0x3012`/`0x3013`)
-/// control mapping is active and enabled (e.g. Photo Studio `0x60c65eb4`, Shop/Inspect
-/// `0xba60039f`, or `INPUT_SCRIPT_RIGHT_AXIS_*` `0xa6b769e9`/`0x27a5ebc0`), even if normal
-/// gameplay `INPUT_LOOK_*` mappings remain enabled alongside an in-world shop UI.
-pub(crate) fn menu_right_stick_active() -> bool {
-    MENU_STICK_ACTIVE.load(Ordering::Acquire)
 }
 
 /// Publish literal routing and pressure together so a poll cannot mix two frames.
@@ -750,7 +741,6 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             let changed = update_control_indices(base as u64, &mut st, layout_seat);
             let scan = scan_minigame_active(base as u64, &st.minigame_ctls, &st.camera_look_ctls);
             let (context, matched_ctl) = scan.stick;
-            MENU_STICK_ACTIVE.store(scan.menu_stick, Ordering::Release);
             let previous = trigger_context();
             let triggers = scan.triggers(on_foot_in_world, paused || crate::held_out(), previous);
             if triggers != previous {
@@ -1036,18 +1026,12 @@ unsafe fn read_layout(base: u64, count: usize, cptr: u64, st: &EngineState, cand
 
 struct MinigameScan {
     stick: (StickContext, Option<u16>),
-    menu_stick: bool,
     trigger_pair: bool,
     drill_marker: bool,
 }
 
 impl MinigameScan {
-    const IDLE: Self = Self {
-        stick: (StickContext::Idle, None),
-        menu_stick: false,
-        trigger_pair: false,
-        drill_marker: false,
-    };
+    const IDLE: Self = Self { stick: (StickContext::Idle, None), trigger_pair: false, drill_marker: false };
 
     fn triggers(&self, on_foot: bool, overlay_paused: bool, previous: TriggerContext) -> TriggerContext {
         // The drill marker can disappear during a squeeze. Keep confirmation alive
@@ -1122,7 +1106,6 @@ unsafe fn scan_minigame_active_in_map(
     let mut any_camera_look = false;
     let mut radio = None;
     let mut first_active_non_camera: Option<u16> = None;
-    let mut menu_stick = false;
     for g in 0..groups {
         let blk = gptr + (g * 0x790) as u64;
         for j in 0..16u64 {
@@ -1169,23 +1152,16 @@ unsafe fn scan_minigame_active_in_map(
                     if minigame_ctls.contains(&ctl) {
                         // Finish the same scan in case trigger records follow.
                         known.get_or_insert(ctl);
-                        menu_stick = true;
                         continue;
                     }
                     if camera_look_ctls.contains(&ctl) {
                         any_camera_look = true;
-                    } else {
-                        let is_radio = controls_ptr != 0
-                            && usize::from(ctl) < controls_count
-                            && unsafe { control_hash(controls_ptr, usize::from(ctl)) } == RADIO_STICK_HASH;
-                        if !is_radio {
-                            menu_stick = true;
-                        }
-                        if !any_camera_look && radio.is_none() {
-                            first_active_non_camera.get_or_insert(ctl);
-                            if is_radio {
-                                radio = Some(ctl);
-                            }
+                    } else if !any_camera_look && radio.is_none() {
+                        first_active_non_camera.get_or_insert(ctl);
+                        if controls_ptr != 0 && usize::from(ctl) < controls_count
+                            && unsafe { control_hash(controls_ptr, usize::from(ctl)) } == RADIO_STICK_HASH
+                        {
+                            radio = Some(ctl);
                         }
                     }
                 }
@@ -1203,7 +1179,7 @@ unsafe fn scan_minigame_active_in_map(
     } else {
         (StickContext::Idle, None)
     };
-    MinigameScan { stick, menu_stick, trigger_pair: script_lt && script_rt, drill_marker }
+    MinigameScan { stick, trigger_pair: script_lt && script_rt, drill_marker }
 }
 
 /// Logs each distinct active (`+0x41 == 1`) control hash bound to `RIGHT_X`/`RIGHT_Y`
@@ -2376,61 +2352,5 @@ mod tests {
         }
         assert_eq!(StickContext::resolve(Minigame as u8, || unreachable!()), Minigame);
         assert_eq!(StickContext::resolve(Idle as u8, || unreachable!()), Idle);
-    }
-
-    #[test]
-    fn menu_stick_detects_photo_studio_and_shop_camera_even_with_world_look_enabled() {
-        const PHOTO_STUDIO_HASH: u32 = 0x60c6_5eb4;
-        const SHOP_PREVIEW_HASH: u32 = 0xba60_039f;
-        const LOOK_LR_HASH: u32 = joaat("INPUT_LOOK_LR");
-
-        let run = |sources: [(u32, u32, bool, bool); 2], cam_ctls: &[u16]| {
-            #[repr(align(16))]
-            struct Group([u8; 0x790]);
-            #[repr(align(16))]
-            struct Mapping([u8; 0x48]);
-            #[repr(align(16))]
-            struct Controls([[u8; CONTROL_SIZE]; 2]);
-
-            let mut group = Group([0; 0x790]);
-            group.0.fill(0xff);
-            let mut mappings = [const { Mapping([0; 0x48]) }; 2];
-            let mut controls = Controls([[0; CONTROL_SIZE]; 2]);
-            let mut entries = [0u64; 2];
-            for (i, (key, hash, enabled, active)) in sources.into_iter().enumerate() {
-                if enabled {
-                    controls.0[i][CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
-                }
-                controls.0[i][0x128..0x12c].copy_from_slice(&hash.to_le_bytes());
-                mappings[i].0[0x18..0x1a].copy_from_slice(&(i as u16).to_le_bytes());
-                mappings[i].0[0x41] = u8::from(active);
-                entries[i] = mappings[i].0.as_ptr() as u64;
-                group.0[i] = 1;
-                let rec = 0x10 + i * 0x78;
-                group.0[rec..rec + 4].copy_from_slice(&key.to_le_bytes());
-                group.0[rec + 0x0c..rec + 0x10].copy_from_slice(&1u32.to_le_bytes());
-                let list = std::ptr::addr_of!(entries[i]) as u64;
-                group.0[rec + 0x10..rec + 0x18].copy_from_slice(&list.to_le_bytes());
-            }
-            unsafe {
-                scan_minigame_active_in_map(1, group.0.as_ptr() as u64, 2, controls.0.as_ptr() as u64, &[], cam_ctls)
-            }
-        };
-
-        // 2D Pause Menu (no active right-stick controls): menu_stick is false.
-        let pause_2d = run([(RIGHT_X, PHOTO_STUDIO_HASH, true, false), (RIGHT_Y, LOOK_LR_HASH, true, false)], &[1]);
-        assert!(!pause_2d.menu_stick);
-
-        // Photo Studio (0x60c65eb4 active, world look inactive): menu_stick is true.
-        let photo = run([(RIGHT_X, PHOTO_STUDIO_HASH, true, true), (RIGHT_Y, LOOK_LR_HASH, true, false)], &[1]);
-        assert!(photo.menu_stick);
-
-        // Gun Shop / Wardrobe (0xba60039f active WHILE world INPUT_LOOK_LR is also active): menu_stick is STILL true!
-        let shop = run([(RIGHT_Y, LOOK_LR_HASH, true, true), (RIGHT_X, SHOP_PREVIEW_HASH, true, true)], &[0]);
-        assert!(shop.menu_stick);
-
-        // Normal world gameplay (only INPUT_LOOK_LR active) or Radio: menu_stick is false.
-        let world = run([(RIGHT_X, LOOK_LR_HASH, true, true), (RIGHT_Y, RADIO_STICK_HASH, true, true)], &[0]);
-        assert!(!world.menu_stick);
     }
 }

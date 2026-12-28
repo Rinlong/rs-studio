@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "R&S Studio by rinphetamin",
-  "version": "0.9.12",
+  "version": "1.0.0",
   "identifier": "app.rinphetamin.rsstudio",
   "build": {
     "beforeDevCommand": "npm.cmd run dev",
@@ -10,21 +10,28 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{
-      "label": "main",
-      "create": false,
-      "title": "R&S Studio by rinphetamin",
-      "decorations": false,
-      "center": true,
-      "width": 1280,
-      "height": 740,
-      "minWidth": 1024,
-      "minHeight": 576,
-      "backgroundColor": "#080b12"
-    }],
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "R&S Studio by rinphetamin",
+        "decorations": false,
+        "center": true,
+        "width": 1280,
+        "height": 740,
+        "minWidth": 1024,
+        "minHeight": 576,
+        "backgroundColor": "#080b12"
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico"
+    ]
+  }
 }

@@ -28,20 +28,6 @@ pub(super) struct Look {
     /// The button that stops the work and goes on without it, and the line that explains it.
     pub(super) play: &'static str,
     pub(super) play_about: &'static str,
-    /// Whether the player may skip incomplete preparation ("Play now"). Off by default for thorough first-run prep;
-    /// can be overridden via `LARP_ALLOW_PLAY_NOW=1`.
-    pub(super) allow_skip: bool,
-    /// Step line shown at 100% when the final step completes.
-    pub(super) done_line: &'static str,
-}
-
-impl Look {
-    pub(super) fn can_skip(&self) -> bool {
-        (self.allow_skip
-            || std::env::var("LARP_ALLOW_PLAY_NOW")
-                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")))
-            && !self.play.is_empty()
-    }
 }
 
 /// How the work ended.
@@ -259,7 +245,7 @@ fn lines(p: &Progress, now: Instant) -> (String, String, String) {
     }
     let still = p.changed.map(|c| now.duration_since(c)).filter(|quiet| *quiet >= STILL_AFTER);
     let doing = match (p.pipelines, still) {
-        (None, _) if p.among.1 > 0 && p.step + p.among.1 == p.steps => "Next: building the full pipeline cache so gameplay starts smooth.".into(),
+        (None, _) if p.among.1 > 0 && p.step + p.among.1 == p.steps => "Next: building pipelines.".into(),
         (None, _) => String::new(),
         (_, None) => "Making pipelines. A slow one can take seconds.".into(),
         (_, Some(quiet)) => format!("Still working: no new count for {} s. Large pipelines take a while.", quiet.as_secs()),
@@ -341,7 +327,13 @@ pub(super) fn show(mut command: Command, look: &'static Look, among: (usize, usi
     if let Some(dir) = &embed_dir {
         match resolved {
             Resolved::Quit => embed::clear(dir),
-            Resolved::PlayNow | Resolved::Finished if among.1 == 0 => embed::write_starting(dir, look),
+            Resolved::PlayNow | Resolved::Finished if among.1 == 0 => {
+                if look.play.is_empty() {
+                    embed::clear(dir);
+                } else {
+                    embed::write_starting(dir, look);
+                }
+            }
             Resolved::PlayNow | Resolved::Finished => {}
         }
     }
@@ -538,17 +530,17 @@ mod gdi {
         }
     }
 
-    /// The places of the two buttons (96 dpi; left, top, right, bottom): optional skip ("Play now"), and quit.
+    /// The places of the buttons (96 dpi; left, top, right, bottom): optional primary button ("Play now"), and quit.
     fn buttons(look: &Look) -> (Option<[i32; 4]>, [i32; 4]) {
         let right = SIZE.0 - MARGIN;
-        if look.can_skip() {
-            let play = [right - label_width(look.play) - 2 * PAD, ROW[0], right, ROW[1]];
-            let quit = [play[0] - GAP - label_width("Quit") - 2 * PAD, ROW[0], play[0] - GAP, ROW[1]];
-            (Some(play), quit)
-        } else {
-            let quit = [right - label_width("Quit") - 2 * PAD, ROW[0], right, ROW[1]];
-            (None, quit)
+        let quit_label = if look.play.is_empty() { "Cancel" } else { "Quit" };
+        if look.play.is_empty() {
+            let quit = [right - label_width(quit_label) - 2 * PAD, ROW[0], right, ROW[1]];
+            return (None, quit);
         }
+        let play = [right - label_width(look.play) - 2 * PAD, ROW[0], right, ROW[1]];
+        let quit = [play[0] - GAP - label_width(quit_label) - 2 * PAD, ROW[0], play[0] - GAP, ROW[1]];
+        (Some(play), quit)
     }
 
     /// The button at a point of the client area (pixels): 1 on without, 2 quit, 0 none.
@@ -653,8 +645,9 @@ mod gdi {
                 rounded(dc, &rect(play), corner, || fill(dc, &rect(play), ground));
                 text(dc, look.play, play, (BIG, true), theme.on_accent(), DT_CENTER);
             }
+            let quit_label = if look.play.is_empty() { "Cancel" } else { "Quit" };
             rounded(dc, &rect(quit), corner, || fill(dc, &rect(quit), if hover == 2 { theme.border } else { theme.surface_hover }));
-            text(dc, "Quit", quit, (BIG, true), theme.fg, DT_CENTER);
+            text(dc, quit_label, quit, (BIG, true), theme.fg, DT_CENTER);
         }
     }
 
@@ -732,7 +725,7 @@ mod gdi {
         // SAFETY: a window of our own class on this thread, with its message loop.
         let made = unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class = wide("TequilaNative");
+            let class = wide("RSStudioNative");
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 style: CS_HREDRAW | CS_VREDRAW,
@@ -805,11 +798,11 @@ mod embed {
         }
     }
 
-    fn write_state(dir: &Path, look: &Look, p: &Progress, now: Instant) {
+    pub(super) fn write_state(dir: &Path, look: &Look, p: &Progress, now: Instant) {
         let (step_line, count_line, doing_line) = lines(p, now);
         let indeterminate = !p.finished && (p.step == 0 || p.total == 0);
         let percent = if indeterminate { 0 } else { p.percent().min(100) };
-        let can_play_now = !p.finished && look.can_skip();
+        let can_play_now = !p.finished && !look.play.is_empty();
         let payload = format!(
             "{{\"phase\":\"prepare\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":{},\"percent\":{},\"indeterminate\":{},\"canPlayNow\":{},\"playLabel\":{},\"playAbout\":{},\"begins\":false,\"hastens\":false}}",
             json_esc(look.title),
@@ -831,7 +824,7 @@ mod embed {
             "{{\"phase\":\"prepare\",\"title\":{},\"about\":{},\"stepLine\":{},\"countLine\":{},\"doingLine\":\"\", \"percent\":100,\"indeterminate\":false,\"canPlayNow\":false,\"playLabel\":{},\"playAbout\":{},\"begins\":true,\"hastens\":false}}",
             json_esc(look.title),
             json_esc(look.about),
-            json_esc(look.done_line),
+            json_esc("The game is starting\u{2026}"),
             json_esc("100 %"),
             json_esc(look.play),
             json_esc(look.play_about),
@@ -855,7 +848,7 @@ mod embed {
             if let Ok(action) = std::fs::read_to_string(dir.join("action.txt")) {
                 let _ = std::fs::remove_file(dir.join("action.txt"));
                 match action.trim() {
-                    "play" if look.can_skip() => {
+                    "play" if !look.play.is_empty() => {
                         CHOICE.store(1, Ordering::Relaxed);
                         break;
                     }
@@ -980,6 +973,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p = after(&[&step_line(1, 2, PIPELINES, (50, 100), Some((40000, 80000)))]);
+        for (look, can_play) in [(&super::super::PREPARING, true), (&super::super::PREPARE_PIPELINES, false), (&super::super::PREPARE_MAKING, false)] {
+            embed::write_state(&dir, look, &p, Instant::now());
+            let state = std::fs::read_to_string(dir.join("state.json")).unwrap();
+            assert!(state.contains(&format!("\"canPlayNow\":{can_play}")) && state.contains("\"begins\":false"), "{state}");
+        }
         embed::write_starting(&dir, &super::super::PREPARING);
         let starting = std::fs::read_to_string(dir.join("state.json")).unwrap();
         assert!(starting.contains("\"begins\":true") && starting.contains("\"percent\":100"), "{starting}");

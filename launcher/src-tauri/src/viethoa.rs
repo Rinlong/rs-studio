@@ -19,12 +19,12 @@ use crate::{Reply, config::Config, process, reply};
 
 pub const DLL_NAME: &str = "rinphetamin-VietHoa.dll";
 pub const PACK_DIR_NAME: &str = "RSStudio-VietHoa";
-pub const VERSION_LABEL: &str = "v2.1";
+pub const VERSION_LABEL: &str = "v2.2";
 pub const KNOWN_STRING_COUNT: u64 = 579_495;
 const VIETHOA_BUNDLE_URL: &str =
-    "https://github.com/Rinlong/rs-studio/releases/download/v0.9.0-viethoa/RSStudio-VietHoa-v2.1.zip";
+    "https://github.com/Rinlong/rs-studio/releases/download/v0.9.0-viethoa/RSStudio-VietHoa-v2.2.zip";
 const VIETHOA_BUNDLE_SHA256: &str =
-    "01a54fccf121d6bb4099101a24fdc7f2523d6b63a8d0f82fecf8ade78e7dab78";
+    "caf13b233c0dff49f1bcd78b0aa784ccfa4922547aaaadc7a7f59567c4d25f37";
 const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_VIETHOA_ENTRY_BYTES: u64 = 96 * 1024 * 1024;
 

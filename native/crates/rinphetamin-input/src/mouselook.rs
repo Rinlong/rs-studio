@@ -139,6 +139,7 @@ impl LookMotion {
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+static LOOK_HOOKED: AtomicBool = AtomicBool::new(false);
 static AFTER: AtomicUsize = AtomicUsize::new(0);
 static SENS_BITS: AtomicU32 = AtomicU32::new(0);
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
@@ -191,15 +192,27 @@ fn ptr_ok(at: u64) -> bool {
 
 /// The look hook is in: the mouse aims 1:1.
 pub fn installed() -> bool {
-    BASE.load(Ordering::Acquire) != 0
+    LOOK_HOOKED.load(Ordering::Acquire)
 }
 
 /// Installs the look hook if mouse and keyboard is on (`bindings.ini`) and its
-/// `NativeAim` not off.
+/// `NativeAim` not off. Always records `base` so `ui_mode()`, `paused()`, and
+/// `menu_or_paused()` remain accurate even when `mnk` is disabled or an external
+/// input mod is loaded.
 ///
 /// # Safety
 /// As [`install`].
 pub(super) unsafe fn install_asked(base: usize) {
+    BASE.store(base, Ordering::Release);
+    if crate::external_input_mod() || crate::gameinput_shim::external_gameinput_hooked() {
+        tracing::info!("mouse aiming: external input mod loaded; skipping LOOK_PULL hook and raw-input thread");
+        return;
+    }
+    // SAFETY: `LOOK_PULL` is inside the mapped title image.
+    if unsafe { *((base + LOOK_PULL) as *const u8) } == 0xE9 {
+        tracing::info!("mouse aiming: LOOK_PULL already hooked (0xE9); skipping Tequila hook and raw-input thread");
+        return;
+    }
     let Some(aim) = crate::mnk::aim_settings() else { return };
     if !aim.native {
         tracing::info!("mouse aiming: through the right stick (NativeAim = 0)");
@@ -227,10 +240,10 @@ unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, menus: 
         }
     };
     AFTER.store(stub, Ordering::Relaxed);
-    BASE.store(base, Ordering::Release);
     // SAFETY: the caller's promise; `hook_entry` compares the prologue first.
     match unsafe { callhook::hook_entry(base + LOOK_PULL, &LOOK_PULL_PROLOGUE, look_entered) } {
         Ok(()) => {
+            LOOK_HOOKED.store(true, Ordering::Release);
             tracing::info!(
                 at = format_args!("{:#x}", PREFERRED + LOOK_PULL),
                 sensitivity = sens,
@@ -244,7 +257,7 @@ unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, menus: 
             }
         }
         Err(e) => {
-            BASE.store(0, Ordering::Release);
+            LOOK_HOOKED.store(false, Ordering::Release);
             tracing::warn!("mouse aiming: not in, the look's entry is not the code expected: {e}");
         }
     }
@@ -500,14 +513,8 @@ pub fn captured() -> bool {
 pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        ClipCursor, GetClientRect, HTCLIENT, PostMessageW, WM_SETCURSOR,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ClipCursor, GetClientRect};
     let was = CAPTURED.swap(on, Ordering::Relaxed);
-    if was != on && !hwnd.is_null() {
-        // Refresh cursor visibility immediately on transition without waiting for mouse motion.
-        unsafe { PostMessageW(hwnd, WM_SETCURSOR, hwnd as usize, HTCLIENT as isize) };
-    }
     if !on {
         discard_raw();
         STICK_DELTA.clear();
@@ -943,6 +950,19 @@ fn register_raw_thread(hwnd: *mut std::ffi::c_void) -> bool {
 pub fn window_message(hwnd: *mut std::ffi::c_void, message: u32, lparam: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::WM_INPUT;
     GAME_WINDOW.store(hwnd as usize, Ordering::Relaxed);
+    if crate::truekeys() {
+        // Its first versions have the host send the mouse to the game's window; the later ones take it to a thread of their own, from there too.
+        // SAFETY: a plain query.
+        let foreground = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        if !hwnd.is_null() && foreground == hwnd && RAW_WINDOW.swap(hwnd as usize, Ordering::Relaxed) != hwnd as usize {
+            let already_owned = registered_raw_devices()
+                .is_some_and(|devs| devs.iter().any(|d| d.usUsagePage == 0x01 && d.usUsage == 0x02));
+            if !already_owned {
+                register_raw(hwnd);
+            }
+        }
+        return;
+    }
     if !installed() || hwnd.is_null() || RAW_THREAD_ACTIVE.load(Ordering::Acquire) {
         return;
     }
@@ -1112,6 +1132,34 @@ pub(crate) unsafe fn paused(base: usize) -> bool {
     }
 }
 
+/// LMB v0.9.0 mousehook::pause_state_at (GPL-3.0-or-later).
+/// # Safety
+/// The verified image is mapped at base on the input thread.
+pub(crate) unsafe fn playing(base: usize) -> bool {
+    // SAFETY: the player slot and the pause flags belong to this image.
+    unsafe { ((base + LOCAL_PLAYER) as *const u64).read_unaligned() != 0 && !paused(base) }
+}
+
+// LMB v0.9.0 mousehook::pause_state_at (GPL-3.0-or-later). A normal
+// pause must not impose a loading cap. Only the image's own flags are read:
+// this is asked on the renderer's thread, while the game may be making or
+// ending the tables of its menus.
+fn loading_screen(frontend: bool, system_pause: bool, player: bool, paused: impl FnOnce() -> bool) -> bool {
+    (frontend || system_pause || !player) && !paused()
+}
+
+/// # Safety
+/// The retail title is mapped at base.
+pub(crate) unsafe fn loading(base: usize) -> bool {
+    // SAFETY: the flags and player slot are in the host's mapped image.
+    unsafe {
+        let flag = |rva| ((base + rva) as *const u8).read_volatile() != 0;
+        let player = ((base + LOCAL_PLAYER) as *const u64).read_volatile() != 0;
+        // (The game stopped by itself in the world, as behind its map: no loading screen either.)
+        loading_screen(flag(UI_FRONTEND_ACTIVE), flag(SYS_PAUSE) && !player, player, || flag(USER_PAUSE) || flag(MENU_PAUSE))
+    }
+}
+
 /// Why the mouse is not the look's now, of the title's screens: frontend,
 /// pause, no player yet, the pause or shop menu, a modal; `None` in the
 /// world (the weapon wheel included).
@@ -1244,33 +1292,14 @@ thread_local! {
 
 use crate::menumouse::{self as mm, UiMode};
 
-/// True when an in-game functional menu/screen has 3D right-stick camera rotation active
-/// (Photo Studio `0x60c65eb4`, Gun/Clothing Shop `HUD_SHOP_MENU` / `0xba60039f`, ExtendedShops,
-/// or scripted 3D preview screens). On these screens the game displays `[Mouse/RS] Rotate`
-/// and reads the Right Stick, so mouse motion rotates the camera instead of activating the
-/// 2D `menumouse` cursor or clicking UI buttons.
-pub fn menu_camera_look_active() -> bool {
-    if crate::held_out() || map_active() {
-        return false;
-    }
-    match menu_or_paused() {
-        None | Some("map" | "frontend" | "no_local_player") => false,
-        Some("shop_menu") => true,
-        Some(_) => crate::native_actions::menu_right_stick_active(),
-    }
-}
-
 /// What the mouse is for now: the map, a menu, or the world (also with a
-/// panel of ours open, on a 3D camera-rotation menu, or without the hooks).
+/// panel of ours open, or without the hooks).
 pub fn ui_mode() -> UiMode {
     if !MENUS_ON.load(Ordering::Relaxed) || crate::held_out() {
         return UiMode::None;
     }
     if map_active() {
         return UiMode::Map;
-    }
-    if menu_camera_look_active() {
-        return UiMode::None;
     }
     if menu_or_paused().is_some() { UiMode::Menu } else { UiMode::None }
 }
@@ -1538,7 +1567,7 @@ unsafe fn drag_world_delta(base: usize, cam: u64, step: mm::DragStep) -> Option<
         if to_world(viewport, &pa.0, plane, &mut wa.0) == 0 || to_world(viewport, &pb.0, plane, &mut wb.0) == 0 {
             return None;
         }
-        let k = crate::ways::map_drag() / 2.5;
+        let k = crate::ways::map_drag() / MAP_DRAG_SENS;
         let (dx, dy) = ((wa.0[0] - wb.0[0]) * k, (wa.0[1] - wb.0[1]) * k);
         (dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) && dx.hypot(dy) <= 8_000.0).then_some([dx, dy])
     }
@@ -2361,6 +2390,16 @@ mod tests {
         assert!(!lock.record(us + 3_000, ms, false));
         let (us, ms) = tick(6);
         assert!(!lock.record(us, ms, true));
+    }
+
+    #[test]
+    fn loading_includes_the_front_end_but_not_the_pause_menu_or_gameplay() {
+        use super::loading_screen;
+        assert!(!loading_screen(false, false, true, || panic!("no HUD lookup in gameplay")));
+        for (frontend, system_pause, player) in [(true, false, true), (false, true, true), (false, false, false)] {
+            assert!(loading_screen(frontend, system_pause, player, || false));
+            assert!(!loading_screen(frontend, system_pause, player, || true));
+        }
     }
 
     #[test]

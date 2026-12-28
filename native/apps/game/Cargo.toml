@@ -20,6 +20,9 @@ doctest = false
 name = "rinphetamin-native"
 path = "src/main.rs"
 
+[features]
+pgo-flush = ["rinphetamin-pc/pgo-flush"]
+
 [dependencies]
 blake3.workspace = true
 larp-core.workspace = true

@@ -114,6 +114,11 @@ impl File {
 
 /// The values an option takes, for its comment and for a warning.
 pub(super) fn values(setting: &Setting) -> String {
+    match setting.key {
+        "color_temperature" => return "default, -100% to +100%".into(),
+        "darkening_strength" => return "default, custom, 0% to 100%".into(),
+        _ => {}
+    }
     let numbers: Vec<Option<i64>> = setting
         .choices
         .iter()
@@ -174,7 +179,11 @@ pub(super) fn default_text() -> String {
         for s in SETTINGS.iter().filter(|s| s.page == page && !s.at_launch() && !s.ini_only() && !super::once_chosen(s)) {
             out.push('\n');
             out.push_str(&format!("; {}. {}\n", s.label, s.about));
-            let mut tail = format!("Values: {}. {}", values(s), when(s.when));
+            let timing = match s.key {
+                "path_tracing" | "standalone_rtao" => "Off by default.".to_owned(),
+                _ => when(s.when),
+            };
+            let mut tail = format!("Values: {}. {timing}", values(s));
             if let Some(var) = s.env {
                 tail.push_str(&format!(" {var} wins over it."));
             }

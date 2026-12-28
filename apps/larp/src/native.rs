@@ -29,6 +29,175 @@ mod rr;
 mod saves;
 mod window;
 
+mod preflight {
+    //! Whether a card of this PC can draw what the native program asks of it, before anything is made for it: the same questions as the program's own
+    //! (`native/`'s `render/card.rs`), asked in a process of its own (`tequila native-card`), so that the classic start has no device of ours in it and a
+    //! driver that fails here ends nobody else. From Darner's `native/card.rs` (GPL-3.0-or-later).
+
+    use super::card::{self, NVIDIA};
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use anyhow::{Context, Result, bail};
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::core::Interface;
+
+    const CAN: &str = "card: ";
+    const CANNOT: &str = "no card: ";
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// The card the native program would take, with its driver's version. `Err`: there is none, and what each lacks.
+    pub(super) fn ask(options: card::Options) -> Result<Selected> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut other = Command::new(std::env::current_exe()?);
+        other.arg("native-card").env("LARP_CVV", if options.cvv || card::driver_allowed(std::env::var("LARP_CVV").ok().as_deref()) { "1" } else { "0" }).env_remove("LARP_LOG_FILE").env_remove(card::ADAPTER_LUID)
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+        if let Some(n) = options.adapter {
+            other.env("LARP_ADAPTER", format!("#{n}"));
+        } else {
+            other.env_remove("LARP_ADAPTER");
+        }
+        let mut other = other.spawn().context("asking the graphics card")?;
+        let began = Instant::now();
+        let ended = loop {
+            if let Some(ended) = other.try_wait()? {
+                break ended;
+            }
+            if began.elapsed() > PATIENCE {
+                let _ = other.kill();
+                let _ = other.wait();
+                bail!("the graphics card did not say what it can do within {} s", PATIENCE.as_secs());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut said = String::new();
+        other.stdout.take().context("what the card said")?.read_to_string(&mut said)?;
+        read(&said).unwrap_or_else(|| bail!("the graphics card could not be asked ({ended})"))
+    }
+
+    /// What the answer ends with: the kind of card its programs are made for (`larp_pack::Card`, in one word).
+    const KIND: &str = ", programs for ";
+
+    /// The kind of card in what [`ask`] says.
+    pub(super) fn kind(card: &str) -> &str {
+        card.rsplit_once(KIND).map_or("", |c| c.1)
+    }
+
+    /// The kind of a card, as `larp_pack::Card` reads and writes it: its maker, the most lanes of a wave it runs, and what else the translator asks of a
+    /// card (`larp-gpu`'s `host.rs` tells it the same for the classic renderer).
+    fn kind_of(said: &DXGI_ADAPTER_DESC1, name: &str, device: &ID3D12Device, traces: bool) -> String {
+        let mut waves = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+        // SAFETY: a structure of the size the query writes. Where the device does not know it, it stays at nought.
+        let known = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut waves).cast(), size_of_val(&waves) as u32) }.is_ok();
+        let mut small = D3D12_FEATURE_DATA_D3D12_OPTIONS4::default();
+        // SAFETY: as above.
+        let _ = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS4, (&raw mut small).cast(), size_of_val(&small) as u32) };
+        let (nvidia, amd) = (said.VendorId == NVIDIA, said.VendorId == 0x1002);
+        let maker = if nvidia { "nvidia" } else if amd { "amd" } else { "other" };
+        let mut kind = format!("{maker}-{}", if known { waves.WaveLaneCountMax } else { 32 });
+        let also = [
+            (small.Native16BitShaderOpsSupported.as_bool(), "+half"),
+            (larp_gpu::is_blackwell_adapter(nvidia, name), "+blackwell"),
+            (amd && larp_shader::emit::rdna2_device(said.DeviceId), "+rdna2"),
+            (said.VendorId == 0x1002 && matches!(said.DeviceId, 0x7550 | 0x7590), "+rx9000"),
+            (larp_gpu::on_wine(), "+wine"),
+            // Darner f45d664 (GPL-3.0-or-later). Keep existing DXR pack identities.
+            (!traces, "+without-rays"),
+        ];
+        also.iter().filter(|(is, _)| *is).for_each(|(_, word)| kind += word);
+        kind
+    }
+
+    /// Keep the boot-local identity and upload path out of the persistent preparation stamp.
+    #[derive(Debug)]
+    pub(super) struct Selected {
+        pub(super) luid: u64,
+        pub(super) description: String,
+        pub(super) upload: String,
+    }
+
+    fn read(said: &str) -> Option<Result<Selected>> {
+        let parse = |card: &str| {
+            let mut parts = card.splitn(3, '\t');
+            let id = parts.next().context("missing adapter LUID")?;
+            Ok(Selected {
+                luid: card::parse_luid(id).map_err(anyhow::Error::msg)?,
+                upload: parts.next().context("missing upload path")?.to_owned(),
+                description: parts.next().context("missing card description")?.to_owned(),
+            })
+        };
+        said.lines().find_map(|line| {
+            let can = line.strip_prefix(CAN).map(parse);
+            can.or_else(|| line.strip_prefix(CANNOT).map(|why| Err(anyhow::anyhow!("{}", why.trim()))))
+        })
+    }
+
+    pub(super) fn look() -> String {
+        match find() {
+            Ok(card) => format!("{CAN}{:016x}\t{}\t{}", card.luid, card.upload, card.description),
+            Err(why) => format!("{CANNOT}{why}"),
+        }
+    }
+
+    fn find() -> Result<Selected, String> {
+        let mut refused = Vec::new();
+        card::ask_windows();
+        let options = card::options("", std::env::var("LARP_CVV").ok().as_deref(), std::env::var("LARP_ADAPTER").ok().as_deref());
+        for (adapter, said) in card::in_turn(options.adapter)? {
+            let name = card::name_of(&said);
+            let luid = card::luid(said.AdapterLuid);
+            let mut device: Option<ID3D12Device> = None;
+            // SAFETY: a live hardware adapter and room for one device.
+            let made = unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device) };
+            let Some(device) = made.ok().and(device) else {
+                refused.push(format!("{name} (LUID {luid:016x}) makes no Direct3D 12 device"));
+                continue;
+            };
+            let (can, upload) = match card::check(&device, &said, options.cvv) {
+                Ok(found) => found,
+                Err(why) => {
+                    refused.push(format!("{name} (LUID {luid:016x}) {why}"));
+                    continue;
+                }
+            };
+            // SAFETY: a plain query on the same adapter.
+            let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0) as u64;
+            let version: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
+            let description = format!("{name}, driver {}{KIND}{}", version.join("."), kind_of(&said, &name, &device, can.traces()));
+            return Ok(Selected { luid, description, upload: upload.description() });
+        }
+        Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_answer_comes_through_among_other_lines() {
+            let selected = read("D3D12 runtime: x\ncard: fedcba9800000012\tWindows GPU_UPLOAD\tCard 1, driver 32.0, programs for amd-64\r\n").unwrap().unwrap();
+            assert_eq!(selected.luid, 0xfedc_ba98_0000_0012);
+            assert_eq!(selected.description, "Card 1, driver 32.0, programs for amd-64");
+            assert_eq!(kind(&selected.description), "amd-64");
+            assert!(read("card: 2\tx\tGPU").unwrap().is_err());
+            assert!(read("card: 0011223344556677").unwrap().is_err());
+            assert_eq!(read("no card: Card 1 lacks mesh shaders\n").unwrap().unwrap_err().to_string(), "Card 1 lacks mesh shaders");
+            assert!(read("").is_none());
+            assert_eq!((kind("Card 1, driver 32.0, programs for amd-64"), kind("Card 1")), ("amd-64", ""));
+            // (Whatever this PC has: an answer, not a crash.)
+            assert!(read(&look()).is_some());
+            #[cfg(feature = "native-pack")]
+            for kind in ["nvidia-32+half", "nvidia-32+half+without-rays", "amd-64+half+rdna2", "other-16"] {
+                assert_eq!(kind.parse::<larp_pack::Card>().unwrap().to_string(), kind);
+            }
+        }
+    }
+}
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -54,7 +223,7 @@ enum Engine {
 const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 /// Its file.
 const GAME: &str = "game_scarlett_master.exe";
-/// The program made: NVIDIA's profile, which `tequila nvprofile` sets, goes by this name.
+/// The program made: NVIDIA's profile, which `rinphetamin nvprofile` sets, goes by this name.
 const PROGRAM: &str = "rinphetamin.exe";
 /// What the program's log says once all of ours is in place, and how long a start may take to get there.
 const BEGINS: &str = "everything is in place; the game begins";
@@ -68,6 +237,16 @@ const PROGRAMS: u64 = 512 << 20;
 /// So much of a disk is left alone unless the player says otherwise ([`spare`]).
 const SPARE: u64 = 4 << 30;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Puts Microsoft's Direct3D runtime beside `tequila.exe` where it is missing ([`parts::own_runtime`]). What goes wrong is said, and Windows decides.
+pub(crate) fn own_runtime() {
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+    match beside.as_deref().map(parts::own_runtime) {
+        Some(Ok(true)) => tracing::info!("Direct3D: D3D12\\D3D12Core.dll was missing beside tequila.exe, or another version, and is there now"),
+        Some(Err(why)) => tracing::warn!("Direct3D: D3D12\\D3D12Core.dll beside tequila.exe: {why:#}"),
+        _ => {}
+    }
+}
 
 /// What `tequila run` was given.
 pub(crate) struct Run<'a> {
@@ -92,50 +271,76 @@ static MAKING: Look = Look {
     title: "Preparing the game",
     about: "Made once from your own game files. It all stays on this PC.",
     play: "Start classic",
-    play_about: "Please wait for 100% completion so the game runs smoothly from frame one. Progress is saved if canceled.",
-    allow_skip: false,
-    done_line: "The game is starting\u{2026}",
+    play_about: "Start classic keeps what is made and starts the classic version this time.",
 };
 /// The same where no list of pipelines is there yet.
 static MAKING_FIRST: Look = Look {
     title: "Preparing the game",
-    about: "Made once from your own game files. It all stays on this PC.",
+    about: "Made once from your own game files. This first session may stutter; later ones less.",
     play: "Start classic",
-    play_about: "Please wait for 100% completion so the game runs smoothly from frame one. Progress is saved if canceled.",
-    allow_skip: false,
-    done_line: "The game is starting\u{2026}",
+    play_about: "Start classic keeps what is made and starts the classic version this time.",
 };
-/// The same where a file of an earlier build is there, which will do.
+/// The same where a file of an earlier Tequila is there, which will do.
 static UPDATING: Look = Look {
     title: "Preparing the game",
-    about: "The game's shaders here were made by another R&S Studio build. This one makes its own.",
+    about: "The game's shaders here were made by another Tequila. This one makes its own.",
     play: "Play now",
-    play_about: "Updating shaders once so gameplay stays smooth without opening stutter. Progress is saved if canceled.",
-    allow_skip: false,
-    done_line: "The game is starting\u{2026}",
+    play_about: "Play now keeps what is made and uses the old shaders; the next start goes on.",
 };
 static PREPARING: Look = Look {
     title: "Preparing the game",
-    about: "Compiling every shader and D3D12 pipeline once so gameplay starts smooth without intro lag.",
+    about: "Built once, so the game does not stop to make them while you play.",
     play: "Play now",
-    play_about: "Please wait for 100% completion before playing. Progress is saved automatically if canceled.",
-    allow_skip: false,
-    done_line: "Warming GPU shader cache\u{2026}",
+    play_about: "Play now keeps what is built; the rest is built after you close the game.",
 };
-static PREPARING_ONLY: Look = Look {
-    title: "Preparing shaders & pipelines",
-    about: "Verifying and compiling every shader and D3D12 pipeline for your GPU so gameplay starts smooth from frame one.",
+
+/// Standalone shader/pipeline preparation (without launching the game afterward).
+static PREPARE_MAKING: Look = Look {
+    title: "Preparing native shaders",
+    about: "Made once from your own game files. It all stays on this PC.",
     play: "",
-    play_about: "Wait for 100% completion. Progress is saved automatically if canceled.",
-    allow_skip: false,
-    done_line: "Shader & pipeline preparation complete",
+    play_about: "",
 };
+static PREPARE_PIPELINES: Look = Look {
+    title: "Preparing native shaders",
+    about: "Built once, so the game does not stop to make them while you play.",
+    play: "",
+    play_about: "",
+};
+
+// Native preparation from Ememas07/tequila (GPL-3.0-or-later). Share the preflight,
+// adapter identity, build checks and pipeline job with Play, but never start a game.
+#[derive(Clone, Copy)]
+enum Action {
+    Play,
+    Prepare(Option<usize>),
+}
+
+pub(crate) fn prepare_shaders(paths: &[PathBuf], jobs: Option<usize>) -> Result<()> {
+    let config = larp_core::Config::load()?;
+    let game = resolve_game_exe(paths, config.game_dir.as_deref())?;
+    let run = Run { game: &game, series_s: false, stream_budget: None, card_budget: None, arguments: &[] };
+    let result = choose(&run, &config, Action::Prepare(jobs));
+    window::clear_embed();
+    match result? {
+        Start::Over(0) => Ok(()),
+        _ => bail!("native shader preparation did not finish"),
+    }
+}
+
+fn resolve_game_exe(paths: &[PathBuf], fallback_dir: Option<&Path>) -> Result<PathBuf> {
+    match paths.first() {
+        Some(path) if path.is_file() => Ok(path.clone()),
+        Some(path) => Ok(path.join(GAME)),
+        None => Ok(fallback_dir.context("no game folder given and LARP_GAME_DIR is not set")?.join(GAME)),
+    }
+}
 
 /// Starts the game's Windows program and stays until the game is over, or says why the classic version starts.
 pub(crate) fn start(run: &Run) -> Start {
     // (The classic version begins anew by itself, and stays what it is.)
     let anew = std::env::var_os("LARP_RELAUNCHED_FROM").is_some();
-    let came = if anew { Ok(Start::Classic) } else { choose(run) };
+    let came = if anew { Ok(Start::Classic) } else { larp_core::Config::load().and_then(|config| choose(run, &config, Action::Play)) };
     match came {
         Ok(Start::Over(code)) => return Start::Over(code),
         Ok(Start::Classic) => {}
@@ -149,31 +354,34 @@ pub(crate) fn start(run: &Run) -> Start {
     Start::Classic
 }
 
-fn choose(run: &Run) -> Result<Start> {
-    let beside = std::env::current_exe()?.parent().context("the folder of rinphetamin.exe")?.to_owned();
+fn choose(run: &Run, config: &larp_core::Config, action: Action) -> Result<Start> {
+    let beside = std::env::current_exe()?.parent().context("the folder of tequila.exe")?.to_owned();
     let folder = beside.join("native");
     // (Also before a classic start: what goes on behind the last game would take the card and the processor from this one.)
     prepare::stop_later(&folder);
-    let config = larp_core::Config::load()?;
     let title = run.game.parent().context("the game's folder")?;
-    let settings = crate::translate::settings_path(&config, &[title.to_owned()]);
+    let settings = crate::translate::settings_path(config, &[title.to_owned()]);
     let menu = settings.with_file_name("menu_style.ini");
-    if chosen(std::env::var(ENGINE).ok().as_deref(), kept(&menu, "engine").as_deref()) == Engine::Classic {
+    let standalone = matches!(action, Action::Prepare(_));
+    if !standalone && chosen(std::env::var(ENGINE).ok().as_deref(), kept(&menu, "engine").as_deref()) == Engine::Classic {
         return Ok(Start::Classic);
     }
     if parts::PARTS.is_empty() && !folder.is_dir() {
-        bail!("this rinphetamin.exe does not carry it, and there is no {}", folder.display());
+        bail!("this tequila.exe does not carry it, and there is no {}", folder.display());
     }
     println!("engine         native");
     let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));
-    let threads = threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref());
-    let cvv = !is_off(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
+    let threads = match action {
+        Action::Prepare(Some(n)) if n > 0 => n.max(2),
+        _ => threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref()),
+    };
+    let options = card::options(&settings_text(&settings), std::env::var("LARP_CVV").ok().as_deref(), std::env::var("LARP_ADAPTER").ok().as_deref());
     let own = std::env::var_os("LARP_LOG_FILE").map(PathBuf::from).filter(|log| log.is_absolute());
     let logs = Logs { log: log_beside(own.as_deref().unwrap_or(&settings.with_file_name("logs").join("rinphetamin.log"))), said_here: own.is_none() };
-    let start = Native { run, title, beside: &beside, folder: &folder, logs: &logs, config: &config, threads, cvv };
-    match start.go() {
+    let start = Native { run, title, beside: &beside, folder: &folder, logs: &logs, config, threads, options };
+    match start.go(standalone) {
         // (Two games would write over each other's saves.)
-        Err(why) if runs(&folder.join(PROGRAM)) => {
+        Err(why) if !standalone && runs(&folder.join(PROGRAM)) => {
             println!("native         the game is running already ({why:#})");
             Ok(Start::Over(1))
         }
@@ -207,8 +415,21 @@ fn threads(asked: Option<&str>) -> usize {
     }
 }
 
-fn is_off(said: Option<&str>) -> bool {
-    said.is_some_and(|said| matches!(said.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"))
+fn settings_text(path: &Path) -> String {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return String::new(),
+        Err(e) => {
+            tracing::warn!("could not read {}: {e}", path.display());
+            return String::new();
+        }
+    };
+    let wide = |read: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks().0.iter().map(|&pair| read(pair)).collect::<Vec<_>>());
+    match bytes[..] {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        _ => String::from_utf8_lossy(&bytes).into_owned(),
+    }
 }
 
 /// Where the native program writes its log.
@@ -233,29 +454,36 @@ struct Native<'a> {
     logs: &'a Logs,
     config: &'a larp_core::Config,
     threads: usize,
-    cvv: bool,
+    options: card::Options,
 }
 
 impl Native<'_> {
-    fn go(&self) -> Result<Start> {
+    fn go(&self, standalone: bool) -> Result<Start> {
         let (game, folder, config) = (self.run.game, self.folder, self.config);
         let program = folder.join(PROGRAM);
         let build = blake3::hash(&std::fs::read(game).with_context(|| format!("reading {}", game.display()))?).to_hex();
         if build.as_str() != BUILD {
             bail!("this is another version of the game than the native program is for (its BLAKE3 is {build})");
         }
-        let card = card::ask(self.cvv)?;
-        println!("native         {card}");
+        let preflight::Selected { luid, description: card, upload } = preflight::ask(self.options)?;
+        println!("native         {card}, LUID {luid:016x}, {upload}");
         // (Its programs are made for one kind of card, and again when another is put in.)
-        let made_for = format!("{build} {}", card::kind(&card));
-        let by = made_by(card::kind(&card));
+        let made_for = format!("{build} {}", preflight::kind(&card));
+        let by = made_by(preflight::kind(&card));
         let source = making::Source { build: &made_for, by: &by };
         let logs = self.logs.log.parent().context("the log's folder")?;
         std::fs::create_dir_all(logs).with_context(|| format!("making {}", logs.display()))?;
         let log = Some(self.logs.log.with_file_name(format!("{}-pipelines.log", self.logs.log.file_stem().unwrap_or_default().to_string_lossy())));
         let job = prepare::Job { program: program.clone(), threads: self.threads, log, card, cache: config.cache_dir.clone() };
         let mut steps = 0;
-        if !runs(&program) {
+        let game_running = || -> Result<bool> {
+            let running = runs(&program);
+            if standalone && running {
+                bail!("the native game is running, close it before preparing shaders");
+            }
+            Ok(running)
+        };
+        if !game_running()? {
             let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
             std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
             room_for(folder, PROGRAMS, "its programs")?;
@@ -269,7 +497,7 @@ impl Native<'_> {
                 println!("native         Windows lacks {}: the game's own go beside its program", put.join(", "));
             }
             make_list(folder, game, &list::lists_in(&config.cache_dir.join("pipelines")));
-            match make(game, folder, &source, &job)? {
+            match make(game, folder, &source, &job, standalone)? {
                 Next::On(made) => steps = made,
                 Next::Skip => {
                     window::clear_embed();
@@ -285,20 +513,27 @@ impl Native<'_> {
         }
         // What is not compiled before play: whether it is made behind the game.
         let mut later = None;
-        if !runs(&program) && !job.is_done() {
+        if !game_running()? && !job.is_done() {
             // (Before a first session only what needs no list is made.)
             let first = !job.has_list();
             later = Some(first);
-            if first {
+            if first && standalone {
+                println!("native         preparing compute pipelines now. Further pipelines become available after the first session.");
+            } else if first {
                 println!("native         no list of the game's pipelines yet: those of compute are made before play, the rest when the game is closed; this first session may stutter");
             }
             if let Some(why) = job.no_room() {
+                if standalone {
+                    bail!("pipelines cannot be prepared: {why}");
+                }
                 println!("native         pipelines are not made before play: {why}");
             } else {
                 let mut other = job.command("native-prepare")?;
-                self.around(&mut other);
-                match window::show(other, &PREPARING, (steps, 0)) {
+                self.around(&mut other, luid);
+                let look = if standalone { &PREPARE_PIPELINES } else { &PREPARING };
+                match window::show(other, look, (steps, 0)) {
                     Outcome::Finished(Ok(ended)) if ended.success() => later = first.then_some(true),
+                    Outcome::Finished(ended) if standalone => bail!("not every pipeline was made: {}", failed(ended)),
                     Outcome::Finished(ended) => println!("native         not every pipeline was made before play: {}", failed(ended)),
                     Outcome::PlayNow => later = Some(true),
                     Outcome::Quit => {
@@ -308,7 +543,11 @@ impl Native<'_> {
                 }
             }
         }
-        self.play(&program, &job, later)
+        if standalone {
+            println!("native         shader preparation finished");
+            return Ok(Start::Over(0));
+        }
+        self.play(&program, &job, later, luid)
     }
 
     /// The game's Windows program, from the player's copy of the game.
@@ -324,8 +563,9 @@ impl Native<'_> {
     }
 
     /// Where everything is, for whatever runs the game's program: the same folders as this process has, by whichever way it found them.
-    fn around(&self, run: &mut Command) {
+    fn around(&self, run: &mut Command, luid: u64) {
         run.current_dir(self.folder)
+            .env(card::ADAPTER_LUID, format!("{luid:016x}"))
             .env("LARP_GAME_DIR", self.title)
             .env("LARP_DATA_DIR", &self.config.data_dir)
             .env("LARP_CACHE_DIR", &self.config.cache_dir);
@@ -356,9 +596,9 @@ impl Native<'_> {
         }
     }
 
-    fn play(&self, program: &Path, job: &prepare::Job, later: Option<bool>) -> Result<Start> {
+    fn play(&self, program: &Path, job: &prepare::Job, later: Option<bool>, luid: u64) -> Result<Start> {
         let mut run = Command::new(program);
-        self.around(&mut run);
+        self.around(&mut run, luid);
         // (What it was started by is settled. Left there, its menu could not choose another one for the next start.)
         run.args(self.run.arguments).env_remove(ENGINE);
         if later.is_some() && std::env::var_os("LARP_PC_RENDER_PREPARE").is_none() {
@@ -375,6 +615,9 @@ impl Native<'_> {
         tether.tie(&mut run);
         let mut running = run.spawn().with_context(|| format!("starting {}", program.display()))?;
         println!("native         {} (its log: {})", program.display(), log.display());
+        if self.beside.join("dxgi.dll").is_file() && !self.folder.join("dxgi.dll").is_file() {
+            println!("native         For Native mode, install ReShade or other DXGI overlays directly to {} (DirectX 12).", program.display());
+        }
         let code = match watch(&mut running, &log)? {
             Watched::Runs => tether.follow(running, program)?,
             Watched::Over => 0,
@@ -386,7 +629,7 @@ impl Native<'_> {
         }
         if later == Some(true) {
             let mut other = job.command("native-later")?;
-            self.around(&mut other);
+            self.around(&mut other, luid);
             follow::keep_our_output();
             match prepare::alone(&mut other).spawn() {
                 Ok(_) => println!("native         pipelines go on being made now that the game is closed"),
@@ -396,88 +639,6 @@ impl Native<'_> {
         println!("title exited with {code}");
         Ok(Start::Over(code))
     }
-
-    /// Runs full Native PC shader pack + D3D12 pipeline preparation without launching the game.
-    /// Invoked by `rinphetamin.exe native-prepare-all <game_exe>` (e.g. Launcher "Prepare Shaders" button).
-    fn prepare_only(&self) -> Result<i32> {
-        let (game, folder, config) = (self.run.game, self.folder, self.config);
-        let program = folder.join(PROGRAM);
-        if runs(&program) {
-            bail!("the game is running already; close it before preparing shaders");
-        }
-        let build = blake3::hash(&std::fs::read(game).with_context(|| format!("reading {}", game.display()))?).to_hex();
-        if build.as_str() != BUILD {
-            bail!("this is another version of the game than the native program is for (its BLAKE3 is {build})");
-        }
-        let card = card::ask(self.cvv)?;
-        println!("native         {card}");
-        let made_for = format!("{build} {}", card::kind(&card));
-        let by = made_by(card::kind(&card));
-        let source = making::Source { build: &made_for, by: &by };
-        let logs = self.logs.log.parent().context("the log's folder")?;
-        std::fs::create_dir_all(logs).with_context(|| format!("making {}", logs.display()))?;
-        let log = Some(self.logs.log.with_file_name(format!("{}-pipelines.log", self.logs.log.file_stem().unwrap_or_default().to_string_lossy())));
-        let job = prepare::Job { program: program.clone(), threads: self.threads, log, card, cache: config.cache_dir.clone() };
-        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
-        std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
-        room_for(folder, PROGRAMS, "its programs")?;
-        let written = parts::write(folder, parts::PARTS)?;
-        if !written.is_empty() {
-            println!("native         wrote {} to {}", written.join(", "), folder.display());
-        }
-        parts::runtime(folder, self.beside)?;
-        let put = parts::cpp_runtime(folder, self.title, &system)?;
-        if !put.is_empty() {
-            println!("native         Windows lacks {}: the game's own go beside its program", put.join(", "));
-        }
-        make_list(folder, game, &list::lists_in(&config.cache_dir.join("pipelines")));
-        let steps = match make(game, folder, &source, &job)? {
-            Next::On(made) => made,
-            Next::Skip | Next::Quit => {
-                window::clear_embed();
-                return Ok(0);
-            }
-        };
-        self.make_program(&program)?;
-        if let Some(why) = job.no_room() {
-            bail!("{why}");
-        }
-        let mut other = job.command("native-prepare")?;
-        self.around(&mut other);
-        match window::show(other, &PREPARING_ONLY, (steps, 0)) {
-            Outcome::Finished(Ok(ended)) if ended.success() => {
-                println!("native         full shader and pipeline preparation finished");
-                Ok(0)
-            }
-            Outcome::Finished(ended) => bail!("not every pipeline was compiled: {}", failed(ended)),
-            Outcome::PlayNow | Outcome::Quit => {
-                window::clear_embed();
-                Ok(0)
-            }
-        }
-    }
-}
-
-fn run_prepare_only(game: &Path) -> Result<i32> {
-    let beside = std::env::current_exe()?.parent().context("the folder of rinphetamin.exe")?.to_owned();
-    let folder = beside.join("native");
-    prepare::stop_later(&folder);
-    let config = larp_core::Config::load()?;
-    let title = game.parent().context("the game's folder")?;
-    let settings = crate::translate::settings_path(&config, &[title.to_owned()]);
-    let menu = settings.with_file_name("menu_style.ini");
-    if parts::PARTS.is_empty() && !folder.is_dir() {
-        bail!("this rinphetamin.exe does not carry native files, and there is no {}", folder.display());
-    }
-    println!("engine         native (prepare-all)");
-    let asked = |variable: &str, file: &Path, key: &str| std::env::var(variable).ok().filter(|v| !v.trim().is_empty()).or_else(|| kept(file, key));
-    let threads = threads(asked("LARP_PRELOAD_JOBS", &menu, "preload_workers").as_deref());
-    let cvv = !is_off(asked("LARP_CVV", &settings, "nvapi_cvv").as_deref());
-    let own = std::env::var_os("LARP_LOG_FILE").map(PathBuf::from).filter(|log| log.is_absolute());
-    let logs = Logs { log: log_beside(own.as_deref().unwrap_or(&settings.with_file_name("logs").join("rinphetamin.log"))), said_here: own.is_none() };
-    let run = Run { game, series_s: false, stream_budget: None, card_budget: None, arguments: &[] };
-    let native = Native { run: &run, title, beside: &beside, folder: &folder, logs: &logs, config: &config, threads, cvv };
-    native.prepare_only()
 }
 
 /// The logs of the last session's further starts (`x-again2.log`) go with the first one's, which this session writes anew.
@@ -554,12 +715,12 @@ fn make_list(folder: &Path, game: &Path, from: &[PathBuf]) {
 
 /// Has the files made that are missing or of another version, in a process of its own, with the window. Those of an earlier Tequila are used where the
 /// new ones cannot be made, or the player does not want to wait for them.
-fn make(game: &Path, folder: &Path, source: &making::Source, job: &prepare::Job) -> Result<Next> {
+fn make(game: &Path, folder: &Path, source: &making::Source, job: &prepare::Job, standalone: bool) -> Result<Next> {
     let missing = making::missing(folder, source, &making::STEPS);
     if missing.is_empty() {
         return Ok(Next::On(0));
     }
-    let will_do = making::will_do(folder, source, &making::STEPS);
+    let will_do = !standalone && making::will_do(folder, source, &making::STEPS);
     let names = missing.iter().map(|step| step.file).collect::<Vec<_>>().join(", ");
     if let Err(why) = making::can(folder, source, &missing) {
         if !will_do {
@@ -571,7 +732,9 @@ fn make(game: &Path, folder: &Path, source: &making::Source, job: &prepare::Job)
     println!("native         made from the game's files now{}: {names}", if will_do { ", for it is of an earlier Tequila" } else { "" });
     let mut other = Command::new(std::env::current_exe()?);
     other.arg("native-make").args([game, folder]).args([source.build, source.by]);
-    let look = if will_do {
+    let look = if standalone {
+        &PREPARE_MAKING
+    } else if will_do {
         &UPDATING
     } else if job.has_list() {
         &MAKING
@@ -586,6 +749,7 @@ fn make(game: &Path, folder: &Path, source: &making::Source, job: &prepare::Job)
             Next::On(0)
         }
         Outcome::Finished(ended) => bail!("the files were not made: {}", failed(ended)),
+        Outcome::PlayNow if standalone => Next::Quit,
         Outcome::PlayNow if will_do => Next::On(0),
         Outcome::PlayNow => Next::Skip,
         Outcome::Quit => Next::Quit,
@@ -623,16 +787,34 @@ fn runs(program: &Path) -> bool {
     std::fs::OpenOptions::new().write(true).open(program).is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
 }
 
+/// The classic version's switch for its own translations. In the environment of a player's Windows it reached the maker of the pack too, which then
+/// left out our own versions of programs without a word, and with them a form Max Ray Tracing cannot do without.
+const CLASSICS_SWITCH: &str = "LARP_PROMOTE_BINDINGS";
+
+/// The pack is made, and named, as if that were not set. (So one that was made with it is made again.)
+fn without_classics_switch() -> bool {
+    let set = std::env::var_os(CLASSICS_SWITCH).is_some();
+    if set {
+        // SAFETY: only this thread runs yet that reads or writes the environment.
+        unsafe { std::env::remove_var(CLASSICS_SWITCH) };
+    }
+    set
+}
+
 /// What a start has done in a process of its own (`tequila native-...`, not for players): its exit code. `None`: this process is something else.
 pub(crate) fn helper() -> Option<i32> {
     let mut given = std::env::args_os().skip(1);
     let what = given.next()?;
     let what = what.to_str().filter(|what| what.starts_with("native-"))?.to_owned();
     let given: Vec<PathBuf> = given.map(PathBuf::from).collect();
+    let dropped = matches!(&*what, "native-by" | "native-make") && without_classics_switch();
     larp_core::logging::init();
+    if dropped {
+        tracing::info!("{CLASSICS_SWITCH} is for the classic version: the native version's shaders are made without it");
+    }
     let came = match (&*what, &given[..]) {
         ("native-card", []) => {
-            println!("{}", card::look());
+            println!("{}", preflight::look());
             Ok(0)
         }
         #[cfg(feature = "native-pack")]
@@ -645,7 +827,6 @@ pub(crate) fn helper() -> Option<i32> {
             making::all(game, folder, &source, &making::STEPS).map(|()| 0)
         }
         ("native-prepare", job) => prepare::Job::read(job).and_then(|job| job.before_play()),
-        ("native-prepare-all", [game]) => run_prepare_only(game),
         ("native-later", job) => prepare::Job::read(job).and_then(|job| job.behind_the_game()),
         _ => return None,
     };
@@ -745,6 +926,18 @@ mod tests {
     }
 
     #[test]
+    fn standalone_preparation_accepts_the_game_its_folder_or_config_without_a_play_action() {
+        let folder = Scratch::new("prepare-native");
+        let game = folder.0.join(GAME);
+        std::fs::write(&game, []).unwrap();
+        assert_eq!(resolve_game_exe(std::slice::from_ref(&game), None).unwrap(), game);
+        assert_eq!(resolve_game_exe(std::slice::from_ref(&folder.0), None).unwrap(), game);
+        assert_eq!(resolve_game_exe(&[], Some(&folder.0)).unwrap(), game);
+        assert!(resolve_game_exe(&[], None).is_err());
+        assert!(PREPARE_MAKING.play.is_empty() && PREPARE_PIPELINES.play.is_empty());
+    }
+
+    #[test]
     fn the_environment_goes_before_the_menu_and_the_default_comes_last() {
         use Engine::*;
         assert_eq!(chosen(None, None), DEFAULT);
@@ -764,9 +957,23 @@ mod tests {
     }
 
     #[test]
+    fn preflight_reads_the_profile_without_changing_it() {
+        let at = Scratch::new("card-options");
+        let file = at.0.join("settings.ini");
+        assert_eq!(settings_text(&file), "");
+        assert!(!file.exists());
+        let text = "\u{feff}adapter = #2\r\nnvapi_cvv = on ; opt in\r\n";
+        for bytes in [text.as_bytes().to_vec(), text.encode_utf16().flat_map(u16::to_le_bytes).collect(), text.encode_utf16().flat_map(u16::to_be_bytes).collect()] {
+            std::fs::write(&file, &bytes).unwrap();
+            assert_eq!(card::options(&settings_text(&file), None, None), card::Options { cvv: true, adapter: Some(2) });
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        }
+    }
+
+    #[test]
     fn one_worker_is_not_taken_for_all_of_them() {
         assert_eq!([None, Some(""), Some("0"), Some("1"), Some("8")].map(threads), [1, 1, 1, 2, 8]);
-        assert_eq!([None, Some("default"), Some("off"), Some("0"), Some("On"), Some("1")].map(is_off), [false, false, true, true, false, false]);
+        assert_eq!([None, Some("default"), Some("off"), Some("On"), Some("1")].map(|v| card::options("", v, None).cvv), [false, false, false, true, true]);
     }
 
     #[test]
@@ -776,14 +983,16 @@ mod tests {
         let config = larp_core::Config { game_dir: None, cache_dir: at.0.join("cache"), data_dir: at.0.join("data") };
         let run = Run { game: &at.0.join("game").join(GAME), series_s: true, stream_budget: Some(3000), card_budget: None, arguments: &[] };
         let (title, folder) = (at.0.join("game"), at.0.join("native"));
-        let logs = Logs { log: log_beside(&at.0.join("rinphetamin.log")), said_here: false };
-        assert_eq!(logs.log, at.0.join("rinphetamin-native.log"));
-        let native = Native { run: &run, title: &title, beside: &at.0, folder: &folder, logs: &logs, config: &config, threads: 1, cvv: false };
+        let logs = Logs { log: log_beside(&at.0.join("tequila.log")), said_here: false };
+        assert_eq!(logs.log, at.0.join("tequila-native.log"));
+        let native = Native { run: &run, title: &title, beside: &at.0, folder: &folder, logs: &logs, config: &config, threads: 1, options: card::Options::default() };
         let mut command = Command::new("x");
-        native.around(&mut command);
+        native.around(&mut command, 0xfedc_ba98_0000_0012);
         let of = |name: &str| command.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| Some(PathBuf::from(v?)));
         assert_eq!((of("LARP_GAME_DIR"), of("LARP_DATA_DIR"), of("LARP_CACHE_DIR")), (Some(title.clone()), Some(at.0.join("data")), Some(at.0.join("cache"))));
         assert_eq!(command.get_current_dir(), Some(&*folder));
+        assert_eq!(of(card::ADAPTER_LUID), Some("fedcba9800000012".into()));
+        assert_eq!(of("LARP_PC_RENDER_SHARED"), None);
         if ["LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_CONSOLE", "LARP_STREAM_BUDGET_MB"].iter().all(|name| std::env::var_os(name).is_none()) {
             assert_eq!((of("LARP_DLSS_PATH"), of("LARP_FSR_PATH")), (Some(at.0.join("dlss")), None));
             assert_eq!((of("LARP_CONSOLE"), of("LARP_STREAM_BUDGET_MB"), of("LARP_CARD_BUDGET_MB")), (Some("series-s".into()), Some("3000".into()), None));
@@ -804,8 +1013,8 @@ mod tests {
 
     #[test]
     fn a_classic_start_asked_for_in_the_game_is_a_run() {
-        let own = ["rinphetamin.exe", "-skipToIIS"].map(OsString::from).to_vec();
-        assert_eq!(classic_arguments(own, "g.exe".into()), ["rinphetamin.exe", "run", "g.exe", "--execute", "--", "-skipToIIS"].map(OsString::from));
+        let own = ["tequila.exe", "-skipToIIS"].map(OsString::from).to_vec();
+        assert_eq!(classic_arguments(own, "g.exe".into()), ["tequila.exe", "run", "g.exe", "--execute", "--", "-skipToIIS"].map(OsString::from));
     }
 
     #[test]

@@ -1,18 +1,26 @@
 //! What is changed in the engine itself, apart from the functions that reached for the console (those are [`crate::render`]'s, [`crate::system`]'s
 //! and the sound's): mistakes of its own that a PC brings out, sizes it has for one screen only, and what the player's settings ask of it.
 //!
-//! All of it is of one build of the game. Every change compares the bytes it replaces first; one that does not fit stops the start, for then the
-//! program is not the one these tables are of.
+//! Every change checks the bytes it replaces in the verified retail image. Optional fixes
+//! warn and leave the original code in place on mismatch. A failed rollback stops startup.
 use std::sync::atomic::AtomicUsize;
 
 use larp_game::hooks::{Function, Hooks};
 
+mod audio_cmd_ring;
+mod beside;
 pub mod budget;
+mod buffer_deadline;
+mod bvh_pool;
+pub mod color_filter;
 mod crashguard;
 pub mod crowds;
+mod csm_tuning;
 pub mod cutscene_bars;
 pub mod draw_distance;
 pub mod effects;
+mod far_objects;
+pub(crate) mod finer;
 pub mod first_person;
 mod futex;
 mod guards;
@@ -25,15 +33,20 @@ mod lock_retry;
 mod node_lock;
 mod node_wait;
 pub(crate) mod jobs;
+pub(crate) mod object_room;
 pub(crate) mod order;
+mod patch_pair;
+mod phone_exposure;
 pub mod placement;
 mod poolfull;
 #[cfg(test)]
 pub(crate) mod program_tests;
+pub(crate) mod pt;
 pub mod rain;
 mod rain_range;
 mod ranges;
 mod raw_reflections;
+mod ray_scene;
 mod record32;
 mod record_guard;
 mod record_room;
@@ -42,6 +55,7 @@ pub mod shapes;
 mod small;
 mod spins;
 mod split;
+mod steady_areas;
 mod tables;
 mod textures;
 pub mod threads;
@@ -54,11 +68,18 @@ pub mod view_angle;
 mod view_guard;
 mod view_watch;
 mod watchdog_table;
+mod water_order;
 mod weather;
 mod weathers;
 pub mod wide;
 
 pub use small::leave_out_levels;
+
+/// Optional retail fixes apply by default. Explicit switch values use the same
+/// vocabulary and diagnostics as the rest of Native.
+fn enabled(name: &str) -> bool {
+    std::env::var_os(name).is_none() || larp_core::switch::on(name)
+}
 
 /// Where the engine has its functions and data.
 pub fn places() -> Result<&'static Hooks, String> {
@@ -105,6 +126,9 @@ pub(crate) fn thread_block() -> usize {
 /// # Safety
 /// As [`install`], and nothing else is put in after it.
 pub unsafe fn finish(base: usize, info: &larp_pe::ImageInfo) {
+    // Join wake and jobs have checked the original scheduler. The scan's hash
+    // includes QueuePop at +0x70, which the spin fix replaces next.
+    hotspots::install_priority_scan(base, info);
     spins::install(base);
     hotspots::install(base, info);
     // (The thread this runs on is the one the program begins on.)
@@ -119,6 +143,13 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     let hooks = places()?;
     // SAFETY: by contract.
     unsafe {
+        threads::activate(base)?;
+        audio_cmd_ring::start(crate::title::BUILD, base)?;
+        buffer_deadline::install(crate::title::BUILD, base)?;
+        bvh_pool::install(crate::title::BUILD, base, crate::render::card_memory());
+        ray_scene::install(crate::title::BUILD, base);
+        far_objects::install(crate::title::BUILD, base);
+        phone_exposure::install(crate::title::BUILD, base)?;
         ranges::install(base, hooks)?;
         tables::install(base, hooks)?;
         textures::install(base)?;
@@ -126,20 +157,22 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         // (It compares the places the next one changes.)
         joinwake::install(crate::title::BUILD, base);
         jobs::install(base)?;
+        object_room::install(base)?;
         draw_distance::install(base, hooks)?;
         view_watch::install(base);
-        // (The lighting in parts comes with an order of its own.)
-        if !split::active() {
-            order::install(base, hooks)?;
-        }
+        order::install(base, hooks)?;
         effects::install(base)?;
+        finer::install(base)?;
         first_person::install(base, hooks)?;
         view_angle::install(base)?;
         crowds::install(base, hooks)?;
+        steady_areas::install(crate::title::BUILD, base);
+        color_filter::install(crate::title::BUILD, base);
         rain_range::install(base, hooks)?;
         weathers::install(base)?;
     }
     cutscene_bars::install(base);
+    csm_tuning::install(crate::title::BUILD, base);
     ultra::install(base);
     hair::install(base, image::BYTES);
     // SAFETY: by contract.
@@ -165,6 +198,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     watchdog_table::install(crate::title::BUILD, base);
     // SAFETY: by contract.
     unsafe { view_guard::install(crate::title::BUILD, base) };
+    // (Foam and ripples of small waters, on unless `LARP_WATER_DISTURBER_ORDER=0`. It compares the lock `spins` replaces in `finish`.)
+    // SAFETY: by contract.
+    unsafe { water_order::install(crate::title::BUILD, base) };
     // (On unless `LARP_WEATHER_FIX=0`, `LARP_RAIN_FIX=0`.)
     weather::install(base);
     rain::install(base, image::BYTES, weather::installed());

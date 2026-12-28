@@ -12,8 +12,8 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -31,6 +31,8 @@ const DONE: &str = "prepared.txt";
 /// Held open by the process that makes the rest behind the game, and the file that asks it to stop.
 const LOCK: &str = "preparing.lock";
 const STOP: &str = "preparing.stop";
+/// The pipelines this driver's compiler crashes on, in the cache: a line that says for which card and driver, and one for each.
+const BROKEN: &str = "pipelines/pc/broken.txt";
 /// The lists of the engine's pipelines in the cache: what the native program saw it create, and the classic version.
 const LISTS: [&str; 2] = ["pipelines/pc/created.bin", "pipelines/created-pipelines.bin"];
 /// What they grow by in a session that met something new here and there; the program itself sees to that much (some 600 bytes a pipeline).
@@ -47,6 +49,17 @@ const LOOK: Duration = Duration::from_millis(200);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const IDLE_PRIORITY_CLASS: u32 = 0x40;
 
+/// Whether `LARP_STEADY_INDIRECT_LIGHT` asks for the pack's own indirect-light shader (`0` or `off`),
+/// matching `rinphetamin_pc::render::renewed::light_stays`.
+fn steady_light_key() -> &'static str {
+    let off = std::env::var("LARP_STEADY_INDIRECT_LIGHT")
+        .is_ok_and(|v| {
+            let s = v.trim();
+            s == "0" || s.eq_ignore_ascii_case("off")
+        });
+    if off { "steady=0" } else { "steady=1" }
+}
+
 /// What the pipelines are made for.
 fn name(card: &str, folder: &Path) -> String {
     let file = |name: &str| {
@@ -54,7 +67,7 @@ fn name(card: &str, folder: &Path) -> String {
         let time = is.as_ref().and_then(|m| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
         format!("{} {time}", is.map_or(0, |m| m.len()))
     };
-    let of = ["v2", card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll")].join("\n");
+    let of = [card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll"), steady_light_key()].join("\n");
     blake3::hash(of.as_bytes()).to_hex().to_string()
 }
 
@@ -72,25 +85,44 @@ pub(super) struct Job {
 
 /// Thread count for a pipeline-compilation attempt: caps automatic high-core
 /// counts at 16 so NVIDIA's `nvgpucomp64.dll` does not exhaust stack/heap on
-/// 24-32 thread CPUs, and steps down on retry after a compiler crash (e.g. 0xc0000409).
-fn effective_threads(requested: usize, attempt: u32) -> usize {
-    let base = if requested <= 1 {
+/// 24-32 thread CPUs.
+fn effective_threads(requested: usize) -> usize {
+    if requested <= 1 {
         std::thread::available_parallelism()
             .map_or(8, usize::from)
             .saturating_sub(2)
             .clamp(2, 16)
     } else {
         requested
-    };
-    match attempt {
-        0 => base,
-        1 => (base / 2).clamp(2, 10),
-        _ => base.min(4).max(2),
     }
 }
 
-/// Maximum retries when the pipeline-compiler child crashes mid-batch (e.g. NVIDIA `0xc0000409`).
-const COMPILE_ATTEMPTS: u32 = 4;
+/// Strictly matches NVIDIA's per-program `.nvph` DXCache files (`driver.rs::of_program`), never touching `D3DSCache`.
+fn nvidia_nvph(name: &str) -> Option<&str> {
+    let hex = name.strip_prefix(r"NVIDIA\DXCache\")?.strip_suffix(".nvph")?;
+    (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(name)
+}
+
+/// Removes temporary NVIDIA `.nvph` DXCache files written during full offline pipeline compilation
+/// so the first gameplay launch does not stall ~2 s / waste RAM re-reading them.
+fn forget_driver_cache_in(local: &Path, names: &[String]) -> u64 {
+    let paths: std::collections::BTreeSet<PathBuf> = names.iter().filter_map(|n| nvidia_nvph(n)).map(|n| local.join(n)).collect();
+    let mut freed = 0;
+    for path in paths {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            let len = meta.len();
+            if std::fs::remove_file(&path).is_ok() {
+                freed += len;
+            }
+        }
+    }
+    freed
+}
+
+fn forget_driver_cache(names: &[String]) -> u64 {
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return 0 };
+    forget_driver_cache_in(&local, names)
+}
 
 impl Job {
     fn folder(&self) -> &Path {
@@ -180,52 +212,38 @@ impl Job {
     }
 
     /// Has everything compiled that is missing; whether nothing is, afterwards, which is written down then.
-    /// Automatically retries with fewer worker threads if the driver compiler crashes mid-batch
-    /// (e.g. `0xc0000409` in `nvgpucomp64.dll`), resuming from pipelines already saved on disk.
     fn compile(&self, priority: u32, look: &dyn Fn(Far) -> bool) -> Result<bool> {
+        let mut other = Command::new(&self.program);
+        other.current_dir(self.folder()).env("LARP_PC_RENDER_COMPILE", effective_threads(self.threads).to_string());
+        match &self.log {
+            Some(log) => other.env("LARP_LOG_FILE", log),
+            None => other.env_remove("LARP_LOG_FILE"),
+        };
+        other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW | priority);
         let of = format!("{} {}", name(&self.card, self.folder()), self.lists().sum::<u64>());
-        let mut last_err = None;
-        for attempt in 0..COMPILE_ATTEMPTS {
-            let workers = effective_threads(self.threads, attempt);
-            let mut other = Command::new(&self.program);
-            other.current_dir(self.folder()).env("LARP_PC_RENDER_COMPILE", workers.to_string());
-            match &self.log {
-                Some(log) => other.env("LARP_LOG_FILE", log),
-                None => other.env_remove("LARP_LOG_FILE"),
-            };
-            other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW | priority);
-            let stopped = std::cell::Cell::new(false);
-            let wrapped = |far: Far| {
-                let keep_going = look(far);
-                if !keep_going {
-                    stopped.set(true);
-                }
-                keep_going
-            };
-            match with_sheet(other, &wrapped) {
-                Ok(whole) => {
-                    if whole {
-                        super::put(&self.folder().join(DONE), of.as_bytes())?;
-                    }
-                    return Ok(whole);
-                }
-                Err(why) => {
-                    if stopped.get() || attempt + 1 >= COMPILE_ATTEMPTS {
-                        return Err(why);
-                    }
-                    let next_workers = effective_threads(self.threads, attempt + 1);
-                    println!(
-                        "native         pipeline compiler crashed ({why:#}); retrying ({}/{}) with {next_workers} threads from saved progress",
-                        attempt + 1,
-                        COMPILE_ATTEMPTS - 1
-                    );
-                    last_err = Some(why);
-                    std::thread::sleep(Duration::from_millis(600));
-                }
+        let (crashes, came) = with_sheet(other, look);
+        if crashes > 0 {
+            for line in broken(&std::fs::read_to_string(self.cache.join(BROKEN)).unwrap_or_default()) {
+                println!("{line}");
             }
         }
-        Err(last_err.expect("at least one attempt ran"))
+        let whole = came?;
+        if whole {
+            super::put(&self.folder().join(DONE), of.as_bytes())?;
+        }
+        Ok(whole)
     }
+}
+
+/// What there is to say of the list of pipelines the driver's compiler crashes on.
+fn broken(list: &str) -> Vec<String> {
+    const TOLD: usize = 40;
+    let all: Vec<&str> = list.lines().skip(1).collect();
+    if all.is_empty() {
+        return vec!["native         no single pipeline was found that the driver's compiler crashes on".to_owned()];
+    }
+    let first = format!("native         {} pipelines are left out, because this driver's compiler crashes on them:", all.len());
+    [first].into_iter().chain(all.iter().take(TOLD).map(|line| format!("native         left out: {line}"))).collect()
 }
 
 /// Without a window, and with a life of its own.
@@ -257,8 +275,7 @@ pub(super) fn stop_later(folder: &Path) {
 
 // ---- What the two processes tell each other ----------------------------------------------------------------------------------------------
 
-/// How far it is: how many pipelines were looked at, how many are missing and made, the same two by what they cost,
-/// and the compute-first work/count (`early`, `first`) — matching `native/crates/rinphetamin-pc/src/render/prepare.rs`.
+/// How far it is: how many pipelines were looked at, how many are missing and made, and the same two by what they cost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Far {
     looked: u32,
@@ -266,6 +283,7 @@ struct Far {
     made: u32,
     work: u32,
     done: u32,
+    /// Work required before play and how many of those pipelines are still missing.
     early: u32,
     first: u32,
 }
@@ -277,22 +295,23 @@ impl Far {
     }
 }
 
-/// The page as `native/`'s `render/prepare.rs` has it: both MUST share the exact same layout.
+/// The page as `native/`'s `render/prepare.rs` has it: both have to be the same.
 #[repr(C)]
 struct Sheet {
+    /// [`Far`], in its order.
     far: [AtomicU32; 7],
     stop: AtomicU32,
     whole: AtomicU32,
     /// The names of the driver's files, which the game's program asks for itself.
     len: AtomicU32,
     text: [AtomicU8; 16 << 10],
+    /// So many pipelines were found that the driver's compiler crashes on, by all processes that had this page.
+    listed: AtomicU32,
+    /// What each thread compiles, for the next process when this one crashes: only they read it.
+    _hand: [AtomicU64; 1920],
 }
-
-const _: () = assert!(std::mem::offset_of!(Sheet, far) == 0);
-const _: () = assert!(std::mem::offset_of!(Sheet, stop) == 28);
-const _: () = assert!(std::mem::offset_of!(Sheet, whole) == 32);
-const _: () = assert!(std::mem::offset_of!(Sheet, len) == 36);
-const _: () = assert!(std::mem::offset_of!(Sheet, text) == 40);
+/// (`native/` has the same number.)
+const _: () = assert!(size_of::<Sheet>() == 31_792);
 
 /// Where the program looks for the page's handle and that of the process that started it.
 const SHARED: &str = "TEQUILA_SHARED";
@@ -342,33 +361,8 @@ impl Shared {
         let sheet = self.sheet();
         let len = (sheet.len.load(Ordering::Acquire) as usize).min(sheet.text.len());
         let bytes: Vec<u8> = sheet.text[..len].iter().map(|b| b.load(Ordering::Relaxed)).collect();
-        String::from_utf8_lossy(&bytes).lines().map(str::to_owned).collect()
+        String::from_utf8_lossy(&bytes).lines().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
     }
-}
-
-/// Strictly matches NVIDIA's per-program `.nvph` DXCache files (`driver.rs::of_program`), never touching `D3DSCache`.
-fn nvidia_nvph(name: &str) -> Option<&str> {
-    let hex = name.strip_prefix(r"NVIDIA\DXCache\")?.strip_suffix(".nvph")?;
-    ((1..=16).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(name)
-}
-
-/// Removes temporary NVIDIA `.nvph` DXCache files written during full offline pipeline compilation
-/// so the first gameplay launch does not stall ~2 s / waste ~3.6 GB RAM re-reading them.
-fn forget_driver_cache(names: &[String]) -> u64 {
-    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return 0 };
-    forget_driver_cache_in(&local, names)
-}
-
-fn forget_driver_cache_in(local: &Path, names: &[String]) -> u64 {
-    let paths: std::collections::BTreeSet<PathBuf> = names.iter().filter_map(|n| nvidia_nvph(n)).map(|n| local.join(n)).collect();
-    let mut freed = 0;
-    for path in paths {
-        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-        if std::fs::remove_file(&path).is_ok() {
-            freed += bytes;
-        }
-    }
-    freed
 }
 
 impl Drop for Shared {
@@ -378,8 +372,70 @@ impl Drop for Shared {
     }
 }
 
-/// Runs the process that compiles to its end. `look` hears what is new and says whether to go on (it is asked again and again). Whether nothing is missing then.
-fn with_sheet(mut other: Command, look: &dyn Fn(Far) -> bool) -> Result<bool> {
+/// The processes that compile, one after another: when one crashes, the next goes on, and how far they are counts for all of them together.
+#[derive(Default)]
+struct Runs {
+    crashes: u32,
+    /// So many of them one after another that made nothing and found nothing out.
+    idle: u32,
+    listed: u32,
+    /// What those that crashed had made, and the same by what it costs.
+    made: u32,
+    done: u32,
+    /// Of that, what comes before everything else.
+    early: u32,
+    shown: Far,
+}
+
+impl Runs {
+    /// With more crashes than this it is the driver or the PC, and not some pipelines.
+    const MOST: u32 = 30;
+    const IDLE: u32 = 3;
+
+    /// How far all of them are, when this one is so far. `over`: it has ended, and not because somebody wanted that.
+    fn far(&mut self, now: Far, over: bool) -> Far {
+        let Far { looked, missing, made, work, done, early, first } = now;
+        // (While another one looks for what is missing, it stays as it was.)
+        if self.crashes == 0 || missing > 0 || over && looked > 0 {
+            self.shown = Far {
+                looked,
+                missing: self.made + missing,
+                made: self.made + made,
+                work: self.done + work,
+                done: self.done + done,
+                early: self.early + early,
+                first,
+            };
+        }
+        self.shown
+    }
+
+    /// One crashed that was so far; `listed` pipelines were found to be the cause by now. Whether to start another.
+    fn again(&mut self, now: Far, listed: u32) -> bool {
+        self.crashes += 1;
+        self.idle = if now.made > 0 || listed > self.listed { 0 } else { self.idle + 1 };
+        (self.listed, self.made, self.done) = (listed, self.made + now.made, self.done + now.done);
+        self.early += now.done.min(now.early);
+        self.crashes < Self::MOST && self.idle < Self::IDLE
+    }
+}
+
+/// Whether a process that ended so crashed: Windows ended it for an error (0xc...). One that was ended from outside, or ended itself, has another code;
+/// a console that was closed and a session that ends have these three.
+fn crashed(ended: ExitStatus) -> bool {
+    const FROM_OUTSIDE: [u32; 3] = [0xc000_013a, 0xc000_0142, 0xc000_026b];
+    ended.code().is_some_and(|code| code as u32 >> 30 == 3 && !FROM_OUTSIDE.contains(&(code as u32)))
+}
+
+/// Runs the process that compiles to its end, and another one when it crashes ([`Runs`]). `look` hears what is new and says whether to go on (it is asked
+/// again and again). How often it crashed, and whether nothing is missing then.
+fn with_sheet(other: Command, look: &dyn Fn(Far) -> bool) -> (u32, Result<bool>) {
+    let mut runs = Runs::default();
+    let came = run(other, look, &mut runs);
+    (runs.crashes, came)
+}
+
+fn run(mut other: Command, look: &dyn Fn(Far) -> bool, runs: &mut Runs) -> Result<bool> {
     let shared = Shared::new()?;
     // SAFETY: a handle of this process that says no more than whether it still runs; one started from here on can have it.
     let own = Handle(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 1, std::process::id()) });
@@ -387,17 +443,29 @@ fn with_sheet(mut other: Command, look: &dyn Fn(Far) -> bool) -> Result<bool> {
         return Err(std::io::Error::last_os_error()).context("a handle of this process");
     }
     other.env(SHARED, format!("{},{}", shared.memory.0 as usize, own.0 as usize));
-    let mut other = other.spawn().context("starting the program that makes the pipelines")?;
+    let mut start = move || other.spawn().context("starting the program that makes the pipelines");
+    let mut other = start()?;
     let (mut last, mut heard, mut stopped, mut hung) = (None, Instant::now(), None::<Instant>, false);
     let ended = loop {
         if let Some(ended) = other.try_wait()? {
-            break ended;
+            if stopped.is_some() || hung || !crashed(ended) {
+                break ended;
+            }
+            let far = shared.far();
+            if !runs.again(far, shared.sheet().listed.load(Ordering::Acquire)) {
+                look(runs.shown);
+                bail!("the program that makes the pipelines crashed {} times, now with {ended}; it is not started again", runs.crashes);
+            }
+            println!("native         the program that makes the pipelines crashed ({ended}) when it had made {} of {}; it goes on", far.made, far.missing);
+            shared.sheet().far.iter().for_each(|n| n.store(0, Ordering::Release));
+            (last, heard) = (None, Instant::now());
+            other = start()?;
         }
         let far = shared.far();
         if last != Some(far) {
             (last, heard) = (Some(far), Instant::now());
         }
-        if !look(far) && stopped.is_none() {
+        if !look(runs.far(far, false)) && stopped.is_none() {
             shared.sheet().stop.store(1, Ordering::Release);
             stopped = Some(Instant::now());
         }
@@ -407,12 +475,12 @@ fn with_sheet(mut other: Command, look: &dyn Fn(Far) -> bool) -> Result<bool> {
         }
         std::thread::sleep(LOOK);
     };
-    look(shared.far());
     let names = shared.names();
     let freed = forget_driver_cache(&names);
     if freed > 0 {
-        println!("native         removed {} MiB of temporary NVIDIA driver cache (.nvph)", freed >> 20);
+        println!("native         cleaned {} MiB of temporary NVIDIA .nvph shader cache", freed >> 20);
     }
+    look(runs.far(shared.far(), stopped.is_none()));
     if hung {
         bail!("nothing was heard of the program that makes the pipelines for {} s", SILENT.as_secs());
     }
@@ -430,6 +498,19 @@ mod tests {
 
     fn job(at: &Path) -> Job {
         Job { program: at.join("native/tequila.exe"), threads: 9, log: None, card: "card one".into(), cache: at.join("cache") }
+    }
+
+    #[test]
+    fn the_shared_page_matches_the_native_compiler() {
+        use std::mem::offset_of;
+
+        assert_eq!(offset_of!(Sheet, far), 0);
+        assert_eq!(offset_of!(Sheet, stop), 28);
+        assert_eq!(offset_of!(Sheet, whole), 32);
+        assert_eq!(offset_of!(Sheet, len), 36);
+        assert_eq!(offset_of!(Sheet, text), 40);
+        assert_eq!(offset_of!(Sheet, listed), 40 + (16 << 10));
+        assert_eq!(offset_of!(Sheet, _hand), 48 + (16 << 10));
     }
 
     #[test]
@@ -479,45 +560,24 @@ mod tests {
         // SAFETY: the handle this process inherited, and a view of all of it.
         let sheet = unsafe { &*MapViewOfFile(handle as HANDLE, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, size_of::<Sheet>()).Value.cast::<Sheet>() };
         for made in 0..=4 {
-            [100, 4, made, 40, made * 10, 20, 4u32.saturating_sub(made)].iter().zip(&sheet.far).for_each(|(n, to)| to.store(*n, Ordering::Release));
+            [100, 4, made, 40, made * 10, 20, 2u32.saturating_sub(made)].iter().zip(&sheet.far).for_each(|(n, to)| to.store(*n, Ordering::Release));
             std::thread::sleep(Duration::from_millis(500));
             if sheet.stop.load(Ordering::Acquire) != 0 {
                 return;
             }
         }
         assert_ne!(how, "fails");
-        sheet.whole.store(1, Ordering::Release);
-    }
-
-    #[test]
-    fn driver_cache_cleanup_removes_only_nvidia_nvph() {
-        let at = Scratch::new("nvph");
-        let keep_d3d = at.0.join(r"D3DSCache\deadbeef\shader.dxcache");
-        let rm_nv = at.0.join(r"NVIDIA\DXCache\0002a91ab3aa6b95.nvph");
-        let keep_txt = at.0.join(r"NVIDIA\DXCache\settings.txt");
-        for p in [&keep_d3d, &rm_nv, &keep_txt] {
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, [1u8; 64]).unwrap();
+        if let Some(marks) = how.strip_prefix("crashes ") {
+            // So many times, and each finds one pipeline out.
+            let (times, folder) = marks.split_once(' ').unwrap();
+            let before = std::fs::read_dir(folder).unwrap().count();
+            if before < times.parse().unwrap() {
+                std::fs::write(Path::new(folder).join(before.to_string()), b"").unwrap();
+                sheet.listed.fetch_add(1, Ordering::Release);
+                std::process::exit(0xc000_0005_u32 as i32);
+            }
         }
-        let names = [
-            r"D3DSCache\deadbeef\shader.dxcache",
-            r"NVIDIA\DXCache\0002a91ab3aa6b95.nvph",
-            r"NVIDIA\DXCache\settings.txt",
-            r"NVIDIA\DXCache\..\bad.nvph",
-        ]
-        .map(str::to_owned);
-        assert_eq!(forget_driver_cache_in(&at.0, &names), 64);
-        assert!(!rm_nv.exists() && keep_d3d.exists() && keep_txt.exists());
-    }
-
-    #[test]
-    fn effective_threads_caps_auto_and_steps_down_on_retry() {
-        assert!(effective_threads(1, 0) <= 16);
-        assert!(effective_threads(1, 0) >= 2);
-        assert_eq!(effective_threads(24, 0), 24);
-        assert_eq!(effective_threads(24, 1), 10);
-        assert_eq!(effective_threads(24, 2), 4);
-        assert_eq!(effective_threads(2, 2), 2);
+        sheet.whole.store(1, Ordering::Release);
     }
 
     #[test]
@@ -537,11 +597,48 @@ mod tests {
             other
         };
         let heard = RefCell::new(Vec::new());
-        assert!(with_sheet(other("all"), &|far| (heard.borrow_mut().push(far), true).1).unwrap());
+        assert!(with_sheet(other("all"), &|far| (heard.borrow_mut().push(far), true).1).1.unwrap());
         assert_eq!(heard.borrow().last(), Some(&Far { looked: 100, missing: 4, made: 4, work: 40, done: 40, early: 20, first: 0 }));
-        assert!(heard.borrow().iter().any(|far| far.made == 2));
-        assert!(!with_sheet(other("all"), &|far| far.made < 1).unwrap());
-        assert!(with_sheet(other("fails"), &|_| true).is_err());
+        assert!(heard.borrow().iter().any(|far| far.made == 1 && far.first == 1));
+        assert!(!with_sheet(other("all"), &|far| far.made < 1).1.unwrap());
+        let (crashes, came) = with_sheet(other("fails"), &|_| true);
+        assert!(crashes == 0 && came.is_err());
+        // One that crashes is started again, and all of them count together; not when it was to stop.
+        let at = Scratch::new("crashes");
+        std::fs::create_dir_all(&at.0).unwrap();
+        let how = format!("crashes 2 {}", at.0.display());
+        heard.borrow_mut().clear();
+        let (crashes, came) = with_sheet(other(&how), &|far| (heard.borrow_mut().push(far), true).1);
+        assert_eq!((crashes, came.unwrap()), (2, true));
+        assert_eq!(heard.borrow().last(), Some(&Far { looked: 100, missing: 12, made: 12, work: 120, done: 120, early: 60, first: 0 }));
+        assert!(heard.borrow().is_sorted_by_key(|far| far.done), "it never goes back");
+    }
+
+    #[test]
+    fn crashes_are_told_from_other_ends_and_have_a_limit() {
+        use std::os::windows::process::ExitStatusExt;
+        let ended = |code: u32| crashed(ExitStatus::from_raw(code));
+        assert!([0xc000_0005, 0xc000_0409, 0xc000_00fd].into_iter().all(ended));
+        // By us or the player, a console that was closed, the end of the session, an error of its own.
+        assert!(![0, 1, 101, 0x4001_0004, 0xc000_013a, 0xc000_026b].into_iter().any(ended));
+        let made = |made| Far { looked: 9, missing: 9, made, ..Far::default() };
+        // Nothing comes of it: a few times.
+        let mut runs = Runs::default();
+        assert_eq!([made(5), made(0), made(0), made(0)].map(|far| runs.again(far, 0)), [true, true, true, false]);
+        // One pipeline after another is found, or something is made each time: longer, but not for ever.
+        let mut runs = Runs::default();
+        assert_eq!((1..100).take_while(|n| runs.again(made(0), n / 2)).count(), 29);
+        let mut runs = Runs::default();
+        assert_eq!((1..100).take_while(|_| runs.again(made(1), 0)).count(), 29);
+    }
+
+    #[test]
+    fn the_pipelines_a_driver_crashes_on_are_named() {
+        assert_eq!(broken("for a card\n05 compute 07\n"), [
+            "native         1 pipelines are left out, because this driver's compiler crashes on them:",
+            "native         left out: 05 compute 07",
+        ]);
+        assert!(broken("").len() == 1 && broken(&"x\n".repeat(100)).len() == 41);
     }
 
     #[test]

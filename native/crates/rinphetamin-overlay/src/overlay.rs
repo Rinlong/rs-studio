@@ -9,8 +9,8 @@ pub mod advisor;
 mod canvas;
 #[path = "../../../../crates/larp-gpu/src/overlay/font.rs"]
 mod font;
-#[path = "../../../../crates/larp-gpu/src/overlay/i18n_vi.rs"]
-mod i18n_vi;
+#[path = "../../../../crates/larp-gpu/src/overlay/minibar.rs"]
+mod minibar;
 #[path = "../../../../crates/larp-gpu/src/overlay/pagefile.rs"]
 mod pagefile;
 #[path = "../../../../crates/larp-gpu/src/overlay/perf.rs"]
@@ -21,6 +21,8 @@ mod tequila_perf;
 mod tequila_ui;
 #[path = "../../../../crates/larp-gpu/src/overlay/theme.rs"]
 mod theme;
+#[path = "../../../../crates/larp-gpu/src/overlay/trophy.rs"]
+pub mod trophy;
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -241,6 +243,11 @@ pub fn menu_shown() -> bool {
     SLOTS[Place::Middle as usize].shown.load(Ordering::Acquire)
 }
 
+/// F9 can already be open while its worker is still preparing the first panel.
+pub fn any_visible() -> bool {
+    shown() || perf::panel_open()
+}
+
 /// Whether anybody sees how busy the card is: the F9 panel, the settings menu, or the advisor's bar that is always there. (Its alerts are of memory and
 /// of pipelines alone.)
 pub fn shows_busy() -> bool {
@@ -401,8 +408,9 @@ pub enum MenuHit {
     Tab(usize),
     /// A visible setting row, counted from the first one shown.
     Row(usize),
-    /// The FOV slider's track or reset button (its own drag code handles it).
-    Slider,
+    /// A visible slider row, counted from the first row shown.
+    SliderTrack(usize),
+    SliderReset(usize),
 }
 
 /// Hit-tests a normalized client cursor against the shown settings menu.
@@ -429,7 +437,8 @@ pub fn menu_hit(output: (u32, u32), cursor: [f32; 2]) -> Option<MenuHit> {
     Some(match hit {
         tequila_ui::HitTarget::Tab(i) => MenuHit::Tab(i),
         tequila_ui::HitTarget::Row(i) | tequila_ui::HitTarget::Toggle(i) => MenuHit::Row(i),
-        tequila_ui::HitTarget::SliderTrack(_) | tequila_ui::HitTarget::SliderReset(_) => MenuHit::Slider,
+        tequila_ui::HitTarget::SliderTrack(i) => MenuHit::SliderTrack(i),
+        tequila_ui::HitTarget::SliderReset(i) => MenuHit::SliderReset(i),
     })
 }
 
@@ -922,11 +931,7 @@ pub fn lay(size: [u32; 2]) -> Vec<Laid> {
         } else {
             let mut kept = PAINTED[place as usize].lock().unwrap_or_else(|e| e.into_inner());
             // (The menu's figures once a second, as in the other way.)
-            let tick = if place == Place::Middle {
-                (advisor::telemetry_epoch() / 2) | ((i18n_vi::active_lang() as u64) << 48)
-            } else {
-                0
-            };
+            let tick = if place == Place::Middle { advisor::telemetry_epoch() / 2 } else { 0 };
             let around = if place == Place::Alert { room } else { Room::default() };
             let stands = kept.as_ref().filter(|p| p.size == size && p.tick == tick && p.room == around).map_or(0, |p| p.number);
             if let Some((number, panel)) = changed_panel(place, stands) {
@@ -941,12 +946,17 @@ pub fn lay(size: [u32; 2]) -> Vec<Laid> {
         }
         let at = match place {
             Place::Middle => Some(((width - w) / 2, (height - h) / 2)),
-            Place::Corner => Some((inset, corner_y(width, height, w, h, inset, room.reserve_alert))),
+            Place::Corner => {
+                let top = corner_y(width, height, w, h, inset, room.reserve_alert);
+                Some(minibar::place(minibar::corner(), size, [w, h], inset, top))
+            }
             Place::Top => Some(((width - w) / 2, inset)),
             Place::Alert => alert_at(width, height, room, w, h, inset).map(|(_, x, y)| (x, y)),
         };
         let Some((x, y)) = at else { continue };
         match place {
+            // (In another corner it is in no alert's way.)
+            Place::Corner if minibar::corner() != [false; 2] => {}
             Place::Corner => (room.corner_right, room.corner_bottom) = (x + w, y + h),
             Place::Top => room.top_bottom = y + h,
             Place::Middle | Place::Alert => {}

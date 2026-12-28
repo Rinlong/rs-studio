@@ -101,6 +101,43 @@ pub struct Definition {
     launch_only: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ExtraSetting {
+    key: &'static str,
+    label: &'static str,
+    description: &'static str,
+    choices: &'static [&'static str],
+    default_detail: &'static str,
+}
+
+const EXTRA_SETTINGS: &[ExtraSetting] = &[
+    ExtraSetting {
+        key: "path_tracing",
+        label: "Path Tracing",
+        description: "Lite traces contact shadows and fills reflection guides. Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.",
+        choices: &["off", "lite", "full"],
+        default_detail: "off",
+    },
+    ExtraSetting {
+        key: "standalone_rtao",
+        label: "Standalone RTAO",
+        description: "Trace ambient occlusion while Path Tracing is off. Requires Native, DXR 1.1 and DLSS, FSR or XeSS.",
+        choices: &["off", "on"],
+        default_detail: "off",
+    },
+    ExtraSetting {
+        key: "sharper_textures",
+        label: "Sharper Textures",
+        description: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full. Requires Native.",
+        choices: &["off", "on"],
+        default_detail: "off",
+    },
+];
+
+fn extra_setting(key: &str) -> Option<&'static ExtraSetting> {
+    EXTRA_SETTINGS.iter().find(|s| s.key == key)
+}
+
 pub fn definitions() -> Vec<Definition> {
     SETTINGS
         .iter()
@@ -114,6 +151,15 @@ pub fn definitions() -> Vec<Definition> {
             advanced: def.page == Page::Untested,
             launch_only: def.at_launch(),
         })
+        .chain(EXTRA_SETTINGS.iter().map(|def| Definition {
+            key: def.key,
+            label: def.label,
+            description: def.description,
+            choices: def.choices.to_vec(),
+            default_detail: Some(def.default_detail),
+            advanced: false,
+            launch_only: false,
+        }))
         .collect()
 }
 
@@ -149,11 +195,18 @@ fn parse(text: &str) -> Values {
         .lines()
         .filter_map(entry)
     {
-        if let Some(def) = SETTINGS
+        let resolved = SETTINGS
             .iter()
             .find(|def| !def.at_launch() && !def.ini_only() && def.key == key)
-            && let Some(value) = parse_value(def, value)
-        {
+            .and_then(|def| parse_value(def, value))
+            .or_else(|| {
+                let extra = extra_setting(key)?;
+                if value.eq_ignore_ascii_case(DEFAULT) {
+                    return Some(DEFAULT);
+                }
+                extra.choices.iter().copied().find(|c| c.eq_ignore_ascii_case(value))
+            });
+        if let Some(value) = resolved {
             if value == DEFAULT {
                 values.remove(key);
             } else {
@@ -786,7 +839,11 @@ fn apply_ps5_pro_preset_for(data_dir: &Path, gpu: Option<GpuPresetProfile>) -> R
 /// Keys a settings file may carry between PCs: every key the launcher
 /// writes, except the ones set at launch.
 pub fn shareable_keys() -> impl Iterator<Item = &'static str> {
-    SETTINGS.iter().filter(|def| !def.ini_only() && !def.at_launch()).map(|def| def.key)
+    SETTINGS
+        .iter()
+        .filter(|def| !def.ini_only() && !def.at_launch())
+        .map(|def| def.key)
+        .chain(EXTRA_SETTINGS.iter().map(|def| def.key))
 }
 
 /// Whether `value` is one of `key`'s choices (or `default`).
@@ -795,6 +852,7 @@ pub fn valid_choice(key: &str, value: &str) -> bool {
         .iter()
         .find(|def| def.key == key && !def.ini_only() && !def.at_launch())
         .is_some_and(|def| value == DEFAULT || def.choices.iter().any(|choice| choice.text == value))
+        || extra_setting(key).is_some_and(|def| value == DEFAULT || def.choices.contains(&value))
 }
 
 /// Saves the current settings.ini to settings-old.ini, then applies `changes`
@@ -1691,15 +1749,22 @@ fn comment_only(line: &str) -> Option<String> {
 fn rewrite(text: &str, changes: &Values) -> Result<String> {
     let defs: HashMap<_, _> = SETTINGS.iter().filter(|def| !def.ini_only()).map(|def| (def.key, def)).collect();
     for (key, value) in changes {
-        let def = defs
-            .get(key.as_str())
-            .with_context(|| format!("Unknown setting {key}"))?;
-        ensure!(!def.at_launch(), "{key} is a launch setting");
-        ensure!(
-            value == DEFAULT || def.choices.iter().any(|choice| choice.text == value),
-            "Invalid value for {}",
-            def.label
-        );
+        if let Some(def) = defs.get(key.as_str()) {
+            ensure!(!def.at_launch(), "{key} is a launch setting");
+            ensure!(
+                value == DEFAULT || def.choices.iter().any(|choice| choice.text == value),
+                "Invalid value for {}",
+                def.label
+            );
+        } else if let Some(extra) = extra_setting(key.as_str()) {
+            ensure!(
+                value == DEFAULT || extra.choices.contains(&value.as_str()),
+                "Invalid value for {}",
+                extra.label
+            );
+        } else {
+            anyhow::bail!("Unknown setting {key}");
+        }
     }
 
     let (bom, source) = text

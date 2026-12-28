@@ -220,14 +220,11 @@ fn forwarder() {
         arg.push(path);
         ["-C".into(), arg]
     });
-    let mut cmd = std::process::Command::new(var("RUSTC"));
-    cmd.args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
-        .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"]);
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+    let status = std::process::Command::new(var("RUSTC"))
+        .args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
+        .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
         // (A debug record would name this machine's folders in the program.)
-        cmd.args(["-C", "link-arg=/DEBUG:NONE"]);
-    }
-    let status = cmd
+        .args(["-C", "link-arg=/DEBUG:NONE"])
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
@@ -241,15 +238,18 @@ fn forwarder() {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // The verified retail hook module is optional. A renderer-only build must
+    // still expose the settings and report why no title can consume a pass.
+    println!("cargo:rustc-check-cfg=cfg(retail_pt_hooks)");
+    println!("cargo:rerun-if-changed=src/engine/mod.rs");
+    if Path::new("src/engine/pt/mod.rs").is_file() {
+        println!("cargo:rustc-cfg=retail_pt_hooks");
+    }
     build_pictures::write();
     forwarder();
     // (What stands between AMD's compiler and the program: `src/render/guard.rs`.)
     println!("cargo:rerun-if-changed=guard");
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
-        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
-    {
-        cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
-    }
+    cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
     let dir = Path::new("../../locales");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = std::fs::read_dir(dir)

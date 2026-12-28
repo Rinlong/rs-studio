@@ -19,27 +19,11 @@ const SIGN_NUMERIC_MIN_PX: f32 = 20.0;
 /// tabs keep the width the layout was made for.
 const SIGN_SIZE_BOOST: f32 = 0.86;
 
-/// Returns true for scripts outside Unbounded's Latin/Vietnamese/Cyrillic glyphs
-/// so GDI uses Segoe UI / system font-linking for CJK, Kana, Hangul, and Arabic.
-fn needs_system_ui_font(text: &str) -> bool {
-    text.chars().any(|c| {
-        ('\u{0590}'..='\u{08FF}').contains(&c)
-            || ('\u{1100}'..='\u{11FF}').contains(&c)
-            || ('\u{2E80}'..='\u{D7AF}').contains(&c)
-            || ('\u{F900}'..='\u{FAFF}').contains(&c)
-            || ('\u{FB50}'..='\u{FEFF}').contains(&c)
-            || ('\u{FF00}'..='\u{FFEF}').contains(&c)
-    })
-}
-
 /// Headings and tags use the display face, always in capitals. Body text and
 /// numbers keep their case.
 fn signage(style: FontStyle, size_px: f32, text: &str) -> (FontStyle, f32, std::borrow::Cow<'_, str>) {
     match style {
         FontStyle::Display | FontStyle::UiBold => {
-            if needs_system_ui_font(text) {
-                return (FontStyle::UiSemi, size_px, std::borrow::Cow::Borrowed(text));
-            }
             let text = if text.chars().any(char::is_lowercase) {
                 std::borrow::Cow::Owned(text.to_uppercase())
             } else {

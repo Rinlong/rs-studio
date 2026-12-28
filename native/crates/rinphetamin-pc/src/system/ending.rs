@@ -129,6 +129,7 @@ fn end_then(why: &str, then: impl FnOnce() + Send + 'static) {
         if std::thread::Builder::new().name("pc-aside".into()).spawn(told).is_ok() && ready.recv_timeout(ASIDE).is_err() {
             tracing::info!("the engine did not put itself aside in time");
         }
+        crate::render::streamline::ended_in_good_order();
         last_things();
         then();
         gone(0);
@@ -149,6 +150,18 @@ fn last_things() {
 
 /// The process ends at once. (In good order the drivers in it would clean up first: that takes seconds, is of no use to anybody, and may fail.)
 pub(crate) fn gone(code: u32) -> ! {
+    // TerminateProcess bypasses the profile runtime's normal exit handler.
+    #[cfg(feature = "pgo-flush")]
+    {
+        unsafe extern "C" {
+            fn __llvm_profile_write_file() -> i32;
+        }
+        // SAFETY: provided by LLVM in the instrumented build. No arguments or borrowed data.
+        let result = unsafe { __llvm_profile_write_file() };
+        if result != 0 {
+            tracing::warn!(result, "could not flush the LLVM profile before termination");
+        }
+    }
     larp_core::logging::written();
     // SAFETY: this process; nothing runs on after it.
     unsafe { TerminateProcess(GetCurrentProcess(), code) };
@@ -158,6 +171,9 @@ pub(crate) fn gone(code: u32) -> ! {
 /// The game ends itself.
 extern "system" fn leave(code: i32) -> ! {
     tracing::info!("the game ends itself ({code}), asked at {}", from());
+    if code == 0 {
+        crate::render::streamline::ended_in_good_order();
+    }
     last_things();
     gone(code as u32)
 }

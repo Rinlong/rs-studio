@@ -486,6 +486,15 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MFG_UNLOCKER",
     "LARP_FG_CAMERA",
     "LARP_DLSS_PRESET",
+    "LARP_DLSS_RR_PRESET",
+    "LARP_RR_PRESET",
+    "LARP_RR_FORCE",
+    "LARP_FOG_FILTER",
+    "LARP_STEADY_INDIRECT_LIGHT",
+    "LARP_RT_FAR_OBJECTS",
+    "LARP_SHADOW_FIX",
+    "LARP_KILLS_GO_ON",
+    "LARP_MOUSE_RAW_THREAD",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_OWNED",
@@ -547,6 +556,23 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
 
 // Older runtimes accept these Full and Fast spellings too. Balanced needs
 // a newer runtime and must never silently run a different preparation mode.
+const RAW_MOUSE_THREAD: &str = "LARP_MOUSE_RAW_THREAD";
+
+/// TrueKeys reads the mouse itself, and Windows sends its raw movements to one place of a
+/// program only: with TrueKeys in the game folder the engine's own raw-mouse thread stays off.
+/// A value the player gave the variable (`user_value`) is kept.
+fn apply_truekeys_compat(child: &mut Command, kind: Kind, game_dir: &Path, user_value: Option<&std::ffi::OsStr>) -> bool {
+    if kind != Kind::Play
+        || user_value.is_some()
+        || larp_modman::truekeys::asked() == Some(false)
+        || larp_modman::truekeys::stand_in(game_dir).is_none()
+    {
+        return false;
+    }
+    child.env(RAW_MOUSE_THREAD, "0");
+    true
+}
+
 fn prepare_args(mode: &str) -> &'static [&'static str] {
     match mode {
         "fast" => &[],
@@ -996,6 +1022,24 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if eff.dlss_preset != DEFAULT {
         child.env("LARP_DLSS_PRESET", &eff.dlss_preset);
     }
+    if launch.rr_preset != DEFAULT {
+        child
+            .env("LARP_DLSS_RR_PRESET", &launch.rr_preset)
+            .env("LARP_RR_PRESET", &launch.rr_preset);
+    }
+    if launch.rr_force {
+        child.env("LARP_RR_FORCE", "1");
+    }
+    if matches!(launch.fog_filter.as_str(), "on" | "off") {
+        child.env("LARP_FOG_FILTER", if launch.fog_filter == "on" { "1" } else { "0" });
+    }
+    child.env("LARP_STEADY_INDIRECT_LIGHT", if launch.steady_light { "1" } else { "0" });
+    if eff.engine != config::ENGINE_NATIVE && launch.amd_foliage_fix {
+        child.env("LARP_KILLS_GO_ON", "all");
+    }
+    if apply_truekeys_compat(&mut child, kind, &paths.game_dir, env::var_os(RAW_MOUSE_THREAD).as_deref()) {
+        eprintln!("launcher: TrueKeys found in the game folder; R&S Studio's raw-mouse thread stays off");
+    }
     if eff.dlss_int8 != "off" {
         let dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll")
             .unwrap_or_else(|| root.join("dlss-int8"));
@@ -1144,6 +1188,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if !launch.sun_leaf_shadows {
         child.env("LARP_SUN_LEAF_SHADOWS", "0");
+    }
+    child.env("LARP_RT_FAR_OBJECTS", if launch.rt_far_objects { "1" } else { "0" });
+    if launch.sharp_shadows {
+        child.env("LARP_SHADOW_FIX", "1");
     }
     if matches!(eff.rt_ultra.as_str(), "crisp" | "max" | "raw") {
         child.env("LARP_RT_ULTRA", &eff.rt_ultra);
@@ -2264,6 +2312,9 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, mfg_unloc
     {
         return BAD_GAME_IMAGE_MSG.into();
     }
+    if lower.contains("expected pe32+") && lower.contains("pe32") {
+        return "Wrong game executable (expected PE32+, found Pe32): The selected game_scarlett_master.exe is a 32-bit/invalid file instead of the 64-bit decrypted Xbox Series X|S game dump. Verify your game folder.".into();
+    }
     if lower.contains("os error 1455")
         || lower.contains("paging file is too small")
         || lower.contains("llvm error: out of memory")
@@ -2274,6 +2325,13 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, mfg_unloc
     match hex {
         0xCFFF_FFFF => {
             "Application Hang (0xCFFFFFFF): The game stopped responding (GPU or main thread stall) and was terminated by Windows or the user. Lower Texture/Shadow settings or Frame Generation, check VRAM usage in logs, and click Play again.".into()
+        }
+        0xC000_001D => {
+            if lower.contains("viethoa") {
+                "Illegal CPU Instruction (0xC000001D in VietHoa DLL): Your CPU does not support AVX2/BMI2 instructions required by this older VietHoa DLL build. Disable rinphetamin-VietHoa.dll in Mods or update to the baseline x86-64 VietHoa package.".into()
+            } else {
+                "Illegal CPU Instruction (0xC000001D): Your CPU lacks AVX2/BMI2 instruction support (e.g. Intel Xeon E5 v2 / pre-Haswell). Use the R&S Studio Legacy AVX1 build and disable any mods compiled with AVX2/BMI2.".into()
+            }
         }
         0xC000_0005 if kind == Kind::Shaders => {
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()

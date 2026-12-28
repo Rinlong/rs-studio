@@ -78,25 +78,7 @@ pub(crate) fn luma([r, g, b]: [u8; 3]) -> f32 {
 }
 
 impl OverlayPalette {
-    /// R&S Studio signature PS5 Pro palette ("ps5pro").
-    pub(crate) const PS5PRO: Self = Self {
-        name: "PS5PRO",
-        bg: [0x05, 0x08, 0x14],
-        bg_elevated: [0x0a, 0x12, 0x29],
-        surface: [0x10, 0x1d, 0x3d],
-        surface_hover: [0x16, 0x28, 0x52],
-        border: [0x1e, 0x36, 0x6b],
-        border_strong: [0x2e, 0x5c, 0xb8],
-        fg: [0xf5, 0xf8, 0xff],
-        fg_muted: [0x9f, 0xb6, 0xdf],
-        fg_subtle: [0x62, 0x7b, 0xa8],
-        accent: [0x00, 0xa8, 0xff],
-        ok: [0x38, 0xbd, 0xf8],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xfb, 0x71, 0x85],
-    };
-
-    /// The launcher's Sunset palette ("sunset").
+    /// The Tequila launcher's default theme ("sunset").
     pub(crate) const SUNSET: Self = Self {
         name: "SUNSET",
         bg: [0x07, 0x14, 0x2b],
@@ -218,7 +200,6 @@ impl OverlayPalette {
 
     pub(crate) fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "ps5pro" | "rsstudio" => Some(Self::PS5PRO),
             "sunset" | "tequila" => Some(Self::SUNSET),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),

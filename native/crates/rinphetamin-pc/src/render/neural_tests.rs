@@ -1,13 +1,12 @@
 //! What is known without the model, and our passes around it on the card.
 use super::super::testgpu::{Gpu, committed};
 use super::*;
-use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain3;
 
 const SIZE: [u32; 2] = [64, 32];
 
 fn key(work: [u32; 2], format: u32, hdr: bool) -> Key {
-    Key { epoch: 0, size: SIZE, work, format, hdr }
+    Key { epoch: 0, size: SIZE, work, format, hdr, passes: 1, laid: false }
 }
 
 /// What the log heard last, and how many pictures it worked on.
@@ -42,37 +41,40 @@ fn a_part_counts_once_it_has_stood() {
 #[test]
 fn a_full_card_has_the_model_go_and_come_back_with_room() {
     let (gib, room) = (1u64 << 30, 12u64 << 30);
-    let t0 = Instant::now();
-    let after = t0 + COOLDOWN;
     let mut r = Room::NEW;
     // Without figures, or a little over for a moment: it stays. Longer: it goes.
-    assert!(!r.lacks(true, None, 0, false, t0) && !r.lacks(true, Some([room + 1, room]), 0, false, t0));
+    assert!(!r.lacks(true, None, 0, false) && !r.lacks(true, Some([room + 1, room]), 0, false));
     let over = Some([room + SLACK + 1, room]);
-    assert_eq!((0..STRAINED).filter(|_| r.lacks(true, over, 0, false, t0)).count(), 1);
-    // Before cooldown elapses, it stays paused even with plenty of free VRAM.
-    let good = Some([room - 2 * gib, room]);
-    assert!((0..FRAMES + 10).all(|_| r.lacks(false, good, gib / 2, true, t0 + Duration::from_secs(30))));
-    // After cooldown, headroom below need + SPARE (1,200 MiB) still keeps it paused.
-    let tight = Some([room - SPARE, room]);
-    assert!((0..FRAMES + 10).all(|_| r.lacks(false, tight, 1, true, after)));
-    // After cooldown with >= need + 1,200 MiB free for enough frames, it resumes.
-    assert!((0..ROOMY_FRAMES - 1).all(|_| r.lacks(false, good, gib / 2, true, after)) && r.lacks(false, good, gib, true, after));
-    assert_eq!((0..FRAMES + 1).position(|_| !r.lacks(false, good, gib / 2, false, after)), Some(FRAMES as usize - 1));
-    // Far over at once, and just after it came back: slowly after cooldown.
-    assert!(r.lacks(true, Some([room + FAR_OVER + 1, room]), 0, false, after));
-    assert_eq!((0..1000).position(|_| !r.lacks(false, good, 0, true, after + COOLDOWN)), Some(SLOW_FRAMES as usize - 1));
+    assert_eq!((0..STRAINED).filter(|_| r.lacks(true, over, 0, false)).count(), 1);
+    // Room for what it needs and some to spare, so many frames in a row.
+    let good = Some([room - gib, room]);
+    assert!((0..ROOMY_FRAMES - 1).all(|_| r.lacks(false, good, gib / 2, true)) && r.lacks(false, good, gib, true));
+    assert_eq!((0..FRAMES + 1).position(|_| !r.lacks(false, good, gib / 2, false)), Some(FRAMES as usize - 1));
+    // Far over at once, and just after it came back: slowly.
+    assert!(r.lacks(true, Some([room + FAR_OVER + 1, room]), 0, false));
+    assert_eq!((0..1000).position(|_| !r.lacks(false, good, 0, true)), Some(SLOW_FRAMES as usize - 1));
     // One that is not made yet does not begin on a full card.
-    assert!(Room::NEW.lacks(false, Some([room + 1, room]), 0, false, t0));
+    let mut empty = Room::NEW;
+    assert!(empty.lacks(false, Some([room + 1, room]), 0, false));
 }
 
 #[test]
 fn it_is_made_ahead_once_for_a_picture_that_stays() {
-    let key = Key { epoch: 1, size: [1920, 1080], work: [1920, 1080], format: 24, hdr: true };
+    let key = Key { epoch: 1, size: [1920, 1080], work: [1920, 1080], format: 24, hdr: true, passes: 1, laid: false };
     let mut ahead = Ahead::NEW;
     assert!(!(1..AHEAD_AFTER).any(|_| ahead.due(key)));
     let other = Key { size: [3840, 2160], ..key };
     assert!(!(1..AHEAD_AFTER).any(|_| ahead.due(other)) && ahead.due(other) && !(0..200).any(|_| ahead.due(other)));
     assert_eq!((0..200).position(|_| ahead.due(Key { epoch: 2, ..key })), Some(AHEAD_AFTER as usize - 1));
+}
+
+#[test]
+fn each_pass_reads_what_the_one_before_gave_and_the_last_gives_the_picture() {
+    for of in 1..=MOST_PASSES as usize {
+        let places: Vec<bool> = (0..of).map(|n| gives_last(n, of)).collect();
+        assert_eq!(places.last(), Some(&true), "{of}");
+        assert!(places.windows(2).all(|two| two[0] != two[1]), "{of}: a pass writes what it reads");
+    }
 }
 
 #[test]
@@ -167,7 +169,8 @@ fn a_model_that_changes_nothing_leaves_the_picture() {
     let bridge = Bridge::new(&gpu.device).expect("our passes");
     let eight = |x: u32, y: u32| (4 * x) | (8 * y) << 8 | (255 - 4 * x) << 16 | 0xff00_0000;
     let ten = |x: u32, y: u32| (12 * x) | (24 * y) << 10 | (700 - 11 * x) << 20 | 3 << 30;
-    for (format, bits, hdr, work) in [(28, 8, false, SIZE), (28, 8, false, [48, 24]), (28, 8, false, [32, 16]), (24, 10, true, SIZE), (24, 10, true, [32, 16])] {
+    let kinds = [(28, 8, false, SIZE), (28, 8, false, [48, 24]), (28, 8, false, [32, 16]), (24, 10, true, SIZE), (24, 10, true, [32, 16])];
+    for ((format, bits, hdr, work), colour) in kinds.into_iter().flat_map(|kind| [1.0, 0.5, 0.0].map(|colour| (kind, colour))) {
         let seen = seen_as(format, hdr).unwrap();
         let (key, white) = (key(work, format, hdr), hdr.then_some(200.0));
         let picture = filled(&gpu, SIZE, seen, |x, y| if bits == 8 { eight(x, y) } else { ten(x, y) });
@@ -175,10 +178,10 @@ fn a_model_that_changes_nothing_leaves_the_picture() {
         // SAFETY: an open list; all live until it has run.
         gpu.run(|l| unsafe {
             encode(&bridge, l, (&picture, seen), &shown, key, white);
-            resolve(&bridge, l, (&picture, seen), [&shown, &shown], &out, key, white);
+            resolve(&bridge, l, (&picture, seen), [&shown, &shown], &out, constants(key, white, true, colour));
         });
         let (before, after) = (read(&gpu, &picture, SIZE), read(&gpu, &out, SIZE));
-        assert!(apart(&before, &after, bits) <= 1, "format {format}, {work:?}: {} apart", apart(&before, &after, bits));
+        assert!(apart(&before, &after, bits) <= 1, "format {format}, {work:?}, {colour} of the colour: {} apart", apart(&before, &after, bits));
         assert!(read(&gpu, &shown, work).iter().any(|&t| t & 0xff_ffff != 0), "nothing is shown to the model");
     }
     assert_eq!(gpu.complaints(), Vec::<String>::new());
@@ -196,10 +199,39 @@ fn the_model_s_change_is_laid_on_the_picture() {
     // SAFETY: as above.
     gpu.run(|l| unsafe {
         encode(&bridge, l, (&picture, PROXY), &shown, key, None);
-        resolve(&bridge, l, (&picture, PROXY), [&shown, &given], &out, key, None);
+        resolve(&bridge, l, (&picture, PROXY), [&shown, &given], &out, constants(key, None, true, 1.0));
     });
     let want = vec![0xff40_4040; (SIZE[0] * SIZE[1]) as usize];
     assert!(apart(&read(&gpu, &out, SIZE), &want, 8) <= 1);
+}
+
+/// Of an answer that is brighter and of another colour, only the light is taken where the colours are to stay.
+#[test]
+fn the_picture_keeps_its_colours_if_they_are_to_stay() {
+    let Some(gpu) = Gpu::get() else { return };
+    let bridge = Bridge::new(&gpu.device).expect("our passes");
+    let linear = |t: u32| [0, 8, 16].map(|at| ((t >> at & 255) as f32 / 255.0).powf(2.2));
+    let light = |c: [f32; 3]| c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+    let (was, model) = (0xff40_5060, 0xff30_60b0);
+    let [picture, given] = [was, model].map(|t| filled(&gpu, SIZE, PROXY, |_, _| t));
+    let [shown, out] = [(); 2].map(|()| written(&gpu.device, SIZE, PROXY).unwrap());
+    let laid = |colour| {
+        // SAFETY: as above.
+        gpu.run(|l| unsafe {
+            encode(&bridge, l, (&picture, PROXY), &shown, key(SIZE, 28, false), None);
+            resolve(&bridge, l, (&picture, PROXY), [&shown, &given], &out, constants(key(SIZE, 28, false), None, true, colour));
+        });
+        read(&gpu, &out, SIZE)[0]
+    };
+    assert!(apart(&[laid(1.0)], &[model], 8) <= 1);
+    let (kept, before, asked) = (linear(laid(0.0)), linear(was), linear(model));
+    assert!((light(kept) / light(asked) - 1.0).abs() < 0.04, "{kept:?} is not as bright as {asked:?}");
+    for i in 0..3 {
+        let (now, then) = (kept[i] / light(kept), before[i] / light(before));
+        assert!((now / then - 1.0).abs() < 0.06, "colour {i}: {now} was {then}");
+    }
+    let half = linear(laid(0.5));
+    assert!(half[0] > kept[0] && half[0] < asked[0], "{half:?}");
 }
 
 /// The library itself, from where a player's would be found.
@@ -229,6 +261,133 @@ fn the_library_works_on_a_picture() {
         turn(l, &[&out], Lie::Written, Lie::Home);
     });
     done.expect("a picture");
+}
+
+/// What more passes take of the card, and that each goes on from the one before. `TEQUILA_NR_DIRECT`: Darner's file; `TEQUILA_NR_PASSES` (10).
+#[test]
+#[ignore = "needs a card and a driver that have it, and the file"]
+fn several_passes_work_on_one_picture() {
+    let gpu = Gpu::get().expect("a card");
+    println!("NGX: {:?}", super::super::dlss::prepare(&gpu.device, &folders()));
+    let &(ngx, able) = CORE.get().expect("the driver's part");
+    let direct = std::env::var_os("TEQUILA_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
+    let most = std::env::var("TEQUILA_NR_PASSES").ok().and_then(|n| n.parse().ok()).unwrap_or(MOST_PASSES as usize);
+    let size = [2560, 1440];
+    let picture = filled(&gpu, size, PROXY, |x, y| (x * 5 & 255) | (y * 3 & 255) << 8 | ((x / 64 + y / 64) % 2 * 200) << 16 | 0xff00_0000);
+    let [last, aside] = [(); 2].map(|()| written(&gpu.device, size, PROXY).unwrap());
+    let depth = written(&gpu.device, size, DXGI_FORMAT_R32_FLOAT).unwrap();
+    let vectors = written(&gpu.device, size, DXGI_FORMAT_R16G16_FLOAT).unwrap();
+    let said = Said { render: size, vectors_size: size, vectors_scale: [1.0; 2], jitter: [0.0; 2], reset: true, planes: [0.1, 1000.0], fov: 1.0, inverted: true, vectors_jittered: false };
+    let inputs = Inputs { copies: Arc::new(Copies { depth, vectors, of: Default::default() }), said };
+    let mut features = Vec::new();
+    let mut before = read(&gpu, &picture, size);
+    for of in 1..=most {
+        let mut feature = Err(String::new());
+        gpu.run(|l| feature = Feature::new(ngx, direct, l, size));
+        match feature {
+            Ok(feature) => features.push(feature),
+            Err(said) => {
+                println!("no pass {of}: {}", why_not(able, ngx, &said));
+                break;
+            }
+        }
+        let mut time = Duration::ZERO;
+        for n in 0..12 {
+            let mut done = Err(String::new());
+            let begun = Instant::now();
+            // SAFETY: an open list; all live until it has run.
+            gpu.run(|l| done = unsafe { passes(&features, l, &picture, [&last, &aside], size, &inputs, n == 0) });
+            done.expect("a picture");
+            if n >= 2 {
+                time += begun.elapsed() / 10;
+            }
+        }
+        let after = read(&gpu, &last, size);
+        println!("{of} passes: {:.1} ms; the last changed the one before by up to {}", time.as_secs_f64() * 1e3, apart(&before, &after, 8));
+        assert!(after.iter().any(|&t| t & 0xff_ffff != 0), "the picture is black");
+        before = after;
+    }
+    assert!(features.len() > 1);
+    // SAFETY: a plain question.
+    unsafe { gpu.device.GetDeviceRemovedReason() }.expect("the device");
+}
+
+/// Each value of the menus' rows for the model is taken, and what it does to a picture; for F1's styles and presets it is only said.
+/// `TEQUILA_NR_DIRECT`: Darner's file.
+#[test]
+#[ignore = "needs a card and a driver that have it, and the file"]
+fn every_level_of_the_menu_is_taken() {
+    let gpu = Gpu::get().expect("a card");
+    println!("NGX: {:?}", super::super::dlss::prepare(&gpu.device, &folders()));
+    let &(ngx, able) = CORE.get().expect("the driver's part");
+    let direct = std::env::var_os("TEQUILA_NR_DIRECT").map(|file| neural_direct::get(&gpu.device, Some(file.into())).expect("the library itself"));
+    let size = [1280, 720];
+    // Soft shapes in the color of skin, with a grain, light on one side.
+    let picture = filled(&gpu, size, PROXY, |x, y| {
+        let grain = (x.wrapping_mul(73) ^ y.wrapping_mul(151)).wrapping_mul(2_654_435_761) >> 28;
+        let light = 40 + x * 150 / 1280 + if (x / 160 + y / 120) % 2 == 0 { 40 } else { 0 } + grain;
+        light | (light * 3 / 4) << 8 | (light * 3 / 5) << 16 | 0xff00_0000
+    });
+    let out = written(&gpu.device, size, PROXY).unwrap();
+    let depth = written(&gpu.device, size, DXGI_FORMAT_R32_FLOAT).unwrap();
+    let vectors = written(&gpu.device, size, DXGI_FORMAT_R16G16_FLOAT).unwrap();
+    let said = Said { render: size, vectors_size: size, vectors_scale: [1.0; 2], jitter: [0.0; 2], reset: true, planes: [0.1, 1000.0], fov: 1.0, inverted: true, vectors_jittered: false };
+    let inputs = Inputs { copies: Arc::new(Copies { depth, vectors, of: Default::default() }), said };
+    let make = || {
+        let mut feature = Err(String::new());
+        gpu.run(|l| feature = Feature::new(ngx, direct, l, size));
+        feature.map_err(|said| why_not(able, ngx, &said))
+    };
+    let works = |feature: &Feature| {
+        for _ in 0..3 {
+            let mut done = Err(String::new());
+            // SAFETY: an open list; all live until it has run.
+            gpu.run(|l| unsafe {
+                turn(l, &[&out], Lie::Home, Lie::Written);
+                done = feature.evaluate(l, &picture, &out, size, &inputs, true);
+                turn(l, &[&out], Lie::Written, Lie::Home);
+            });
+            done?;
+        }
+        Ok::<_, String>(read(&gpu, &out, size))
+    };
+    // The mean difference of a color, of 255.
+    let far = |a: &[u32], b: &[u32]| {
+        let of = |a: u32, b: u32| [0, 8, 16].map(|at| (a >> at & 255).abs_diff(b >> at & 255)).iter().sum::<u32>();
+        a.iter().zip(b).map(|(&a, &b)| u64::from(of(a, b))).sum::<u64>() as f64 / (a.len() * 3) as f64
+    };
+    configure(DEFAULTS);
+    let of_levels = [NrLevel::Intensity, NrLevel::Structure, NrLevel::Tone, NrLevel::Skin];
+    of_levels.iter().for_each(|&of| ask_level(of, None));
+    let feature = make().expect("the model");
+    let (plain, usual) = (read(&gpu, &picture, size), works(&feature).expect("a picture"));
+    println!("as it was: {:.2} from the picture; the same again: {:.2}", far(&plain, &usual), far(&usual, &works(&feature).unwrap()));
+    for of in of_levels {
+        let row = larp_game::settings::SETTINGS.iter().find(|s| s.target == larp_game::settings::Target::NrLevel(of)).unwrap();
+        let mut told = Vec::new();
+        for choice in row.choices {
+            ask_level(of, Some(choice.value as f32));
+            let now = works(&feature).unwrap_or_else(|e| panic!("{} = {}: {e}", row.key, choice.text));
+            assert!(now.iter().any(|&t| t & 0xff_ffff != 0), "{} = {}: black", row.key, choice.text);
+            told.push(format!("{} {:.2}/{:.2}", choice.text, far(&plain, &now), far(&usual, &now)));
+        }
+        ask_level(of, None);
+        println!("{} (from the picture / from as it was): {}", row.key, told.join(", "));
+    }
+    assert!(far(&usual, &works(&feature).unwrap()) < 0.5, "back to as it was");
+    drop(feature);
+    for n in 0..4 {
+        for (what, options) in [("style", Options { style: n, ..DEFAULTS }), ("preset", Options { preset: n, ..DEFAULTS })] {
+            configure(options);
+            match make().and_then(|feature| works(&feature)) {
+                Ok(now) => println!("{what} {n}: {:.2} from as it was", far(&usual, &now)),
+                Err(said) => println!("{what} {n}: refused, {said}"),
+            }
+        }
+    }
+    configure(DEFAULTS);
+    // SAFETY: a plain question.
+    unsafe { gpu.device.GetDeviceRemovedReason() }.expect("the device");
 }
 
 /// Darner's file called past NGX, picture after picture for `TEQUILA_NR_SECONDS` (120): without Streamline Darner's own renderer lost the card's device

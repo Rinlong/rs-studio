@@ -6799,7 +6799,7 @@ fn trace_graphics_bind(
     // Best effort in optimized builds. Invalidate the tag on normal return
     // so a later stack scan can distinguish a completed bind.
     let active = std::hint::black_box(&mut marker);
-    let measured = trace.measure(&p.name, set_pipeline);
+    let measured = trace.measure(set_pipeline);
     let active = std::hint::black_box(active);
     active.tag = [0; 8];
     std::hint::black_box(active);
@@ -8372,7 +8372,7 @@ impl State {
         let set_pipeline = || unsafe { l.SetPipelineState(pso) };
         if let Some(trace) = &p.hooks_for(pso).bind_trace {
             let (bind, elapsed_us) = if compute {
-                trace.measure(&p.name, set_pipeline)
+                trace.measure(set_pipeline)
             } else {
                 trace_graphics_bind(list, list_id, p, trace, set_pipeline)
             };
@@ -14710,6 +14710,9 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         self.trace("draw", vertices, first);
+        if crate::planes::grades() {
+            self.grade_scene(list);
+        }
         let prepared = self.prepare_for(list, false);
         let ready = prepared.is_some();
         // Zero-GS rectangle pipelines expand counts `3 -> 6` directly into a
@@ -14958,6 +14961,21 @@ impl State {
         true
     }
 
+    /// RenoDX HDR: before the title lays its interface over the scene, the
+    /// scene is graded (`crate::planes`); then what the draw needs is set anew.
+    #[cold]
+    fn grade_scene(&mut self, list: &HostList) {
+        let [record] = self.target_views.as_slice() else { return };
+        if self.depth_view.is_some() {
+            return;
+        }
+        let Some(p) = Self::direct_pipeline(self.pipeline as This, false) else { return };
+        let hashes = p.stages.iter().map(|s| s.shader.hash.as_str());
+        if crate::planes::grade_scene(list, record.resource, record.desc().as_ref(), hashes) {
+            self.after_foreign(list);
+        }
+    }
+
     pub(crate) fn draw_indexed(
         &mut self,
         list: &HostList,
@@ -14972,6 +14990,9 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         self.trace("indexed", indices, first);
+        if crate::planes::grades() {
+            self.grade_scene(list);
+        }
         let draw = resolve_indexed(self.topology, || {
             Self::direct_pipeline(self.pipeline as This, false).map(|p| (p, p.rects))
         });

@@ -9,7 +9,7 @@
 //! shown by a thread of ours.
 //!
 //! What it wants to know of a frame goes by the number in the frame's Reflex markers. The present tells it (`screen_streamline.rs`), in this order: the
-//! camera ([`set_constants`]); the depth, the movements and the picture without the interface ([`tag`]), which it copies in our list right there; how
+//! camera ([`set_constants`]); the depth, the movements and the picture without the interface ([`tag`]), kept through the present; how
 //! many pictures are to be made ([`dlssg`]). Behind the present it says what came of it ([`dlssg_state`]).
 //!
 //! The files are looked for in the folder `LARP_STREAMLINE_DIR` names; in `streamline` beside the program, and beside the folder of the program (the
@@ -18,9 +18,13 @@
 //!
 //! * `LARP_NATIVE_STREAMLINE=0`: there is nothing of this.
 //! * `LARP_SL_ON_DEMAND=1`: the window's buffers are Streamline's only while DLSS's pictures are asked for ([`takes_window`]).
+//! * `LARP_SL_VALID_UNTIL_PRESENT=0`: have Streamline copy the textures when tagged.
 //! * `LARP_SL_BUFFERS`: how many those are, 2 (without it) to 8.
 //! * `LARP_SL_REFLEX_MARKERS_OPT=1`: the driver goes by the markers too while nothing is generated.
+//! * `LARP_PC_FG_SAFE_RESUME=0`: use the old delay after an interruption. Failed constants or tags always disable generation.
 //! * `LARP_FG_ONLY_GENERATED=1`: the engine's own pictures are not shown, to look at the others.
+//! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07/tequila (GPL-3.0-or-later).
+use std::collections::VecDeque;
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -68,6 +72,13 @@ const BUFFER_BACKBUFFER: u32 = 53;
 
 /// `eOnlyValidNow`: it copies the texture in the list it is tagged in.
 const ONLY_VALID_NOW: u32 = 0;
+/// `eValidUntilPresent`: the textures stay available to the proxy through Present.
+const VALID_UNTIL_PRESENT: u32 = 1;
+
+fn lifecycle() -> u32 {
+    static LIFE: OnceLock<u32> = OnceLock::new();
+    *LIFE.get_or_init(|| if says("LARP_SL_VALID_UNTIL_PRESENT") { VALID_UNTIL_PRESENT } else { ONLY_VALID_NOW })
+}
 
 /// `DLSSGFlags`.
 const SHOW_ONLY_GENERATED: u32 = 1 << 0;
@@ -335,6 +346,207 @@ unsafe fn function_at<F: Copy>(at: *mut c_void) -> F {
 
 // ---- Whether it is there --------------------------------------------------------------------------------------------------------------------
 
+// Darner 772a180 (GPL-3.0-or-later). The two early-start checks survive a failure inside the driver.
+const ENOUGH: u32 = 60;
+
+/// So many starts one after the other that did not come to [`ENOUGH`] presents, and the next one does without.
+const EARLY: u32 = 2;
+/// The same for its first generated pictures. (Not after one: a game that is ended there by hand, or falls for another reason, is no failure of it.)
+const EARLY_PICTURES: u32 = 2;
+
+/// Counted on disk before a step and struck out after it went well, so that a step the process does not survive is known the next time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct Tries {
+    /// From loading it to its first [`ENOUGH`] presents.
+    starts: u32,
+    /// From its first generated picture on, as many again.
+    pictures: u32,
+}
+
+impl Tries {
+    fn read(text: &str) -> Tries {
+        let mut numbers = text.split_whitespace().map(|n| n.parse().unwrap_or(0));
+        Tries { starts: numbers.next().unwrap_or(0), pictures: numbers.next().unwrap_or(0) }
+    }
+
+    fn too_many(self) -> bool {
+        self.starts >= EARLY || self.pictures >= EARLY_PICTURES
+    }
+}
+
+static TRIES: Mutex<Option<(PathBuf, Tries)>> = Mutex::new(None);
+
+/// Where they are counted. (Without a place they are not.)
+pub(crate) fn remembers_in(folder: &Path) {
+    let file = folder.join("streamline-tries.txt");
+    let tries = std::fs::read_to_string(&file).map(|text| Tries::read(&text)).unwrap_or_default();
+    *TRIES.lock().unwrap_or_else(PoisonError::into_inner) = Some((file, tries));
+}
+
+/// The player ends the game: however soon that is, nothing went wrong.
+pub(crate) fn ended_in_good_order() {
+    ended(set_up().is_some());
+}
+
+/// `there`: Streamline was in this start. A start without it says nothing of its pictures, and that they ended one before stays known.
+fn ended(there: bool) {
+    tries(|t| *t = if there { Tries::default() } else { Tries { starts: 0, ..*t } });
+}
+
+/// The player picks it anew in the menu: it gets another try.
+pub(crate) fn picked() {
+    tries(|t| *t = Tries::default());
+}
+
+fn tries(change: impl FnOnce(&mut Tries)) {
+    if let Some((file, tries)) = TRIES.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        let before = *tries;
+        change(tries);
+        if before != *tries
+            && let Err(e) = std::fs::write(&*file, format!("{} {}\n", tries.starts, tries.pictures))
+        {
+            tracing::warn!("Streamline: {}: {e}", file.display());
+        }
+    }
+}
+
+/// The world's first seconds are for what a load leaves to do: programs, textures, the upscaler's own start, with frames of up to a second between.
+/// Streamline makes its things at its first picture, on a thread of its own, and a driver that breaks off there takes the game along; nobody misses
+/// generated pictures then. So the first one comes when the world has stood for [`CALM`]. Once in a start: after that it is there.
+#[derive(Default)]
+struct Calm {
+    /// The world's first frame, the last one, and the one since which there was no long one.
+    first: Option<Instant>,
+    last: Option<Instant>,
+    since: Option<Instant>,
+    over: bool,
+}
+
+const CALM: Duration = Duration::from_secs(3);
+/// A frame that breaks the calm (or a menu, a film or another window between two of the world's).
+const LONG: Duration = Duration::from_millis(250);
+/// It begins then, calm or not: some PCs always have long frames.
+const AT_LAST: Duration = Duration::from_secs(15);
+
+impl Calm {
+    /// For each frame of the world that could have pictures: whether they may begin.
+    fn stands(&mut self, now: Instant) -> bool {
+        if self.over {
+            return true;
+        }
+        let first = *self.first.get_or_insert(now);
+        if self.last.is_none_or(|last| now.duration_since(last) >= LONG) {
+            self.since = Some(now);
+        }
+        self.last = Some(now);
+        self.over = self.since.is_some_and(|since| now.duration_since(since) >= CALM) || now.duration_since(first) >= AT_LAST;
+        self.over
+    }
+
+    fn waits(&self) -> bool {
+        self.first.is_some() && !self.over
+    }
+}
+
+static SETTLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn safe_resume() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| says("LARP_PC_FG_SAFE_RESUME"))
+}
+
+/// The first complete frames, once per process even if the swap chain is recreated.
+pub(super) fn settled(front: bool) -> bool {
+    static START: Mutex<Calm> = Mutex::new(Calm { first: None, last: None, since: None, over: false });
+    if SETTLED.load(Relaxed) {
+        return true;
+    }
+    if !front {
+        return false;
+    }
+    let mut calm = START.lock().unwrap_or_else(PoisonError::into_inner);
+    let waited = calm.waits();
+    if !calm.stands(Instant::now()) {
+        if !waited {
+            tracing::info!("Streamline: waiting for {} seconds of steady world frames before generating pictures", CALM.as_secs());
+        }
+        return false;
+    }
+    tries(|t| t.pictures = t.pictures.saturating_add(1));
+    SETTLED.store(true, Relaxed);
+    true
+}
+
+/// Only the thread presenting the window counts these. No disk or lock access after the two milestones. It is left behind such a present if it
+/// [stands still](stands_still) too often.
+pub(super) fn presented(generated: bool) {
+    static PRESENTS: AtomicU32 = AtomicU32::new(0);
+    static WITH: AtomicU32 = AtomicU32::new(0);
+    let enough = |count: &AtomicU32| count.load(Relaxed) < ENOUGH && count.fetch_add(1, Relaxed) + 1 == ENOUGH;
+    if enough(&PRESENTS) {
+        tries(|t| t.starts = 0);
+    }
+    if generated && enough(&WITH) {
+        tries(|t| t.pictures = 0);
+    }
+    if stands_still(TOO_LATE.load(Relaxed), NAMED.load(Relaxed), super::unlock::loaded()) {
+        leave(&format!("it stood still for half a second {} times in a minute, waiting for the card", Late::OFTEN));
+    }
+}
+
+// Darner d4cd2044 (GPL-3.0-or-later).
+/// What Streamline says when it has waited half a second for the card's work on its pictures and goes on without. The window stands still as long.
+const GAVE_UP_WAITING: &str = "Wait on gpu fence timed out";
+
+/// When it did, the last times.
+static LATE: Mutex<Late> = Mutex::new(Late(VecDeque::new()));
+/// Whether that was [too often](Late::too_often), for the thread that presents to ask without the lock.
+static TOO_LATE: AtomicBool = AtomicBool::new(false);
+/// The player chose it by name, for this start.
+static NAMED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct Late(VecDeque<Instant>);
+
+impl Late {
+    /// So often in so long is no start of a world and no hitch: it goes on for the whole session.
+    const OFTEN: usize = 5;
+    const WITHIN: Duration = Duration::from_secs(60);
+    /// It says it twice at a time, or a few times on end while a world is loaded.
+    const APART: Duration = Duration::from_secs(1);
+
+    fn again(&mut self, now: Instant) {
+        if self.0.back().is_none_or(|last| now.saturating_duration_since(*last) >= Self::APART) {
+            self.0.push_back(now);
+        }
+        while self.0.len() > Self::OFTEN {
+            self.0.pop_front();
+        }
+    }
+
+    fn too_often(&self) -> bool {
+        self.0.len() >= Self::OFTEN && self.0.back().zip(self.0.front()).is_some_and(|(last, first)| last.saturating_duration_since(*first) <= Self::WITHIN)
+    }
+}
+
+/// Whether it stands still so often that ours is better: not where the player chose it by `name`, nor where it alone makes more pictures (`unlocked`).
+const fn stands_still(too_often: bool, name: bool, unlocked: bool) -> bool {
+    too_often && !name && !unlocked
+}
+
+/// `LARP_FG_BACKEND` names it.
+fn by_name(backend: Option<&str>) -> bool {
+    matches!(backend.unwrap_or_default().trim().to_ascii_lowercase().as_str(), "streamline" | "sl")
+}
+
+fn stays_out(backend: Option<&str>, unfinished: bool) -> Option<&'static str> {
+    match backend.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "ngx" | "tequila" => Some("Tequila's own frame generation was selected"),
+        _ if unfinished => Some("the last start with Streamline ended early. Pick Streamline again in the menu to retry"),
+        _ => None,
+    }
+}
+
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 /// It was set up and is of no use: everything goes on as if it were not there.
 static LEFT: AtomicBool = AtomicBool::new(false);
@@ -351,13 +563,24 @@ fn api() -> Option<&'static Api> {
 }
 
 /// Whether it is set up: Reflex goes through it, it makes DLSS's pictures, and the window's buffers can be its own.
-pub(super) fn active() -> bool {
+pub(crate) fn active() -> bool {
     api().is_some()
 }
 
 /// Sets it up for the renderer's device: before NGX is, and before the window has buffers.
 pub(super) fn init(device: &ID3D12Device) {
-    let found = API.get_or_init(|| if says("LARP_NATIVE_STREAMLINE") { load(device) } else { Err("LARP_NATIVE_STREAMLINE turns it off".into()) });
+    let found = API.get_or_init(|| {
+        if !says("LARP_NATIVE_STREAMLINE") {
+            return Err("LARP_NATIVE_STREAMLINE turns it off".into());
+        }
+        let unfinished = TRIES.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(_, t)| t.too_many());
+        let backend = std::env::var("LARP_FG_BACKEND").ok();
+        NAMED.store(by_name(backend.as_deref()), Relaxed);
+        if let Some(why) = stays_out(backend.as_deref(), unfinished) {
+            return Err(why.into());
+        }
+        load(device).inspect_err(|_| tries(|t| t.starts = 0))
+    });
     match found {
         Ok(_) if on_demand() => tracing::info!("Streamline: ready; DLSS's generated pictures and Reflex go through it, the window only while those are asked for (LARP_SL_ON_DEMAND)"),
         Ok(_) => tracing::info!("Streamline: ready; DLSS's generated pictures, Reflex and the window go through it"),
@@ -368,6 +591,7 @@ pub(super) fn init(device: &ID3D12Device) {
 /// It does not do what it is there for: NGX and the driver are asked from here on.
 pub(super) fn leave(why: &str) {
     if active() && !LEFT.swap(true, Relaxed) {
+        ended(true);
         tracing::warn!("Streamline: left alone until the next start: {why}; DLSS's generated pictures are made through NGX, and Reflex is the driver's own");
     }
 }
@@ -450,6 +674,11 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     // SAFETY: a text with an end, for as long as the call takes.
     let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
     let text = text.trim_end();
+    if text.contains(GAVE_UP_WAITING) {
+        let mut late = LATE.lock().unwrap_or_else(PoisonError::into_inner);
+        late.again(Instant::now());
+        TOO_LATE.store(late.too_often(), Relaxed);
+    }
     match kind {
         2 => tracing::error!("Streamline: {text}"),
         1 => tracing::warn!("Streamline: {text}"),
@@ -496,6 +725,56 @@ fn support_error(result: i32) -> String {
     format!("slIsFeatureSupported says {result}: {advice}")
 }
 
+pub(super) type GetProcAddressFn = unsafe extern "system" fn(windows_sys::Win32::Foundation::HMODULE, *const u8) -> windows_sys::Win32::Foundation::FARPROC;
+
+// MFG Unlocker Dynamic hooks the main program's GetProcAddress, not the DLL's.
+// Use the existing reader of the original imports. The replacement import
+// directory in .pcdata can lie above a classic mod's reduced SizeOfImage.
+fn loader_slot(imports: &[larp_pe::ImportModule], size: u32) -> Option<u32> {
+    imports.iter().filter(|module| {
+        let dll = module.dll.to_ascii_lowercase();
+        dll == "kernel32.dll" || dll.starts_with("api-ms-win-core-libraryloader-")
+    }).flat_map(|module| &module.entries).find_map(|entry| {
+        let larp_pe::ImportSymbol::Name { name, .. } = &entry.symbol else { return None };
+        let slot = entry.iat_slot_rva;
+        (name == "GetProcAddress" && slot != 0 && slot.checked_add(size_of::<usize>() as u32)? <= size).then_some(slot)
+    })
+}
+
+fn main_exe_get_proc_address() -> Option<GetProcAddressFn> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+        PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, VirtualQuery,
+    };
+    let info = crate::system::program::own()?.info;
+    let slot = loader_slot(&info.imports, info.size_of_image)?;
+    // SAFETY: the main module stays mapped. Its original import slots are filled in place by Windows.
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+    if base == 0 {
+        return None;
+    }
+    let target = unsafe { ((base + slot as usize) as *const usize).read_unaligned() };
+    let mut page = MEMORY_BASIC_INFORMATION::default();
+    // SAFETY: VirtualQuery only inspects the address. Never call an unbound or non-executable slot.
+    let queried = unsafe { VirtualQuery(target as *const c_void, &mut page, size_of::<MEMORY_BASIC_INFORMATION>()) };
+    if queried == 0 || page.State != MEM_COMMIT || page.Protect & PAGE_GUARD != 0
+        || !matches!(page.Protect & 0xff, PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
+    {
+        return None;
+    }
+    // SAFETY: this loader export and any replacement installed by the mod use the GetProcAddress ABI.
+    Some(unsafe { std::mem::transmute::<usize, GetProcAddressFn>(target) })
+}
+
+/// How the driver's own libraries (NGX, NVAPI) are looked through: past the unlocker's hook if a player has one, which is in the main program's import
+/// slot, and directly otherwise. Without it an unlocker does not see the models that are asked for. (From Ememas07/tequila #74, GPL-3.0-or-later.)
+pub(super) fn lookup() -> GetProcAddressFn {
+    use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+    let hooked = (super::unlock::loaded() && says("LARP_PC_STREAMLINE_IAT")).then(main_exe_get_proc_address).flatten();
+    hooked.unwrap_or(GetProcAddress)
+}
+
 fn load(device: &ID3D12Device) -> Result<Api, String> {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     let own = folder()?;
@@ -508,24 +787,65 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
     {
         check_ngx_path(&cache, Path::canonicalize)?;
     }
+    tries(|t| t.starts = t.starts.saturating_add(1));
     let name = wide(library.as_os_str());
     // SAFETY: a whole path with an end, of a signed library. It stays.
     let module = unsafe { LoadLibraryW(name.as_ptr()) };
     if module.is_null() {
         return Err(format!("{}: {}", library.display(), std::io::Error::last_os_error()));
     }
+    let mut get_proc_address: GetProcAddressFn = GetProcAddress;
+    if says("LARP_PC_STREAMLINE_IAT") {
+        if let Some(lookup) = main_exe_get_proc_address() {
+            let hooked = !std::ptr::fn_addr_eq(lookup, get_proc_address);
+            tracing::info!(hooked, "Streamline: resolving exports through the main executable's GetProcAddress IAT");
+            get_proc_address = lookup;
+        } else if super::unlock::loaded() {
+            tracing::warn!("Streamline: no usable main executable GetProcAddress import, using direct lookup");
+        }
+    }
     let export = |name: &CStr| {
         // SAFETY: a library that stays, a text with an end.
-        unsafe { GetProcAddress(module, name.as_ptr().cast()) }.map(|f| f as *mut c_void).ok_or_else(|| format!("{LIBRARY} has no {}", name.to_string_lossy()))
+        unsafe { get_proc_address(module, name.as_ptr().cast()) }.map(|f| f as *mut c_void).ok_or_else(|| format!("{LIBRARY} has no {}", name.to_string_lossy()))
     };
+    // Resolve all interposer exports before `slInit` (matching Classic, Ememas07/tequila PR #74
+    // `411b8f3`, GPL-3.0-or-later) so hooks like MFG Unlocker's `GetProcAddress` install
+    // `slGetFeatureFunction` and `slSetTagForFrame` dynamic gateways prior to initialization.
     // SAFETY: the exports by their header, `sl_core_api.h`.
-    let (begin, shutdown, supported, set_device, feature_function): (Init, Shutdown, Supported, SetDevice, FeatureFunction) = unsafe {
+    let (
+        begin,
+        shutdown,
+        supported,
+        set_device,
+        feature_function,
+        upgrade_interface,
+        new_frame_token,
+        set_constants,
+        set_tag_for_frame,
+        free_resources,
+    ): (
+        Init,
+        Shutdown,
+        Supported,
+        SetDevice,
+        FeatureFunction,
+        unsafe extern "C" fn(*mut *mut c_void) -> i32,
+        unsafe extern "C" fn(*mut Token, *const u32) -> i32,
+        unsafe extern "C" fn(*const Constants, Token, *const Viewport) -> i32,
+        unsafe extern "C" fn(Token, *const Viewport, *const ResourceTag, u32, *mut c_void) -> i32,
+        unsafe extern "C" fn(u32, *const Viewport) -> i32,
+    ) = unsafe {
         (
             function_at(export(c"slInit")?),
             function_at(export(c"slShutdown")?),
             function_at(export(c"slIsFeatureSupported")?),
             function_at(export(c"slSetD3DDevice")?),
             function_at(export(c"slGetFeatureFunction")?),
+            function_at(export(c"slUpgradeInterface")?),
+            function_at(export(c"slGetNewFrameToken")?),
+            function_at(export(c"slSetConstants")?),
+            function_at(export(c"slSetTagForFrame")?),
+            function_at(export(c"slFreeResources")?),
         )
     };
     let folders = searched(own, super::nvidia_files::folders());
@@ -584,14 +904,14 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
             let result = unsafe { feature_function(feature, name.as_ptr(), &mut at) };
             if result == RESULT_OK && !at.is_null() { Ok(at) } else { Err(format!("no {} ({result}): is its plugin in the folder?", name.to_string_lossy())) }
         };
-        // SAFETY: the exports and the features' functions by their headers: `sl_core_api.h`, `sl_dlss_g.h`, `sl_reflex.h`, `sl_pcl.h`.
+        // SAFETY: the features' functions by their headers: `sl_dlss_g.h`, `sl_reflex.h`, `sl_pcl.h`.
         unsafe {
             Ok(Api {
-                upgrade_interface: function_at(export(c"slUpgradeInterface")?),
-                new_frame_token: function_at(export(c"slGetNewFrameToken")?),
-                set_constants: function_at(export(c"slSetConstants")?),
-                set_tag_for_frame: function_at(export(c"slSetTagForFrame")?),
-                free_resources: function_at(export(c"slFreeResources")?),
+                upgrade_interface,
+                new_frame_token,
+                set_constants,
+                set_tag_for_frame,
+                free_resources,
                 dlssg_set_options: function_at(of(FEATURE_DLSS_G, c"slDLSSGSetOptions")?),
                 dlssg_get_state: function_at(of(FEATURE_DLSS_G, c"slDLSSGGetState")?),
                 reflex_set_options: function_at(of(FEATURE_REFLEX, c"slReflexSetOptions")?),
@@ -731,8 +1051,11 @@ impl Constants {
 
     /// `projection`: `LARP_FG_CAMERA=projection`, by which the camera stands nowhere and never moves.
     fn with(said: &Said, view: &View, earlier: Option<&View>, projection: bool, separation: f32) -> Constants {
-        let before = earlier.unwrap_or(view);
-        let (to_before, from_before) = if projection { (IDENTITY, IDENTITY) } else { (single(&view.to(before)), single(&before.to(view))) };
+        // No camera delta on reset, even with a large world-space translation.
+        let (to_before, from_before) = match earlier {
+            Some(before) if !projection => (single(&view.to(before)), single(&before.to(view))),
+            _ => (IDENTITY, IDENTITY),
+        };
         // (It looks down its third axis the other way.)
         let [right, up, forward, position] =
             if projection { [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [0.0; 3]] } else { view.axes() };
@@ -774,7 +1097,7 @@ pub(super) fn set_constants(frame: u64, constants: &Constants) -> bool {
 
 /// A texture of ours at home ([`super::generate::Lie::Home`]), and the part of it the frame has.
 ///
-/// It is copied behind barriers of the old kind, which may follow ours only where a texture lies as `COMMON` (the specification of the new ones, "Interop
+/// Streamline uses barriers of the old kind, which may follow ours only where a texture lies as `COMMON` (the specification of the new ones, "Interop
 /// with legacy ResourceBarrier"): what is read by shaders ([`super::generate::Lie::Read`]) is no state of theirs, for all that its name says.
 #[derive(Clone, Copy)]
 pub(super) struct Tag<'a> {
@@ -829,38 +1152,45 @@ pub(super) struct Tags<'a> {
     pub(super) hudless: Option<Tag<'a>>,
     /// How the picture was turned after it was drawn ([`super::warp`]).
     pub(super) distortion: Option<Tag<'a>>,
-    /// The part of the window's buffer the picture has, where that is not all of it. The rest is shown as it is.
+    /// The picture's extent, including when it fills the back buffer.
     pub(super) window: Option<Extent>,
 }
 
-/// Tells it what frame `frame`'s pictures are made of. It copies each texture in `list` right here, and they are at home again then: nothing that is done
-/// with them behind that counts. False: the frame goes without any of it. (Of those that need not be, one that does not fit is left out.)
+impl Tags<'_> {
+    fn fit(&self) -> bool {
+        self.depth.fits() && self.vectors.fits() && self.hudless.as_ref().is_none_or(Tag::fits) && self.distortion.as_ref().is_none_or(Tag::fits)
+    }
+}
+
+/// Tells it what frame `frame`'s pictures are made of. Never send a partial set of the requested tags.
 ///
 /// # Safety
-/// `list` is open and goes to the card before the frame's present; the textures live until it has run.
+/// `list` is open and submitted on the presenting queue. The textures stay alive, unmodified and in COMMON through the present.
 pub(super) unsafe fn tag(frame: u64, list: &ID3D12GraphicsCommandList7, of: &Tags) -> bool {
     let Some((api, token)) = api().and_then(|api| Some((api, token(api, frame)?))) else { return false };
-    if !of.depth.fits() || !of.vectors.fits() {
+    if !of.fit() {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
-            tracing::warn!("Streamline: a frame's depth or movements are larger than their texture: {:?}, {:?}; such frames go without", of.depth.extent, of.vectors.extent);
+            tracing::warn!("Streamline: a tag does not fit its texture (depth {:?}, motion {:?}, HUD-less {:?}, distortion {:?})",
+                of.depth.extent, of.vectors.extent, of.hudless.map(|t| t.extent), of.distortion.map(|t| t.extent));
         }
         return false;
     }
     let mut resources: Vec<(Resource, u32, Extent)> = [
         (Some(of.depth), BUFFER_DEPTH),
         (Some(of.vectors), BUFFER_MOTION_VECTORS),
-        (of.hudless.filter(Tag::fits), BUFFER_HUDLESS),
-        (of.distortion.filter(Tag::fits), BUFFER_DISTORTION),
+        (of.hudless, BUFFER_HUDLESS),
+        (of.distortion, BUFFER_DISTORTION),
     ]
     .into_iter()
     .filter_map(|(tag, kind)| tag.map(|tag| (tag.resource(), kind, tag.extent)))
     .collect();
+    let lifecycle = lifecycle();
     let one = |resource: *mut Resource, kind, extent| ResourceTag {
         base: Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1),
         resource,
         kind,
-        lifecycle: ONLY_VALID_NOW,
+        lifecycle,
         extent,
     };
     // (Of the window's buffer it knows by itself which one it is.)
@@ -899,8 +1229,8 @@ pub(super) fn offers(ngx: Result<u32, String>) -> Result<u32, String> {
     if !active() {
         return ngx;
     }
-    // (It is asked here for how many it makes, which counts from then on.)
-    dlssg_state();
+    // Setup may be on another thread and before a window exists (which also protects MFG Unlocker from premature dlssg_state()).
+    // Only the presenting thread queries DLSS-G and updates SAID_MOST.
     Ok(most(ngx.unwrap_or(1)))
 }
 
@@ -1010,7 +1340,7 @@ pub(super) fn dlssg_vsync_supported() -> Option<bool> {
 }
 
 /// How DLSS's pictures stand: the status (`DLSSGStatus`; 0: all is well), how many pictures were shown since the last time it was asked, the engine's own
-/// too, and how many it makes to a frame at the most.
+/// too, and how many it makes to a frame at the most. Only query this after a successful Present on its thread.
 pub(super) fn dlssg_state() -> Option<(u32, u32, u32)> {
     let api = api()?;
     let mut state = DlssgState {
@@ -1133,6 +1463,113 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tags_use_the_sdk_lifetime_selected_for_this_run() {
+        assert_eq!(lifecycle(), if says("LARP_SL_VALID_UNTIL_PRESENT") { 1 } else { 0 });
+    }
+
+    #[test]
+    fn its_first_pictures_come_when_the_world_has_stood_for_a_while() {
+        let begin = Instant::now();
+        let at = |ms: u64| begin + Duration::from_millis(ms);
+        // Frames of 16 ms after a load whose first ones are long.
+        let mut calm = Calm::default();
+        assert!(!calm.waits());
+        assert!([0, 1160, 1380].iter().all(|&ms| !calm.stands(at(ms))) && calm.waits());
+        let came = (1..).map(|n| 1380 + 16 * n).find(|&ms| calm.stands(at(ms))).unwrap();
+        assert!((4160..4400).contains(&came), "{came}");
+        assert!(!calm.waits());
+        // It is there from then on: a menu or a long frame does not send it away.
+        assert!(calm.stands(at(60_000)) && calm.stands(at(61_000)));
+        // A menu between starts it over.
+        let mut calm = Calm::default();
+        assert!((0..100).all(|n| !calm.stands(at(16 * n))));
+        assert!((0..180).all(|n| !calm.stands(at(5000 + 16 * n))));
+        assert!(calm.stands(at(8010)));
+        // Where every frame is long it comes all the same.
+        let mut calm = Calm::default();
+        assert_eq!((0..).map(|n| 300 * n).find(|&ms| calm.stands(at(ms))), Some(15_000));
+    }
+
+    #[test]
+    fn two_ends_at_its_first_pictures_or_before_them_are_enough() {
+        assert_eq!(Tries::read("1 2\n"), Tries { starts: 1, pictures: 2 });
+        assert_eq!([Tries::read(""), Tries::read("x")], [Tries::default(); 2]);
+        assert!(!Tries { starts: 1, pictures: 1 }.too_many());
+        assert!(Tries { starts: 2, pictures: 0 }.too_many() && Tries { starts: 0, pictures: 2 }.too_many());
+        // The player's own end is none, and what is on disk says so.
+        let folder = std::env::temp_dir().join(format!("tequila-streamline-tries-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        remembers_in(&folder);
+        let kept = || Tries::read(&std::fs::read_to_string(folder.join("streamline-tries.txt")).unwrap());
+        tries(|t| (t.starts, t.pictures) = (1, 2));
+        assert!(kept().too_many());
+        // A start without it, ended well: what its pictures did is still known, whatever else went wrong is not held against it.
+        ended(false);
+        assert_eq!(kept(), Tries { starts: 0, pictures: 2 });
+        assert!(kept().too_many());
+        ended(true);
+        assert_eq!(kept(), Tries::default());
+        tries(|t| t.pictures = 1);
+        picked();
+        assert_eq!(kept(), Tries::default());
+        // Normal presents clear the load marker independently of the first successful generated pictures.
+        tries(|t| (t.starts, t.pictures) = (1, 2));
+        for _ in 1..ENOUGH {
+            presented(false);
+        }
+        assert_eq!(kept(), Tries { starts: 1, pictures: 2 });
+        presented(false);
+        assert_eq!(kept(), Tries { starts: 0, pictures: 2 });
+        for _ in 1..ENOUGH {
+            presented(true);
+        }
+        assert!(kept().too_many());
+        presented(true);
+        assert_eq!(kept(), Tries::default());
+        *TRIES.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_saved_backend_does_not_retry_an_unfinished_start() {
+        for backend in [None, Some("auto"), Some("streamline"), Some("sl")] {
+            assert!(stays_out(backend, true).unwrap().contains("Pick Streamline again"));
+            assert!(stays_out(backend, false).is_none());
+        }
+        assert!(stays_out(Some("tequila"), false).is_some() && stays_out(Some("ngx"), false).is_some());
+    }
+
+    #[test]
+    fn it_is_left_when_it_stands_still_again_and_again() {
+        let start = Instant::now();
+        // The seconds it said so, in players' runs; whether that is too often by the last of them.
+        let after = |seconds: &[f64]| {
+            let mut late = Late::default();
+            let mut when = None;
+            for s in seconds {
+                late.again(start + Duration::from_secs_f64(*s));
+                when = when.or(late.too_often().then_some(*s));
+            }
+            when
+        };
+        assert_eq!(after(&[0.0, 48.6, 48.6, 51.4, 51.4, 59.1, 59.1, 62.2, 62.2, 63.8, 63.8]), Some(63.8));
+        assert_eq!(after(&[0.0, 1.3, 3.0, 4.4, 6.0, 7.6]), Some(6.0));
+        assert_eq!(after(&[0.0, 30.1, 50.1, 55.1, 60.2, 65.2]), Some(65.2));
+        // A world is loaded; now and then.
+        assert_eq!(after(&[0.0, 0.5, 1.0, 1.6, 2.4, 3.2, 4.1]), None);
+        assert_eq!(after(&[0.0, 90.3]), None);
+        assert_eq!(after(&[0.0, 20.0, 40.0, 65.0, 85.0, 105.0]), None);
+    }
+
+    #[test]
+    fn it_stays_where_it_was_chosen_by_name_or_an_unlocker_needs_it() {
+        assert!(stands_still(true, false, false));
+        assert!(!stands_still(false, false, false) && !stands_still(true, true, false) && !stands_still(true, false, true));
+        assert!([Some("streamline"), Some(" SL ")].into_iter().all(by_name));
+        assert!([None, Some(""), Some("auto"), Some("ngx"), Some("tequila")].into_iter().all(|b| !by_name(b)));
+    }
+
+    #[test]
     fn its_folder_is_the_first_that_is_named_or_lies_near() {
         let root = std::env::temp_dir().join(format!("tequila-streamline-{}", std::process::id()));
         // (The launcher's: this program lies in a folder of its own.)
@@ -1232,9 +1669,10 @@ mod tests {
     #[test]
     fn a_frame_with_none_before_it_stands_where_it_was() {
         use super::super::generate::tests::{SAID_SMALL, view_at};
-        let told = Constants::with(&SAID_SMALL, &view_at(3.0), None, false, 40.0);
-        let still = |m: [[f32; 4]; 4]| m.iter().flatten().zip(IDENTITY.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-4);
-        assert!(told.reset == 1 && still(told.clip_to_prev_clip) && still(told.prev_clip_to_clip));
+        for x in [3.0, 1_000_000.0] {
+            let told = Constants::with(&SAID_SMALL, &view_at(x), None, false, 40.0);
+            assert_eq!((told.reset, told.clip_to_prev_clip, told.prev_clip_to_clip), (1, IDENTITY, IDENTITY));
+        }
         // By its projection alone it never moves, and that is not to begin anew.
         let told = Constants::with(&SAID_SMALL, &view_at(3.0), Some(&view_at(0.0)), true, 40.0);
         assert_eq!((told.reset, told.clip_to_prev_clip, told.prev_clip_to_clip), (0, IDENTITY, IDENTITY));
@@ -1247,6 +1685,26 @@ mod tests {
         assert!([RESULT_OK, RESULT_WARN_OUT_OF_VRAM].into_iter().all(dlssg_result_ok));
         // (24: `eErrorExceptionHandler`.)
         assert!([1, 24, 38, 40].into_iter().all(|result| !dlssg_result_ok(result)));
+    }
+
+    #[test]
+    fn one_invalid_requested_texture_rejects_the_entire_tag_set() {
+        use super::super::generate::{plain, texture};
+        use super::super::testgpu::Gpu;
+        use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_NONE;
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16_FLOAT;
+        let Some(gpu) = Gpu::get() else { return };
+        let resource = texture(&gpu.device, &plain([64, 32], DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_NONE)).unwrap();
+        let good = Tag { texture: &resource, extent: Extent { left: 0, top: 0, width: 64, height: 32 } };
+        let bad = Tag { extent: Extent { left: 1, ..good.extent }, ..good };
+        let tags = Tags { depth: good, vectors: good, hudless: None, distortion: None, window: None };
+        assert!(tags.fit());
+        let full = Tags { hudless: Some(good), distortion: Some(good), ..tags };
+        assert!(full.fit());
+        assert!(!Tags { depth: bad, ..full }.fit());
+        assert!(!Tags { vectors: bad, ..full }.fit());
+        assert!(!Tags { hudless: Some(bad), ..full }.fit());
+        assert!(!Tags { distortion: Some(bad), ..full }.fit());
     }
 
     #[test]
@@ -1325,5 +1783,24 @@ mod tests {
         assert!((0..59).all(|_| !r.stalled(1, 0, later)));
         assert!(!r.stalled(2, 0, later + Duration::from_secs(2)), "they are back");
         assert_eq!((r.stalls, r.tries), (0, 0));
+    }
+
+    #[test]
+    fn only_a_named_loader_import_with_a_complete_slot_can_route_streamline() {
+        use larp_pe::{ImportEntry, ImportModule, ImportSymbol};
+        let find = |dll: &str, name: &str, slot| {
+            let entries = vec![
+                ImportEntry { symbol: ImportSymbol::Ordinal(1), iat_slot_rva: 16 },
+                ImportEntry { symbol: ImportSymbol::Name { name: name.into(), hint: 0 }, iat_slot_rva: slot },
+            ];
+            loader_slot(&[ImportModule { dll: dll.into(), entries }], 0x1000)
+        };
+        assert_eq!(find("KERNEL32.DLL", "GetProcAddress", 0xff8), Some(0xff8));
+        assert_eq!(find("api-ms-win-core-libraryloader-l1-2-0.dll", "GetProcAddress", 128), Some(128));
+        assert_eq!(find("other.dll", "GetProcAddress", 128), None);
+        assert_eq!(find("kernel32.dll", "LoadLibraryW", 128), None);
+        for slot in [0, 0xff9, u32::MAX] {
+            assert_eq!(find("kernel32.dll", "GetProcAddress", slot), None);
+        }
     }
 }

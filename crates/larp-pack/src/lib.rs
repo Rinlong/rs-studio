@@ -15,6 +15,7 @@ use std::time::Duration;
 use larp_shader::emit::{self, HostShader};
 use larp_shader::{Container, FourCC, HwStage, NativeProgram};
 
+mod ballots;
 pub mod bindings;
 mod handed;
 mod ours;
@@ -45,13 +46,15 @@ pub struct Card {
     pub rx_9000: bool,
     /// The game runs under Wine or Proton.
     pub wine: bool,
+    /// Darner f45d664 (GPL-3.0-or-later). DXR 1.1 is unavailable on this card.
+    pub no_rays: bool,
 }
 
 impl Card {
     /// What else it is, by the words [`Card`]'s own word has for it.
-    fn also(&mut self) -> [(&'static str, &mut bool); 5] {
-        let Self { half, blackwell, rdna2, rx_9000, wine, .. } = self;
-        [("half", half), ("blackwell", blackwell), ("rdna2", rdna2), ("rx9000", rx_9000), ("wine", wine)]
+    fn also(&mut self) -> [(&'static str, &mut bool); 6] {
+        let Self { half, blackwell, rdna2, rx_9000, wine, no_rays, .. } = self;
+        [("half", half), ("blackwell", blackwell), ("rdna2", rdna2), ("rx9000", rx_9000), ("wine", wine), ("without-rays", no_rays)]
     }
 }
 
@@ -179,6 +182,28 @@ pub fn identity(card: Card) -> [u8; 32] {
     *blake3::hash(recipe(card).as_bytes()).as_bytes()
 }
 
+/// This crate, as far as a pack comes from it. ([`ballots`] is in the recipe of the cards whose packs it changes, and in no other.)
+#[cfg(test)]
+const MAKER: [&str; 4] = [include_str!("lib.rs"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs")];
+/// The version of it (0.7.1's) that makes the same packs for every card with rays: a player who has one of those keeps it, which saves the half hour
+/// of the pipelines behind it. When what this crate makes changes for those cards, [`MAKER`] takes its place (or a copy of what it is then), and a
+/// change that leaves the packs as they are only needs `the_maker_makes_what_it_made`'s word.
+const MADE_AS: [&str; 4] = [
+    include_str!("../made-as/lib.rs.txt"),
+    include_str!("../made-as/bindings.rs.txt"),
+    include_str!("../made-as/handed.rs.txt"),
+    include_str!("../made-as/ours.rs.txt"),
+];
+/// The same for the cards without rays, whose packs held this crate as it was when they were made: `lib.rs` as it stood before [`ballots`] came.
+const MADE_WITHOUT_RAYS: [&str; 4] =
+    [include_str!("../made-as/lib-without-rays.rs.txt"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs")];
+
+/// Whether pixel programs run in waves of 64 lanes on a card, where the console's have 32: on AMD's with more than 32. (Intel's and NVIDIA's packs
+/// stay as they are.)
+fn wide_pixels(amd: bool, lanes: u32) -> bool {
+    amd && lanes > 32
+}
+
 /// What the programs of a pack come from but the game's files. The first line is of all of them: the card, the translator, its switches (`LARP_*`
 /// in the environment) and this crate. Then one of each program of ours: the program it stands for, and a digest of it. Kept beside a pack, it
 /// tells the next maker what of that pack is as it would make it ([`Before`]).
@@ -191,9 +216,12 @@ pub fn recipe(card: Card) -> String {
     part(card.to_string().as_bytes());
     larp_shader::sources().iter().for_each(|s| part(s.as_bytes()));
     part(&emit::settings_hash(&emit::effective_settings()));
-    [include_str!("lib.rs"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs")].iter().for_each(|s| part(s.as_bytes()));
+    if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
+    if wide_pixels(card.amd, card.lanes) {
+        part(include_str!("ballots.rs").as_bytes());
+    }
     let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
-    let ours = ours::digests().iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
+    let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
     format!("all {}{ours}", all.finalize().to_hex())
 }
 
@@ -245,6 +273,18 @@ fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     })
 }
 
+/// A translated program that looks at all lanes of a wave, where the card's pixel programs have more than the console's 32 ([`ballots`]). One the
+/// console itself runs with 64 (`wave64`) means the low word where it reads that alone.
+fn with_whole_ballots(code: Vec<u8>, stage: Stage, wave64: bool) -> Vec<u8> {
+    let wanted = matches!(stage, Stage::Pixel | Stage::Quad) && !wave64 && wide_pixels(emit::host_is_amd(), emit::host_max_wave());
+    if wanted { changed_or_not(code, ballots::look_at_both_ballot_words) } else { code }
+}
+
+/// `code` as `change` makes it, or as it is: where there is nothing to change, and where that fails.
+fn changed_or_not(code: Vec<u8>, change: impl FnOnce(&[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
+    guarded(|| Ok(change(&code))).ok().flatten().unwrap_or(code)
+}
+
 /// The translation of the program in `container`, a pixel program also with the quad mask; `heap`: with every view looked up in the heap,
 /// nothing of the tables in the root signature.
 fn translated(container: &[u8], quad: bool, heap: bool) -> Result<HostShader, String> {
@@ -282,9 +322,18 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     };
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: host.dxil, ours: false, form, note })
+        Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
+    // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms
+    // still contain inline queries. Only emit the compatible program for these sites.
+    if tight.no_rays && stage == Stage::Compute && let Some(own) = ours::without_rays(hash) {
+        let make = || {
+            let host = replaced(&own, container, &native)?;
+            Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: host.dxil, ours: true, form: USUAL, note: None })
+        };
+        return vec![make().map_err(missing)];
+    }
     let mut out: Vec<_> = reflections(hash, container, &native).map(|made| made.map_err(missing)).into_iter().collect();
     if let Some(raw) = ours::raw(hash).filter(|_| stage == Stage::Compute) {
         let raw = replaced(&raw, container, &native).and_then(|host| {
@@ -341,7 +390,10 @@ fn beside(own: &ours::Native, out: &mut Vec<Result<Made, Missing>>) {
 /// What the pairs hand on that are worth a packed form ([`PACKED`]): values of 16 bits among so many that the card holds few groups of the mesh
 /// program at a time, between two programs the game compiled together ([`pairs`]).
 #[derive(Default)]
-pub struct Tight(HashSet<Vec<(String, u32, u8)>>);
+pub struct Tight {
+    pairs: HashSet<Vec<(String, u32, u8)>>,
+    no_rays: bool,
+}
 
 impl Tight {
     /// With as many components as this (the position has four more) a pair of texture clusters of an NVIDIA card holds eight groups of 128 vertices
@@ -358,11 +410,11 @@ impl Tight {
             }
         }
         handed.retain(|values| taken.contains(values));
-        Self(handed)
+        Self { pairs: handed, no_rays: card.no_rays }
     }
 
     fn has(&self, container: &[u8], stage: Stage) -> bool {
-        matches!(stage, Stage::Mesh | Stage::Pixel) && handed::declared(container, stage == Stage::Mesh).is_ok_and(|values| self.0.contains(&values))
+        matches!(stage, Stage::Mesh | Stage::Pixel) && handed::declared(container, stage == Stage::Mesh).is_ok_and(|values| self.pairs.contains(&values))
     }
 }
 
@@ -438,7 +490,8 @@ impl Half<'_> {
                 host if same(&host) => host,
                 _ => link(true).ok().filter(same).ok_or("it binds something else than the usual form")?,
             };
-            Ok(Made { hash: self.hash, stage: self.stage, bindings: Vec::new(), code: host.dxil, ours: false, form: JOINED, note: None })
+            let code = with_whole_ballots(host.dxil, self.stage, native.wave64);
+            Ok(Made { hash: self.hash, stage: self.stage, bindings: Vec::new(), code, ours: false, form: JOINED, note: None })
         };
         made().map_err(|why| Missing { hash: self.hash, stage: Some(self.stage), why: format!("half of a pair: {why}") })
     }
@@ -820,6 +873,9 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     }
 
     let State { pack, mut went, failed, .. } = state.into_inner().unwrap_or_else(|e| e.into_inner());
+    if card.no_rays && let Some(m) = went.missing.iter().find(|m| ours::without_rays(m.hash).is_some()) {
+        return Err(format!("cannot build the non-DXR program {:016x}: {}", m.hash, m.why));
+    }
     all.and(failed.map_or(Ok(()), Err)).and_then(|()| pack.finish(out)).map_err(of)?;
     tell(total, total);
     went.missing.sort_by_key(|m| (m.hash, m.stage));
@@ -830,17 +886,99 @@ pub fn make<C: AsRef<[u8]> + Sync>(
 mod tests {
     use super::*;
 
-    const CARD: Card = Card { nvidia: true, amd: false, lanes: 32, half: true, blackwell: false, rdna2: false, rx_9000: false, wine: false };
+    const CARD: Card = Card { nvidia: true, amd: false, lanes: 32, half: true, blackwell: false, rdna2: false, rx_9000: false, wine: false, no_rays: false };
+    /// The card is the process's, not a test's: whoever sets one holds this.
+    static CARD_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn a_kind_of_card_is_one_word() {
-        for card in [CARD, Card { nvidia: false, amd: true, lanes: 64, ..Card::default() }, Card { nvidia: false, amd: false, lanes: 16, ..Card::default() }] {
+        for card in [CARD, Card { no_rays: true, ..CARD }, Card { nvidia: false, amd: true, lanes: 64, ..Card::default() }, Card { nvidia: false, amd: false, lanes: 16, ..Card::default() }] {
             assert_eq!(card.to_string().parse(), Ok(card));
         }
         assert_eq!("".parse::<Card>(), Err(()));
         assert_eq!("matrox-32".parse::<Card>(), Err(()));
         assert_eq!((CARD.to_string().as_str(), "amd-64+rdna2+wine".parse()), ("nvidia-32+half", Ok(Card { amd: true, lanes: 64, rdna2: true, wine: true, ..Card::default() })));
         assert_eq!(["nvidia-32+", "nvidia-32+quarter"].map(str::parse::<Card>), [Err(()); 2]);
+    }
+
+    /// A pack of 0.7.1 is used on: the pack this makes for a card with rays was compared with it: the same programs in the same places, 62 joined halves written another way. Whoever changes a file of [`MAKER`]
+    /// compares again (`make-pack --against`), then either writes the new word here or makes [`MADE_AS`] the new files.
+    #[test]
+    fn the_maker_makes_what_it_made() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let word = |files: &[&str]| {
+            let mut all = blake3::Hasher::new();
+            // (Without this test's own word.)
+            files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
+            all.finalize().to_hex()[..16].to_owned()
+        };
+        const LOOKED_AT: &str = "49b9ce9d1b6f4dc2";
+        assert_eq!(word(&MAKER), LOOKED_AT);
+        // A card without rays has packs of its own.
+        assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
+    }
+
+    /// Only the packs of AMD's cards with waves of 64 lanes are made again for [`ballots`]: all others have the recipe of cb7343ea, with rays and without.
+    #[test]
+    fn only_wide_amd_cards_have_another_digest() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // (What cb7343ea had in the recipe of a card without rays: its four files, by their digest.)
+        let mut files = blake3::Hasher::new();
+        MADE_WITHOUT_RAYS.iter().for_each(|f| _ = files.update(f.as_bytes()));
+        assert_eq!(files.finalize().to_hex().as_str(), "f68650e7f97924fa8f295c4ecc14ead27d4e44beb77492164a70ae9173b1e729");
+        // The recipe as cb7343ea wrote it.
+        let before = |card: Card| -> [u8; 32] {
+            set_card(card);
+            let mut all = blake3::Hasher::new();
+            let mut part = |b: &[u8]| {
+                all.update(&(b.len() as u64).to_le_bytes()).update(b);
+            };
+            part(card.to_string().as_bytes());
+            larp_shader::sources().iter().for_each(|s| part(s.as_bytes()));
+            part(&emit::settings_hash(&emit::effective_settings()));
+            if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
+            let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
+            let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
+            *blake3::hash(format!("all {}{ours}", all.finalize().to_hex()).as_bytes()).as_bytes()
+        };
+        for (word, same) in [
+            ("nvidia-32+half", true),
+            ("nvidia-32", true),
+            ("nvidia-32+half+blackwell", true),
+            ("nvidia-32+half+wine", true),
+            ("other-32+half", true),
+            ("other-16", true),
+            ("amd-32+half", true),
+            ("amd-64+half", false),
+            ("amd-64+half+rdna2", false),
+        ] {
+            let card: Card = word.parse().unwrap();
+            for card in [card, Card { no_rays: true, ..card }] {
+                assert_eq!(identity(card) == before(card), same, "{card}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_pixels_of_wide_amd_cards_are_changed_and_a_failure_changes_nothing() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let code = ballots::tests::synthetic_pixel_container("cmp_zero");
+        let other = ballots::look_at_both_ballot_words(&code).unwrap();
+        for (word, stage, wave64, changed) in [
+            ("amd-64+half", Stage::Pixel, false, true),
+            ("amd-64+half", Stage::Quad, false, true),
+            // The console's own program of 64 lanes.
+            ("amd-64+half", Stage::Pixel, true, false),
+            ("amd-64+half", Stage::Compute, false, false),
+            ("amd-32+half", Stage::Pixel, false, false),
+            ("other-32+half", Stage::Pixel, false, false),
+            ("nvidia-32+half", Stage::Pixel, false, false),
+        ] {
+            set_card(word.parse().unwrap());
+            assert!(with_whole_ballots(code.clone(), stage, wave64) == if changed { &other[..] } else { &code[..] }, "{word} {stage:?} {wave64}");
+        }
+        assert!(changed_or_not(code.clone(), |_| None) == code);
+        assert!(changed_or_not(code.clone(), |_| panic!("a fault of the patch")) == code);
     }
 
     /// A mesh program and a pixel program with the same nine components between them. `half`: whether four of them have 16 bits.
@@ -893,6 +1031,7 @@ mod tests {
 
     #[test]
     fn what_is_no_program_is_missing_and_the_pack_is_still_made() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let at = Folder::new("missing");
         let out = at.0.join("render.pack");
         let told = std::cell::Cell::new((0, 0));
@@ -906,6 +1045,7 @@ mod tests {
 
     #[test]
     fn a_stopped_pack_goes_on_behind_the_last_whole_program() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let at = Folder::new("stopped");
         let mut pack = Pack::open(&at.0, CARD).unwrap();
         for m in [one(3, Stage::Compute, b"three"), one(4, Stage::Pixel, b"four"), one(4, Stage::Quad, b"four, masked"), one(5, Stage::Pixel, b"five"), one(6, Stage::Mesh, b"six")] {
@@ -937,6 +1077,7 @@ mod tests {
 
     #[test]
     fn what_did_not_change_is_taken_from_the_pack_before() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let at = Folder::new("before");
         let (old, new) = (at.0.join("old"), at.0.join("new"));
         [&old, &new].iter().for_each(|f| std::fs::create_dir_all(f).unwrap());
@@ -976,6 +1117,7 @@ mod tests {
 
     #[test]
     fn a_recipe_says_what_changed() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let now = recipe(CARD);
         let before = |recipe: &str| Before { pack: Path::new(""), recipe }.changed(&now);
         assert_eq!(before(&now), Some(HashSet::new()));

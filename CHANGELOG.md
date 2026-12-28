@@ -1,5 +1,31 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.0.0 (2026-12-28) — Tequila v0.8.1 Native Core, Path Tracing, 124 Optimized Shaders, RenoDX HDR, DLSS 5 Fix & TrueKeys
+
+- **Synced Engine / Native / Shader Core to Upstream Tequila `v0.8.1` (GPL-3.0-or-later):**
+  - **Experimental Path Tracing (`Off` / `Lite` / `Full`):** native ReSTIR reservoir, temporal/spatial reuse, radiance cache (`Sun`/`Indirect`/`Guide` lanes; requires Native PC + DLSS Ray Reconstruction + DXR 1.1).
+  - **Standalone RTAO & Sharper Textures:** opt-in ray-traced ambient occlusion when Path Tracing is off, and screen-resolution texture loading for Native PC.
+  - **124 Optimized Native GPU Shaders (`native_overrides` + 135 new shader sources):** shorter DXIL programs drawing the exact same picture with lower GPU cost, plus 659 additional precompiled pipelines in `.github/native-pipelines.gz`.
+  - **RenoDX HDR:** selectable alongside HDR10 (`Off` / `HDR10` / `RenoDX HDR`, with `licenses/RenoDX-LICENSE.txt` bundled in releases).
+  - **DLSS 5 Four-Knob Tuning + `F3` Live Toggle** (Intensity, Local Structure, Local Tone, Skin Structure) & **Yellow Filter** (`0–100%` live in F10).
+  - **Resilient Shader Preparation (`broken.rs` + `filling.rs`):** driver-compiler crashes on one pipeline no longer halt Prepare Shaders; memory-capped preparation; keeps R&S Studio's `effective_threads <= 16` cap and strict NVIDIA `.nvph` cleanup.
+  - **VRAM Fragmentation & Eviction Recovery:** `1 MiB` buffer heaps, batched texture releases, PDH `MOVED OUT` tracking & fetch-back, shorter `8 ms` rewritten-texture waits, safer RT input copies, and enlarged engine pools (`3,000` objects / `60,000` named things).
+  - **Early AMD Radeon & Intel Arc Native Support:** plus Classic **AMD Foliage Fix (RX 6000)** (`LARP_KILLS_GO_ON=all`), **Sharp Sun & Night Shadows** (`LARP_SHADOW_FIX=1`), **Far RT Reflections** (`LARP_RT_FAR_OBJECTS=1`, off by default), **Steady Indirect Light** (`LARP_STEADY_INDIRECT_LIGHT`, off by default), **Fog Filter** (`LARP_FOG_FILTER`), **Ray Reconstruction `Force on` & Presets (`D`/`E`/`F`)**.
+- **Applied 3 Upstream Open PRs:**
+  - **PR `#209` (`larp-loader/src/stacks.rs`):** enumerate only the game's own threads instead of all system threads via Toolhelp (eliminates ~5s stutter).
+  - **PR `#241` (`rinphetamin-pc/src/engine/steady_areas.rs`):** keep script-named viewpoints active between frames (fixes 0.4s VRR flicker).
+  - **PR `#207` (`rinphetamin-pc/src/render/{records.rs, views.rs}`):** `may_be_raw_shader` inline pre-filter on descriptor hot path.
+- **DLSS 5 Mid-Game Dropout Fix (RTX 4070 SUPER / 12 GB+):**
+  - Updated `Room::pressure()` in `native/crates/rinphetamin-pc/src/render/neural.rs` so `>= 10 GiB` DXGI-budget cards use `reserve = 128 MiB` (not `384 MiB`), `STRAINED = 30` frames, `FAR_OVER = 512 MiB`, and do not stay blocked after menu/cutscene idle drops when real headroom remains (`used + need + 256 MiB <= budget`).
+  - Added `neural_rendering_style`, `neural_rendering_local_tone`, and `neural_rendering_auto_mask` to `anothers_key()` to silence log spam.
+- **TrueKeys Support (Native + Launcher):**
+  - Ports `apply_truekeys_compat` (`LARP_MOUSE_RAW_THREAD=0` when TrueKeys stands in for `amd_fidelityfx_loader_xbox.dll` in the game folder) and `bindings.rs` `[TrueKeys]` / `extra_lines` preservation.
+- **Baseline `x86-64` VietHoa DLL (`0xC000001D` Xeon E5 v2 Fix):**
+  - Added `viethoa-dll/.cargo/config.toml` pinning `-C target-cpu=x86-64` and rebuilt `rinphetamin_viethoa.dll` with zero BMI2 `mulx` instructions.
+- **Diagnostics & Preserved R&S Studio Fixes:**
+  - Added `0xC000001D` (non-AVX2/BMI2 CPU & VietHoa DLL hint) and `expected PE32+, found Pe32` (wrong 32-bit game dump) diagnostics in `process.rs`.
+  - Preserved all R&S Studio fixes: `Space::arena()` `2 GiB` boundary crossing (fixed `from` heap-relative index bug + `own > 0` test), EPYC 2-FPS `placement.rs`, rising-edge controller prompt fix, DLSS-G `Flow::transitions()`, `STAYS_AWAY_MS = 90s` RR anti-ping-pong, false DLSS FG fallback guard, F10 live disk-stamp sync, `F12` branding, `LARP_RESIDENCY_TITLE_HEAP`, `LARP_ANISO_ALL`, and Easy/Pro Launcher UX.
+
 ## v0.9.12 (2026-12-28) — Embedded Full Pipeline List (~116k Shaders) & Game-Folder Guard Diagnostics
 
 - **Embedded Full Pipeline List (`rinphetamin.exe` via `-PipelineList`):** bundles the carried `render.pipelines` list (`VICPSOS1`, ~113.4k graphics pipelines alongside the 2,699 compute pipelines) directly inside `rinphetamin.exe` so fresh installs pre-compile the full ~116,000 pipeline set before play instead of stalling 10–83s compiling live in-game (fixing severe first-run hitches and `0xCFFFFFFF` hangs observed on fresh RTX 4050 / RTX 2060 installs).

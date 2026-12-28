@@ -219,7 +219,7 @@ pub(crate) struct MenuModel {
 
 /// Routes the middle slot to the glass renderer. Only F10 has a menu model.
 pub(crate) fn is_settings_menu(panel: &Panel) -> bool {
-    is_f10(panel) || is_toast(panel)
+    is_f10(panel) || is_screenshot_toast(panel)
 }
 
 pub(crate) fn is_f10(panel: &Panel) -> bool {
@@ -420,7 +420,7 @@ impl MenuModel {
             .map_or("", |s| s.text.trim());
         let hints = parse_hints(hints_raw);
 
-        let mut model = Self {
+        Some(Self {
             tabs,
             active_tab,
             hovered_tab: None,
@@ -438,12 +438,7 @@ impl MenuModel {
             limiter_tone,
             hints,
             telemetry,
-        };
-        let lang = super::i18n_vi::active_lang();
-        if lang != super::i18n_vi::OverlayLang::En {
-            super::i18n_vi::translate_menu_model(&mut model, lang);
-        }
-        Some(model)
+        })
     }
 
     pub(crate) fn selected_row(&self) -> Option<&MenuRowView> {
@@ -1249,7 +1244,7 @@ fn paint_settings_card(
         .tabs
         .get(model.active_tab)
         .map_or("SETTINGS", String::as_str);
-    let title_upper = active_name.to_uppercase();
+    let title_upper = active_name.to_ascii_uppercase();
     let head_font = 11.5 * s;
     let sub_font = 12.0 * s;
     let (_, hh) = Canvas::measure_text(FontStyle::UiBold, head_font, &title_upper);
@@ -1363,11 +1358,7 @@ fn paint_settings_card(
             RowControl::Toggle { on, is_default } => {
                 if let Some(sw_rect) = layout.toggle_rects.get(i).and_then(|o| *o) {
                     canvas.draw_pill_switch(sw_rect, *on, row.selected, theme);
-                    let state_txt = if *on {
-                        super::i18n_vi::tr_ui("ON")
-                    } else {
-                        super::i18n_vi::tr_ui("OFF")
-                    };
+                    let state_txt = if *on { "ON" } else { "OFF" };
                     let state_rgb = if *on {
                         if theme.is_light { p.ok } else { p.fg }
                     } else {
@@ -1385,7 +1376,7 @@ fn paint_settings_card(
                         state_txt,
                     );
                     if *is_default {
-                        let def_txt = super::i18n_vi::tr_ui("default");
+                        let def_txt = "default";
                         let (_, dh) = Canvas::measure_text(FontStyle::Ui, 11.0 * s, def_txt);
                         canvas.draw_text(
                             st_x - 8.0 * s,
@@ -1434,8 +1425,7 @@ fn paint_settings_card(
                         rr.h * 0.5,
                         super::tequila_perf::faded(if *reset_enabled { theme.border_card } else { theme.divider }, 0.6),
                     );
-                    let reset_lbl = super::i18n_vi::tr_ui("Reset");
-                    let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, reset_lbl);
+                    let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, "Reset");
                     canvas.draw_text(
                         rr.x + rr.w * 0.5,
                         rr.center_y() - rh * 0.5,
@@ -1443,7 +1433,7 @@ fn paint_settings_card(
                         11.0 * s,
                         rgba(if *reset_enabled { p.fg } else { p.fg_subtle }, 240),
                         TextAlign::Center,
-                        reset_lbl,
+                        "Reset",
                     );
                 }
             }
@@ -1636,25 +1626,23 @@ const RESTART_PREFIX: &str = "restart required";
 fn status_heading(note: &str) -> (&'static str, bool) {
     let note = note.trim();
     if note.is_empty() {
-        (super::i18n_vi::tr_ui("SESSION SNAPSHOT"), false)
-    } else if note.get(..RESTART_PREFIX.len()).is_some_and(|head| head.eq_ignore_ascii_case(RESTART_PREFIX))
-        || note.starts_with("Cần khởi động lại")
-    {
-        (super::i18n_vi::tr_ui("RESTART REQUIRED"), true)
+        ("SESSION SNAPSHOT", false)
+    } else if note.get(..RESTART_PREFIX.len()).is_some_and(|head| head.eq_ignore_ascii_case(RESTART_PREFIX)) {
+        ("RESTART REQUIRED", true)
     } else {
-        (super::i18n_vi::tr_ui("ENGINE & STATUS"), false)
+        ("ENGINE & STATUS", false)
     }
 }
 
 fn compact_when<'a>(raw: &'a str, tone: Tone, theme: &GlassTheme) -> (&'a str, [u8; 3]) {
     let p = &theme.palette;
-    match super::i18n_vi::when_kind(raw) {
-        Some("now") => (super::i18n_vi::tr_ui("live"), p.ok),
-        Some("now, resets") => (super::i18n_vi::tr_ui("reset"), theme.accent_cool),
-        Some("next start") => (super::i18n_vi::tr_ui("restart"), p.warn),
-        Some("environment") => (super::i18n_vi::tr_ui("env"), p.warn),
-        Some("rebind") => (super::i18n_vi::tr_ui("rebind"), p.fg_muted),
-        Some("listening") => (super::i18n_vi::tr_ui("listen"), p.warn),
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "now" => ("live", p.ok),
+        "now, resets" => ("reset", theme.accent_cool),
+        "next start" => ("restart", p.warn),
+        "environment" => ("env", p.warn),
+        "rebind" => ("rebind", p.fg_muted),
+        "listening" => ("listen", p.warn),
         _ => (raw.trim(), tone_rgb(tone, theme)),
     }
 }
@@ -1690,8 +1678,7 @@ fn paint_inspector_card(
 
     // Eyebrow header
     let eye_font = 10.5 * s;
-    let sel_eye = super::i18n_vi::tr_ui("SELECTED SETTING");
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, sel_eye);
+    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "SELECTED SETTING");
     canvas.draw_text(
         card.x + pad_x,
         y,
@@ -1699,7 +1686,7 @@ fn paint_inspector_card(
         eye_font,
         rgba(theme.accent_primary, 240),
         TextAlign::Left,
-        sel_eye,
+        "SELECTED SETTING",
     );
     y += eh + 8.0 * s;
 
@@ -1725,15 +1712,11 @@ fn paint_inspector_card(
     let val_str: &str = match &sel.control {
         RowControl::Toggle { on, is_default } => {
             if *is_default {
-                if *on {
-                    super::i18n_vi::tr_ui("Default (ON)")
-                } else {
-                    super::i18n_vi::tr_ui("Default (OFF)")
-                }
+                if *on { "Default (ON)" } else { "Default (OFF)" }
             } else if *on {
-                super::i18n_vi::tr_ui("Enabled")
+                "Enabled"
             } else {
-                super::i18n_vi::tr_ui("Disabled")
+                "Disabled"
             }
         }
         RowControl::Choice { value }
@@ -1755,13 +1738,13 @@ fn paint_inspector_card(
         true,
     );
     if !sel.when_text.is_empty() {
-        let (_, dot) = compact_when(&sel.when_text, sel.when_tone, theme);
-        let when_label = match super::i18n_vi::when_kind(&sel.when_text) {
-            Some("now") => super::i18n_vi::tr_ui("Instant"),
-            Some("now, resets") => super::i18n_vi::tr_ui("Instant Reset"),
-            Some("next start") => super::i18n_vi::tr_ui("Next Launch"),
-            Some("environment") => super::i18n_vi::tr_ui("Env Locked"),
-            _ => sel.when_text.as_str(),
+        let (short_when, dot) = compact_when(&sel.when_text, sel.when_tone, theme);
+        let when_label = match short_when {
+            "live" => "Instant",
+            "reset" => "Instant Reset",
+            "restart" => "Next Launch",
+            "env" => "Env Locked",
+            other => other,
         };
         let next_x = card.x + pad_x + w1 + 8.0 * s;
         if next_x + 90.0 * s < card.right() - pad_x {
@@ -1780,9 +1763,7 @@ fn paint_inspector_card(
     let max_desc_h = (card.bottom() - 14.0 * s - effect_box_h - 10.0 * s - y).max(line_h);
     let max_desc_lines = (max_desc_h / line_h).floor().clamp(1.0, 4.0) as usize;
     let about_text = if model.selected_about.is_empty() {
-        super::i18n_vi::tr_ui(
-            "Configure this option to tune visual fidelity, latency, or frame pacing.",
-        )
+        "Configure this option to tune visual fidelity, latency, or frame pacing."
     } else {
         &model.selected_about
     };
@@ -1819,7 +1800,7 @@ fn paint_inspector_card(
         rgba(eff_rgb, 240),
     );
     let eff_text = if model.selected_effect.is_empty() {
-        super::i18n_vi::tr_ui("Saved automatically to settings.ini.")
+        "Saved automatically to settings.ini."
     } else {
         &model.selected_effect
     };
@@ -1861,8 +1842,7 @@ fn paint_advisor_card(
     let lim_rgb = tone_rgb(model.limiter_tone, theme);
     let badge = advisor_tag(&model.limiter_text);
     let eye_font = 10.5 * s;
-    let adv_eye = super::i18n_vi::tr_ui("PERFORMANCE ADVISOR");
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, adv_eye);
+    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "PERFORMANCE ADVISOR");
     canvas.draw_text(
         card.x + pad_x,
         y,
@@ -1870,7 +1850,7 @@ fn paint_advisor_card(
         eye_font,
         rgba(p.fg_muted, 240),
         TextAlign::Left,
-        adv_eye,
+        "PERFORMANCE ADVISOR",
     );
 
     // Compact severity chip on top-right of card.
@@ -1921,8 +1901,7 @@ fn paint_advisor_card(
         let bar_y = card.bottom() - 18.0 * s;
         if bar_y > y + 2.0 * s {
             let pct = draw_text!("{busy:.0}%");
-            let gpu_lbl = super::i18n_vi::tr_ui("GPU UTILIZATION");
-            let (_, lh) = Canvas::measure_text(FontStyle::UiBold, 9.5 * s, gpu_lbl);
+            let (_, lh) = Canvas::measure_text(FontStyle::UiBold, 9.5 * s, "GPU UTILIZATION");
             let (_, ph) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &pct);
             canvas.draw_text(
                 card.x + pad_x,
@@ -1931,7 +1910,7 @@ fn paint_advisor_card(
                 9.5 * s,
                 rgba(p.fg_subtle, 240),
                 TextAlign::Left,
-                gpu_lbl,
+                "GPU UTILIZATION",
             );
             canvas.draw_text(
                 card.right() - pad_x,
@@ -1954,25 +1933,25 @@ fn paint_advisor_card(
 }
 
 fn advisor_tag(summary: &str) -> &'static str {
-    let up = summary.to_uppercase();
+    let up = summary.to_ascii_uppercase();
     if up.contains("VRAM") {
-        super::i18n_vi::tr_ui("VRAM FULL")
-    } else if up.contains("SHARED GPU MEMORY") || up.contains("CHIA SẺ GPU") {
-        super::i18n_vi::tr_ui("SHARED FULL")
-    } else if up.contains("VIRTUAL MEMORY") || up.contains("BỘ NHỚ ẢO") {
-        super::i18n_vi::tr_ui("LOW MEMORY")
-    } else if up.contains("COMPILING") || up.contains("BIÊN DỊCH") {
-        super::i18n_vi::tr_ui("SHADERS")
-    } else if up.contains("CAP") || up.contains("GIỚI HẠN FPS") {
-        super::i18n_vi::tr_ui("FPS CAP")
-    } else if up.starts_with("GPU") || up.starts_with("NGHẼN GPU") {
-        super::i18n_vi::tr_ui("GPU BOUND")
-    } else if up.starts_with("CPU") || up.starts_with("NGHẼN CPU") {
-        super::i18n_vi::tr_ui("CPU BOUND")
-    } else if up.starts_with("NO PROBLEM") || up.starts_with("ỔN ĐỊNH") {
-        super::i18n_vi::tr_ui("OK")
+        "VRAM FULL"
+    } else if up.contains("SHARED GPU MEMORY") {
+        "SHARED FULL"
+    } else if up.contains("VIRTUAL MEMORY") {
+        "LOW MEMORY"
+    } else if up.contains("COMPILING") {
+        "SHADERS"
+    } else if up.contains("CAP") {
+        "FPS CAP"
+    } else if up.starts_with("GPU") {
+        "GPU BOUND"
+    } else if up.starts_with("CPU") {
+        "CPU BOUND"
+    } else if up.starts_with("NO PROBLEM") {
+        "OK"
     } else {
-        super::i18n_vi::tr_ui("LIVE")
+        "LIVE"
     }
 }
 
@@ -2042,19 +2021,19 @@ fn paint_status_card(
             .telemetry
             .output_label
             .as_deref()
-            .unwrap_or(super::i18n_vi::tr_ui("Auto Display"));
+            .unwrap_or("Auto Display");
         let right_val = model
             .telemetry
             .fg_badge
             .as_deref()
             .or(model.telemetry.upscaler_badge.as_deref())
             .or(model.telemetry.hdr_badge.as_deref())
-            .unwrap_or(super::i18n_vi::tr_ui("Standard Pipeline"));
+            .unwrap_or("Standard Pipeline");
 
         draw_mini_tile(
             canvas,
             Rect::new(card.x + pad_x, tile_y, tile_w, tile_h),
-            super::i18n_vi::tr_ui("OUTPUT"),
+            "OUTPUT",
             left_val,
             s,
             theme,
@@ -2062,7 +2041,7 @@ fn paint_status_card(
         draw_mini_tile(
             canvas,
             Rect::new(card.x + pad_x + tile_w + gap, tile_y, tile_w, tile_h),
-            super::i18n_vi::tr_ui("PIPELINE"),
+            "PIPELINE",
             right_val,
             s,
             theme,
@@ -2117,9 +2096,8 @@ fn paint_footer(
     let act_font = 12.0 * s;
     let cap_h = 22.0 * s;
 
-    // Right-aligned R&S Studio version & theme tag (displays v0.8 instead of v0.8.0).
-    let ver = env!("CARGO_PKG_VERSION").trim_end_matches(".0");
-    let sig = draw_text!("R&S STUDIO · rinphetamin v{ver} · {theme_name}");
+    // Right-aligned Tequila version & theme tag.
+    let sig = draw_text!("TEQUILA v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
     let (sig_w, sig_h) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &sig);
     let sig_x = foot.right() - 22.0 * s;
     canvas.draw_text(
@@ -2175,16 +2153,8 @@ fn paint_footer(
 // The middle slot is the only public, alpha-blended panel path. Use a
 // two-row panel so the legacy renderer also has a readable fallback. F10
 // takes precedence, including when it replaces an already visible toast.
-const TOAST_COLUMNS: u16 = 44;
 const SCREENSHOT_TOAST_COLUMNS: u16 = 56;
-
-fn is_achievement(panel: &Panel) -> bool {
-    panel.columns == TOAST_COLUMNS
-        && matches!(&panel.rows[..], [header, body]
-            if header.band == Band::Title && header.spans.len() == 2
-            && header.spans[1].column == 36 && body.band == Band::Plain
-            && body.spans.len() == 1)
-}
+const TOAST_W: f32 = 560.0;
 
 fn is_screenshot_toast(panel: &Panel) -> bool {
     panel.columns == SCREENSHOT_TOAST_COLUMNS
@@ -2192,10 +2162,6 @@ fn is_screenshot_toast(panel: &Panel) -> bool {
             if header.band == Band::Title && header.spans.len() == 2
             && header.spans[1].column == 48 && body.band == Band::Plain
             && body.spans.len() == 1)
-}
-
-fn is_toast(panel: &Panel) -> bool {
-    is_achievement(panel) || is_screenshot_toast(panel)
 }
 
 struct ToastGuard(u64);
@@ -2228,49 +2194,6 @@ struct ToastCard {
 static TOAST_CARD: Mutex<Option<ToastCard>> = Mutex::new(None);
 
 impl Panel {
-    fn achievement(heading: &str, title: &str, badge: &str, rare: bool) -> Self {
-        Self {
-            columns: TOAST_COLUMNS,
-            rows: vec![
-                Row {
-                    band: Band::Title,
-                    spans: vec![
-                        Span {
-                            column: 0,
-                            text: heading.into(),
-                            tone: Tone::Heading,
-                        },
-                        Span {
-                            column: 36,
-                            text: badge.into(),
-                            tone: if rare { Tone::Later } else { Tone::Value },
-                        },
-                    ],
-                },
-                Row {
-                    band: Band::Plain,
-                    spans: vec![Span {
-                        column: 0,
-                        text: title.into(),
-                        tone: Tone::Text,
-                    }],
-                },
-            ],
-        }
-    }
-
-    /// Called only by the achievement worker. The returned guard owns this
-    /// generation until expiry. A busy menu leaves the notice queued.
-    pub fn try_show_achievement(
-        heading: &str,
-        title: &str,
-        badge: &str,
-        rare: bool,
-    ) -> Option<impl Drop + use<>> {
-        let panel = Self::achievement(heading, title, badge, rare);
-        Self::try_show_toast(panel, false)
-    }
-
     fn screenshot(heading: &str, path: &str, badge: &str, hdr: bool) -> Self {
         Self {
             columns: SCREENSHOT_TOAST_COLUMNS,
@@ -2311,10 +2234,10 @@ impl Panel {
         hdr: bool,
     ) -> Option<impl Drop + use<>> {
         let panel = Self::screenshot(heading, path, badge, hdr);
-        Self::try_show_toast(panel, true)
+        Self::try_show_toast(panel)
     }
 
-    fn try_show_toast(panel: Panel, screenshot: bool) -> Option<impl Drop + use<>> {
+    fn try_show_toast(panel: Panel) -> Option<impl Drop + use<>> {
         if super::menu_shown() {
             return None;
         }
@@ -2332,14 +2255,9 @@ impl Panel {
             .filter(|h| (360..=16384).contains(h))
             .unwrap_or(1080);
         let scale = toast_scale(height);
-        let compact = if screenshot {
-            draw_screenshot(&panel, scale, glass_theme())
-        } else {
-            draw_achievement(&panel, scale, glass_theme())
-        };
-        let card_w = if screenshot { 560.0 } else { 464.0 };
+        let compact = draw_screenshot(&panel, scale, glass_theme());
         let first_upload = (!super::legacy_menu_forced())
-            .then(|| top_centered(compact.clone(), height, card_w));
+            .then(|| top_centered(compact.clone(), height, TOAST_W));
         let mut current = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
         if super::menu_shown() || current.as_ref().map(|(n, _)| *n) != previous {
             return None;
@@ -2365,7 +2283,7 @@ fn draw_screenshot(panel: &Panel, s: f32, theme: &GlassTheme) -> Canvas {
     } else {
         theme.accent_primary
     };
-    let mut canvas = Canvas::new((560.0 * s).round() as u32, (108.0 * s).ceil() as u32);
+    let mut canvas = Canvas::new((TOAST_W * s).round() as u32, (108.0 * s).ceil() as u32);
     let r = |x, y, w, h| Rect::new(x * s, y * s, w * s, h * s);
     let card = r(12.0, 10.0, 536.0, 84.0);
     let radius = 22.0 * s;
@@ -2437,84 +2355,6 @@ fn toast_scale(height: u32) -> f32 {
     (height as f32 / 1080.0).clamp(0.75, 1.75)
 }
 
-fn draw_achievement(panel: &Panel, s: f32, theme: &GlassTheme) -> Canvas {
-    let header = &panel.rows[0].spans;
-    let badge = &header[1];
-    let accent = if badge.tone == Tone::Later {
-        theme.accent_warm
-    } else {
-        theme.accent_primary
-    };
-    let mut canvas = Canvas::new((464.0 * s).round() as u32, (108.0 * s).ceil() as u32);
-    let r = |x, y, w, h| Rect::new(x * s, y * s, w * s, h * s);
-    let card = r(12.0, 10.0, 440.0, 84.0);
-    let radius = 22.0 * s;
-    canvas.drop_shadow_rounded_rect(
-        card,
-        radius,
-        11.0 * s,
-        3.0 * s,
-        theme.shadow_rgb,
-        theme.shadow_alpha,
-    );
-    canvas.fill_rounded_rect_grad_v(card, radius, theme.shell_top, theme.shell_bottom);
-    canvas.fill_radial_glow(
-        50.0 * s,
-        28.0 * s,
-        170.0 * s,
-        102.0 * s,
-        rgba(accent, 45),
-        card,
-        radius,
-    );
-    canvas.fill_rounded_rect_stops_h(r(35.0, 10.0, 394.0, 2.0), s, &theme.horizon_stops);
-
-    // Trophy silhouette with open handles, stem and foot on a tinted medal.
-    let ink = rgba(blend(accent, theme.palette.fg, 0.32), 255);
-    canvas.fill_circle(58.0 * s, 52.0 * s, 27.0 * s, rgba(accent, 34));
-    canvas.stroke_circle(58.0 * s, 52.0 * s, 27.0 * s, s, rgba(accent, 120));
-    for x in [48.0, 68.0] {
-        canvas.stroke_circle(x * s, 47.0 * s, 5.5 * s, 2.6 * s, ink);
-    }
-    canvas.fill_rounded_rect(r(48.0, 39.0, 20.0, 19.0), 9.5 * s, ink);
-    canvas.fill_rounded_rect(r(48.0, 39.0, 20.0, 10.0), 1.8 * s, ink);
-    canvas.fill_rounded_rect(r(56.0, 55.0, 4.0, 9.0), s, ink);
-    canvas.fill_rounded_rect(r(49.5, 63.0, 17.0, 3.5), 1.75 * s, ink);
-
-    canvas.draw_text_ellipsis(
-        101.0 * s,
-        28.0 * s,
-        250.0 * s,
-        FontStyle::UiSemi,
-        14.0 * s,
-        ink,
-        &header[0].text,
-    );
-    canvas.draw_text_ellipsis(
-        100.0 * s,
-        47.0 * s,
-        251.0 * s,
-        FontStyle::UiBold,
-        21.0 * s,
-        rgba(theme.palette.fg, 255),
-        &panel.rows[1].spans[0].text,
-    );
-    let chip = r(363.0, 35.0, 72.0, 34.0);
-    canvas.fill_rounded_rect(chip, 17.0 * s, rgba(accent, 34));
-    let font = if badge.text.len() > 4 { 14.0 } else { 17.0 };
-    let (_, h) = Canvas::measure_text(FontStyle::Numeric, font * s, &badge.text);
-    canvas.draw_text(
-        399.0 * s,
-        chip.center_y() - h * 0.5,
-        FontStyle::Numeric,
-        font * s,
-        rgba(theme.palette.fg, 255),
-        TextAlign::Center,
-        &badge.text,
-    );
-    canvas
-}
-
 // The compositor centers its upload. Extend only the narrow transparent
 // strip below the card to anchor it at the top, clear of the reticle.
 // Never add padding to the opaque copy fallback.
@@ -2532,34 +2372,26 @@ fn toast_canvas(
     out_h: u32,
     blended: bool,
 ) -> Option<(Canvas, MenuLayout)> {
-    let screenshot = is_screenshot_toast(panel);
-    let card_w = if screenshot { 560.0 } else { 464.0 };
     if out_w < 640 || out_h < 360 {
         return None;
     }
-    let scale = toast_scale(out_h).min(out_w as f32 / card_w);
+    let scale = toast_scale(out_h).min(out_w as f32 / TOAST_W);
     // Move the prebuilt upload into the first present. Repaints on the F10
     // telemetry worker reuse the small card without rasterizing text.
     let ready = TOAST_CARD
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_mut()
-        .filter(|c| c.panel == *panel && c.compact.width == (card_w * scale).round() as u32)
+        .filter(|c| c.panel == *panel && c.compact.width == (TOAST_W * scale).round() as u32)
         .map(|c| {
             if blended && let Some(upload) = c.first_upload.take() {
                 return upload;
             }
             c.compact.clone()
         });
-    let mut canvas = ready.unwrap_or_else(|| {
-        if screenshot {
-            draw_screenshot(panel, scale, glass_theme())
-        } else {
-            draw_achievement(panel, scale, glass_theme())
-        }
-    });
+    let mut canvas = ready.unwrap_or_else(|| draw_screenshot(panel, scale, glass_theme()));
     if blended {
-        canvas = top_centered(canvas, out_h, card_w);
+        canvas = top_centered(canvas, out_h, TOAST_W);
     }
     let layout = MenuLayout {
         scale,
@@ -2579,7 +2411,7 @@ pub(crate) fn paint_settings_panel_premul(
     out_w: u32,
     out_h: u32,
 ) -> Option<(u32, u32, Vec<[u8; 4]>, MenuLayout)> {
-    if is_toast(panel) {
+    if is_screenshot_toast(panel) {
         let (canvas, layout) = toast_canvas(panel, out_w, out_h, true)?;
         return Some((canvas.width, canvas.height, canvas.pixels, layout));
     }
@@ -2610,7 +2442,7 @@ pub(crate) fn paint_settings_panel_solid(
     out_w: u32,
     out_h: u32,
 ) -> Option<(u32, u32, Vec<[u8; 3]>, MenuLayout)> {
-    if is_toast(panel) {
+    if is_screenshot_toast(panel) {
         let (canvas, layout) = toast_canvas(panel, out_w, out_h, false)?;
         let rgb = canvas.composite_over_rgb(glass_theme().palette.bg);
         return Some((canvas.width, canvas.height, rgb, layout));
@@ -3683,16 +3515,11 @@ mod tests {
     }
 
     #[test]
-    fn achievement_card_is_top_centered_premultiplied_and_has_no_controls() {
-        let toast = Panel::achievement(
-            "Secret achievement unlocked",
-            "Sunset Over Vice",
-            "100G",
-            true,
-        );
+    fn the_screenshot_card_is_top_centered_premultiplied_and_has_no_controls() {
+        let toast = Panel::screenshot("PHOTO SAVED", "Sunset Over Vice.png", "HDR", true);
         assert!(is_settings_menu(&toast));
         assert!(MenuModel::from_panel(&toast, TelemetrySnapshot::default()).is_none());
-        assert!(!is_achievement(&sample_panel_picture_page()));
+        assert!(!is_screenshot_toast(&sample_panel_picture_page()));
         for (w, h) in [
             (640, 360),
             (647, 2160),
@@ -3720,14 +3547,12 @@ mod tests {
     }
 
     #[test]
-    fn achievement_expiry_cannot_hide_f10_or_claim_an_open_menu() {
+    fn a_toast_that_ends_cannot_hide_f10_or_claim_an_open_menu() {
         use crate::overlay;
-        let show = || {
-            Panel::try_show_achievement("Achievement unlocked", "Daredevil Circuit", "40G", false)
-        };
+        let show = || Panel::try_show_screenshot("PHOTO SAVED", "Daredevil Circuit.png", "PNG", false);
         let active = show().expect("vacant middle slot");
         assert!(overlay::menu_shown());
-        let panel = Panel::achievement("Achievement unlocked", "Daredevil Circuit", "40G", false);
+        let panel = Panel::screenshot("PHOTO SAVED", "Daredevil Circuit.png", "PNG", false);
         let first = paint_settings_panel_premul(&panel, 1920, 1080).unwrap();
         let repaint = paint_settings_panel_premul(&panel, 1920, 1080).unwrap();
         assert_eq!(first.2, repaint.2);
@@ -3762,7 +3587,6 @@ mod tests {
             true,
         );
         assert!(is_screenshot_toast(&toast));
-        assert!(!is_achievement(&toast));
         assert!(is_settings_menu(&toast));
         assert!(MenuModel::from_panel(&toast, TelemetrySnapshot::default()).is_none());
         let (pw, ph, pixels, layout) = paint_settings_panel_premul(&toast, 1920, 1080).unwrap();
@@ -3770,22 +3594,6 @@ mod tests {
         assert_eq!(layout.origin_x as u32, (1920 - pw) / 2);
         assert!(pixels.iter().all(|&[r, g, b, a]| r.max(g).max(b) <= a));
         assert!(pixels.iter().any(|pixel| pixel[3] > 220));
-    }
-
-    #[test]
-    fn achievement_card_presets_and_long_localized_titles() {
-        let toast = Panel::achievement(
-            "Achievement unlocked",
-            "A long localized title with non-ASCII characters — à bientôt",
-            "40G",
-            false,
-        );
-        for preset in ["sunset", "paper", "ember", "ink"] {
-            let theme = GlassTheme::from_palette(OverlayPalette::parse(preset));
-            let card = draw_achievement(&toast, 1.0, &theme);
-            assert_eq!(card.pixels[0], [0; 4]);
-            assert!(card.pixels[(52 * card.width + 58) as usize][3] > 200);
-        }
     }
 
     #[test]
@@ -4082,91 +3890,5 @@ mod tests {
         }
         std::fs::write(&path, png).expect("write preview PNG");
         assert!(path.is_file());
-    }
-
-    #[test]
-    fn vietnamese_translation_localizes_f10_model_cleanly() {
-        struct LangGuard;
-        impl Drop for LangGuard {
-            fn drop(&mut self) {
-                super::super::i18n_vi::set_test_lang(None);
-            }
-        }
-        use super::super::i18n_vi::OverlayLang;
-        super::super::i18n_vi::set_test_lang(Some(OverlayLang::Vi));
-        let _guard = LangGuard;
-
-        let panel = sample_panel_picture_page();
-        let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
-        assert_eq!(model.tabs[0], "Hình ảnh");
-        assert!(model.rows.iter().any(|r| r.label == "Chế độ hiển thị"));
-        assert_eq!(super::super::i18n_vi::tr_label_for("Window mode", OverlayLang::Vi), "Chế độ cửa sổ");
-        assert!(model.rows.iter().any(|r| r.when_text == "Áp dụng ngay"));
-        assert!(model.hints.iter().any(|h| h.action == "Di chuyển"));
-    }
-
-    #[test]
-    fn multilang_f10_syncs_and_renders_cjk_cyrillic_cleanly() {
-        struct LangGuard;
-        impl Drop for LangGuard {
-            fn drop(&mut self) {
-                super::super::i18n_vi::set_test_lang(None);
-            }
-        }
-        use super::super::i18n_vi::OverlayLang;
-        let _guard = LangGuard;
-        let panel = sample_panel_picture_page();
-        let theme = GlassTheme::from_palette(OverlayPalette::PS5PRO);
-
-        for (lang, expected_tab, png_name) in [
-            (OverlayLang::En, "Picture", None),
-            (OverlayLang::Vi, "Hình ảnh", Some("f10_vi_v08_preview.png")),
-            (OverlayLang::ZhCn, "画面", Some("f10_zh_v08_preview.png")),
-            (OverlayLang::Ru, "Картинка", Some("f10_ru_v08_preview.png")),
-            (OverlayLang::Ja, "映像", None),
-            (OverlayLang::Es, "Imagen", None),
-        ] {
-            super::super::i18n_vi::set_test_lang(Some(lang));
-            let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
-            assert_eq!(model.tabs[0], expected_tab, "lang={lang:?}");
-            let (menu_canvas, layout) = render_menu(&model, 1920, 1080, &theme).unwrap();
-            if let (Some(dir), Some(name)) = (std::env::var_os("RSSTUDIO_MULTILANG_PNG_DIR"), png_name) {
-                let (w, h) = (1920u32, 1080u32);
-                let mut scene = Canvas::new(w, h);
-                scene.fill_rounded_rect_grad_v(
-                    Rect::new(0.0, 0.0, w as f32, h as f32),
-                    0.0,
-                    [8, 12, 30, 255],
-                    [24, 14, 42, 255],
-                );
-                scene.fill_radial_glow(
-                    w as f32 * 0.2,
-                    h as f32 * 0.65,
-                    760.0,
-                    340.0,
-                    [236, 72, 153, 105],
-                    Rect::new(0.0, 0.0, w as f32, h as f32),
-                    0.0,
-                );
-                scene.fill_radial_glow(
-                    w as f32 * 0.8,
-                    h as f32 * 0.25,
-                    780.0,
-                    360.0,
-                    [56, 189, 248, 92],
-                    Rect::new(0.0, 0.0, w as f32, h as f32),
-                    0.0,
-                );
-                menu_canvas.composite_onto(&mut scene, layout.origin_x as i32, layout.origin_y as i32);
-                let rgb = scene.composite_over_rgb([0, 0, 0]);
-                let png = encode_png_rgb(w, h, &rgb);
-                let path = std::path::PathBuf::from(dir).join(name);
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).expect("create preview dir");
-                }
-                std::fs::write(&path, png).expect("write multilang preview PNG");
-                assert!(path.is_file());
-            }
-        }
     }
 }

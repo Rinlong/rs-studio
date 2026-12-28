@@ -168,7 +168,7 @@ fn exercise(
             start.elapsed()
         };
         *elapsed = Some(match &p.bind_hooks.bind_trace {
-            Some(trace) => trace.first_bind.run(p.pso.as_raw() as usize, &p.name, bind),
+            Some(trace) => trace.first_bind.run(p.pso.as_raw() as usize, bind),
             None => bind(),
         });
     }

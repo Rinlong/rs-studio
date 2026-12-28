@@ -157,6 +157,34 @@ pub struct LaunchOptions {
     /// Defaults to `true` (locked on) for stability; dev/pro users can unlock from Settings.
     #[serde(default = "default_core_lock")]
     pub core_lock: bool,
+    /// Native: include moving objects in far ray-traced reflections (`LARP_RT_FAR_OBJECTS`). Opt-in (off by default).
+    #[serde(default)]
+    pub rt_far_objects: bool,
+    /// Native: Steady Indirect Light (`LARP_STEADY_INDIRECT_LIGHT`). Opt-in (off by default in v1.0.0 / Tequila v0.8.1).
+    #[serde(default)]
+    pub steady_light: bool,
+    /// Tracks one-time migration resetting `steady_light` to off on upgrade from older profiles.
+    #[serde(default)]
+    pub steady_light_reviewed: bool,
+    /// Sharp Sun & Night Shadows (`LARP_SHADOW_FIX`). Off by default.
+    #[serde(default)]
+    pub sharp_shadows: bool,
+    /// Classic AMD RX 6000 foliage outline fix (`LARP_KILLS_GO_ON=all`). Off by default.
+    #[serde(default)]
+    pub amd_foliage_fix: bool,
+    /// Fog filter override (`LARP_FOG_FILTER`): `"default"`, `"off"`, or `"on"`.
+    #[serde(default = "default_str")]
+    pub fog_filter: String,
+    /// Force Ray Reconstruction & Max Ray Tracing even below 10 GB VRAM (`LARP_RR_FORCE=1`).
+    #[serde(default)]
+    pub rr_force: bool,
+    /// DLSS Ray Reconstruction preset (`LARP_DLSS_RR_PRESET` / `LARP_RR_PRESET`): `"default"`, `"D"`, `"E"`, or `"F"`.
+    #[serde(default = "default_str")]
+    pub rr_preset: String,
+}
+
+fn default_str() -> String {
+    DEFAULT.into()
 }
 
 fn default_core_lock() -> bool {
@@ -287,6 +315,14 @@ impl Default for LaunchOptions {
             keep_mod_job_hooks: true,
             optimizations_reviewed: true,
             core_lock: true,
+            rt_far_objects: false,
+            steady_light: false,
+            steady_light_reviewed: true,
+            sharp_shadows: false,
+            amd_foliage_fix: false,
+            fog_filter: DEFAULT.into(),
+            rr_force: false,
+            rr_preset: DEFAULT.into(),
         }
     }
 }
@@ -750,6 +786,12 @@ impl Config {
         if !perf_telemetry_supported(&launch.perf_telemetry) {
             launch.perf_telemetry = defaults.perf_telemetry;
         }
+        if !rr_preset_supported(&launch.rr_preset) {
+            launch.rr_preset = defaults.rr_preset;
+        }
+        if !fog_filter_supported(&launch.fog_filter) {
+            launch.fog_filter = defaults.fog_filter;
+        }
         launch.mip_bias = launch.mip_bias.filter(|value| value.is_finite());
         launch.texture_policy = launch.texture_policy.take().filter(|v| texture_policy_supported(v));
         launch.rain_barriers = launch.rain_barriers.take().filter(|v| rain_barriers_supported(v));
@@ -813,6 +855,8 @@ impl Config {
         ensure!(tri_mode_supported(&options.lighting_split), "Choose a supported lighting split mode");
         ensure!(tri_mode_supported(&options.async_bvh_builds), "Choose a supported async BVH build mode");
         ensure!(perf_telemetry_supported(&options.perf_telemetry), "Choose a supported performance telemetry mode");
+        ensure!(rr_preset_supported(&options.rr_preset), "Choose a supported Ray Reconstruction preset");
+        ensure!(fog_filter_supported(&options.fog_filter), "Choose a supported fog filter mode");
         for (label, value) in [
             ("Stream budget", options.stream_budget),
             ("Card budget", options.card_budget),
@@ -890,6 +934,14 @@ fn resolution_supported(value: &str) -> bool {
 
 fn dlss_preset_supported(value: &str) -> bool {
     matches!(value, "default" | "O" | "N" | "M" | "L" | "K" | "J" | "E" | "D" | "C" | "B" | "A")
+}
+
+fn rr_preset_supported(value: &str) -> bool {
+    matches!(value, DEFAULT | "D" | "E" | "F")
+}
+
+fn fog_filter_supported(value: &str) -> bool {
+    matches!(value, DEFAULT | "off" | "on")
 }
 
 fn dlss_int8_supported(value: &str) -> bool {

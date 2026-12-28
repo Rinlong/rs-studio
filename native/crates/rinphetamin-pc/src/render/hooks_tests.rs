@@ -239,6 +239,31 @@ fn only_the_byte_of_a_yes_or_no_counts() {
     assert!(yes(1) && yes(0xffff_ff01) && !yes(0) && !yes(0x1234_5600));
 }
 
+#[test]
+fn the_logs_lines_are_spread_over_frames_and_none_is_left_out() {
+    const ALL: usize = hooks::Report::PARTS;
+    let run = |every: usize, frames: usize, spread: bool| {
+        let report = hooks::Report::default();
+        (1..=frames).map(|frame| report.parts(frame % every == 0, spread).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    let whole: Vec<_> = (0..ALL).collect();
+    // One part a frame, in their order, and then nothing until the next time.
+    let new = run(300, 900, true);
+    assert!(new.iter().all(|parts| parts.len() <= 1));
+    for began in [299, 599] {
+        assert_eq!(new[began..began + 300].concat(), whole);
+        assert!(new[began + ALL..began + 300].iter().all(Vec::is_empty));
+    }
+    // `LARP_PC_PACE_OPT2=0`: all of them in one frame.
+    let old = run(300, 900, false);
+    assert!(old.iter().enumerate().all(|(i, parts)| *parts == if i % 300 == 299 { whole.clone() } else { vec![] }));
+    // Due again before all of them were said (`LARP_PC_RENDER_EVERY`): the rest comes first.
+    for every in [1, 2, ALL - 1, ALL] {
+        let all = run(every, every * 5, true).concat();
+        assert_eq!(all, [whole.repeat(4), vec![0]].concat(), "{every}");
+    }
+}
+
 /// (One test: what the hooks lead to is there once in a process.)
 #[test]
 fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
@@ -418,10 +443,7 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     assert_eq!(at_place!(FRAMES_LAID_OUT, fn() -> u64)(), 0x101);
     assert_eq!(share(shares, 5, 6), 0x101);
     // SAFETY: as above; the page of the variables.
-    assert_eq!(
-        unsafe { (get::<[u64; 2]>(base + FRAMES_WANTED), get::<[u32; 9]>(shares)) },
-        ([(47 << 20) + super::super::super::pool::MORE, 118 << 20], [1, 2, 3, 4, 5, 6, 7, (18 << 10) + (super::super::super::pool::MORE >> 10) as u32, 9])
-    );
+    assert_eq!(unsafe { (get::<[u64; 2]>(base + FRAMES_WANTED), get::<[u32; 9]>(shares)) }, ([93 << 20, 118 << 20], [1, 2, 3, 4, 5, 6, 7, 64 << 10, 9]));
     // SAFETY: the code that was put there.
     let turns = unsafe { get::<[u8; 8]>(base + TURNS_READ) };
     let from = TURNS_READ as i64 + 8 + i64::from(i32::from_le_bytes(turns[4..].try_into().unwrap()));

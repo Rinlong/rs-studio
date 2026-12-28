@@ -113,6 +113,13 @@ pub(super) fn drawn_part() -> Option<f32> {
     (now.who != Who::Own).then(|| f32::from_bits(told.unwrap_or(now.part)))
 }
 
+/// Streaming also needs the render fraction when the title uses its own temporal upscaler.
+pub(crate) fn streaming_part() -> f32 {
+    let Some(now) = *held(&TAKEN) else { return 1.0 };
+    let drawn = DRAWN.load(Relaxed);
+    f32::from_bits(if drawn == 0 || now.who == Who::Own { now.part } else { drawn })
+}
+
 /// The part of the output's width the engine was told to draw, the bits of it (0: it has not asked since the last reset).
 static DRAWN: AtomicU32 = AtomicU32::new(0);
 
@@ -173,7 +180,8 @@ pub(crate) fn frame_begins() {
     let request = REQUEST.load(Relaxed);
     let Some(taken) = *held(&TAKEN) else { return };
     let (wish, mut since) = (asked(), held(&SINCE));
-    if wish == taken || request == 0 {
+    let pt_reset = super::pt::needs_reset();
+    if (wish == taken && !pt_reset) || request == 0 {
         *since = None;
         return;
     }
@@ -266,6 +274,9 @@ extern "system" fn resetting() {
     if was != Some(wish) {
         DRAWN.store(0, Relaxed);
         tracing::info!("upscaler: from now on {wish}");
+    }
+    if super::pt::watching() {
+        super::pt::on_frame_reset(wish.who == Who::Dlss && super::rr::on());
     }
     // SAFETY: the function whose place this took; it takes nothing and answers nothing.
     let engine: extern "system" fn() = unsafe { std::mem::transmute(RESET.load(Acquire)) };

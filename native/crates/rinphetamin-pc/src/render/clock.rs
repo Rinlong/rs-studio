@@ -41,6 +41,21 @@ pub(crate) const TOPS: u64 = 8;
 /// What keeps the card awake ([`super::cardawake`]).
 const AWAKE: u64 = 9;
 
+/// What those are called ([`super::trail`]).
+pub(super) fn called(kind: u64) -> &'static str {
+    match kind {
+        HOME => "back to the layouts between lists",
+        COPIES => "copies",
+        CLEARS => "clears",
+        ASIDE => "of our own",
+        STRUCTURES => "structures for rays",
+        ROWS => "rows for the title's processor",
+        UNPACKING => "structures for rays: unpacking",
+        TOPS => "structures for rays: of instances",
+        _ => "?",
+    }
+}
+
 pub(crate) struct Clock {
     heap: ID3D12QueryHeap,
     answers: ID3D12Resource,
@@ -125,31 +140,10 @@ fn beside(mut spans: Vec<Span>) -> ([u64; CARDS], u64) {
 
 /// What keeps the card awake and the lists: for how long each queue had some at the same time, how many lists began while a count ran, and how long the
 /// count went on behind such a beginning at the most.
-///
-/// Uses a sorted `counts` + prefix-max-end binary-search window (`O((C + S) log C + overlaps)`)
-/// instead of an `O(C * S)` nested loop so the 300-frame log report does not stall the render thread
-/// (e.g. 757 counts x 18,600 spans previously cost >20 ms in `frame_end`).
 fn against(counts: &[[u64; 2]], spans: &[Span]) -> ([u64; CARDS], usize, u64) {
-    if counts.is_empty() || spans.is_empty() {
-        return ([0; CARDS], 0, 0);
-    }
-    let mut sorted = counts.to_vec();
-    sorted.sort_unstable_by_key(|c| (c[0], c[1]));
-    let mut prefix_max_to = Vec::with_capacity(sorted.len());
-    let mut max_to = 0u64;
-    for &[_, to] in &sorted {
-        max_to = max_to.max(to);
-        prefix_max_to.push(max_to);
-    }
     let (mut at_once, mut began, mut longest) = ([0; CARDS], 0, 0);
-    for s in spans {
-        let span_hi = s.from.max(s.to);
-        let span_lo = s.from.min(s.to);
-        // Any count with `from > span_hi` cannot overlap `[s.from, s.to]` or contain `s.from`.
-        let hi = sorted.partition_point(|c| c[0] <= span_hi);
-        // Any count in `0..lo` has `to <= prefix_max_to[i] <= span_lo`, so zero overlap and `!(from..to).contains(&s.from)`.
-        let lo = prefix_max_to[..hi].partition_point(|&m| m <= span_lo);
-        for &[from, to] in &sorted[lo..hi] {
+    for &[from, to] in counts {
+        for s in spans {
             at_once[s.queue] += s.to.min(to).saturating_sub(s.from.max(from));
             if (from..to).contains(&s.from) {
                 began += 1;
@@ -440,37 +434,6 @@ mod tests {
         // (The first count ran beside the end of one list and over the beginning of another.)
         assert_eq!(against(&[[180, 250], [420, 440]], &spans), ([20, 0, 60, 0, 0, 0, 0, 0], 1, 60));
         assert_eq!(against(&[[590, 700]], &spans), ([0, 10, 0, 0, 0, 0, 0, 0], 0, 0));
-    }
-
-    #[test]
-    fn against_matches_brute_force_on_unsorted_overlapping_and_edge_cases() {
-        let brute = |counts: &[[u64; 2]], spans: &[Span]| -> ([u64; CARDS], usize, u64) {
-            let (mut at_once, mut began, mut longest) = ([0; CARDS], 0, 0);
-            for &[from, to] in counts {
-                for s in spans {
-                    at_once[s.queue] += s.to.min(to).saturating_sub(s.from.max(from));
-                    if (from..to).contains(&s.from) {
-                        began += 1;
-                        longest = longest.max(to - s.from);
-                    }
-                }
-            }
-            (at_once, began, longest)
-        };
-        let span = |queue, from, to| Span { from, to, queue };
-        let counts = [[500, 700], [100, 400], [150, 220], [180, 550], [50, 50], [900, 850]];
-        let spans = [
-            span(0, 100, 150),
-            span(1, 150, 150),
-            span(2, 200, 350),
-            span(5, 399, 501),
-            span(0, 699, 950),
-            span(3, 40, 60),
-            span(4, 250, 200), // degenerate reversed span
-        ];
-        assert_eq!(against(&counts, &spans), brute(&counts, &spans));
-        assert_eq!(against(&[], &spans), ([0; CARDS], 0, 0));
-        assert_eq!(against(&counts, &[]), ([0; CARDS], 0, 0));
     }
 
     #[test]

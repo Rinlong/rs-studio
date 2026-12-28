@@ -55,18 +55,17 @@ impl Samplers {
     }
 }
 
-/// `LARP_ANISO`: 16 texels unless it says otherwise (0: as the engine wants it, which is one; so does Tequila's `LARP_ANISO_16=0`). `LARP_ANISO_ALL=1`:
-/// the others, too.
+/// `LARP_ANISO`: 16 texels unless it says otherwise (0: as the engine wants it, which is one; so does Tequila's `LARP_ANISO_16=0`). `LARP_ANISO_ALL=0`:
+/// only samplers already asking for anisotropy. Darner 261a761 (GPL-3.0-or-later).
 fn finer() -> (u32, bool) {
     static SAID: OnceLock<(u32, bool)> = OnceLock::new();
-    *SAID.get_or_init(|| {
-        let var = |name| std::env::var(name).ok();
-        let own = var("LARP_ANISO_16").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
-        let texels = var("LARP_ANISO").and_then(|v| v.trim().parse::<u32>().ok()).map_or(if own { 0 } else { 16 }, |n| n.min(16));
-        let all = var("LARP_ANISO_ALL").is_some_and(|v| v.trim() == "1");
-        tracing::info!("PC renderer: samplers: max anisotropy {texels}x (LARP_ANISO_ALL={})", if all { "on" } else { "off" });
-        (texels, all)
-    })
+    *SAID.get_or_init(|| filtering(|name| std::env::var(name).ok()))
+}
+
+fn filtering(var: impl Fn(&str) -> Option<String>) -> (u32, bool) {
+    let own = var("LARP_ANISO_16").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+    let texels = var("LARP_ANISO").and_then(|v| v.trim().parse::<u32>().ok()).map_or(if own { 0 } else { 16 }, |n| n.min(16));
+    (texels, var("LARP_ANISO_ALL").is_none_or(|v| v.trim() != "0"))
 }
 
 /// What the player wants added to the level of every sampler of surfaces, the bits of it ([`larp_game::settings::Target::MipBias`]).
@@ -86,8 +85,10 @@ pub(super) fn goes_by() -> (u32, u32) {
 fn bias(own: f32, second: f32) -> f32 {
     let (wanted, part) = (f32::from_bits(BIAS.load(Relaxed)), super::upscaler::drawn_part());
     static SAID: AtomicU32 = AtomicU32::new(u32::MAX);
+    static OPT: OnceLock<bool> = OnceLock::new();
     let most = added(wanted, part, 0.0, 0.0);
-    if SAID.swap(most.to_bits(), Relaxed) != most.to_bits() {
+    let bits = most.to_bits();
+    if (!*OPT.get_or_init(|| super::dlss_inputs::says("LARP_PC_SAMPLERS_OPT")) || SAID.load(Relaxed) != bits) && SAID.swap(bits, Relaxed) != bits {
         tracing::info!("PC renderer: {most:+.3} is added to the level of most textures (part of the output that is drawn: {part:?})");
     }
     added(wanted, part, own, second)
@@ -186,6 +187,11 @@ mod tests {
             let d = sharpened(plain(&described(filters, makes, compares)), finer);
             (d.Filter, d.MaxAnisotropy)
         };
+        let defaults = filtering(|_| None);
+        assert_eq!(of([1, 1, 2], 0, 0, defaults), (D3D12_FILTER_ANISOTROPIC, 16));
+        assert_eq!(filtering(|k| (k == "LARP_ANISO_ALL").then(|| "0".into())), (16, false));
+        assert_eq!(filtering(|k| (k == "LARP_ANISO_16").then(|| "off".into())), (0, true));
+        assert_eq!(filtering(|k| (k == "LARP_ANISO").then(|| "0".into())), (0, true));
         assert_eq!(of([3, 3, 2], 0, 0, (16, false)), (D3D12_FILTER_ANISOTROPIC, 16));
         assert_eq!(of([3, 3, 2], 0, 0, (0, false)), (D3D12_FILTER_ANISOTROPIC, 1));
         assert_eq!(of([1, 1, 2], 0, 0, (16, false)), (D3D12_FILTER_MIN_MAG_MIP_LINEAR, 1));

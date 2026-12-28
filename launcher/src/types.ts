@@ -146,6 +146,21 @@ export interface LaunchOptions {
   optimizationsReviewed: boolean
   /** Enforces pre-launch safe VRAM, worker, and `settings.ini` healing guards (default true). */
   coreLock: boolean
+  /** Native: include moving objects in far ray-traced reflections (`LARP_RT_FAR_OBJECTS`). */
+  rtFarObjects: boolean
+  /** Native: Steady Indirect Light (`LARP_STEADY_INDIRECT_LIGHT`). Off by default. */
+  steadyLight: boolean
+  steadyLightReviewed: boolean
+  /** Sharp Sun & Night Shadows (`LARP_SHADOW_FIX`). */
+  sharpShadows: boolean
+  /** Classic AMD RX 6000 foliage outline fix (`LARP_KILLS_GO_ON=all`). */
+  amdFoliageFix: boolean
+  /** Fog filter override (`LARP_FOG_FILTER`): `default`, `off`, or `on`. */
+  fogFilter: string
+  /** Force Ray Reconstruction & Max Ray Tracing even below 10 GB VRAM (`LARP_RR_FORCE=1`). */
+  rrForce: boolean
+  /** DLSS Ray Reconstruction preset (`LARP_DLSS_RR_PRESET` / `LARP_RR_PRESET`). */
+  rrPreset: string
 }
 
 export interface PlaySessionEnded {

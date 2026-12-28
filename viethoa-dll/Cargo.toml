@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "rinphetamin-viethoa"
 version = "0.8.0"

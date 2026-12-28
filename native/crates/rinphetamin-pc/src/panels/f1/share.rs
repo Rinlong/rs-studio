@@ -161,7 +161,7 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
 /// The export's text.
 pub(super) fn render(entries: &[Entry]) -> String {
     let mut out = String::from(
-        "; Tequila settings export (F10 menu). Share this file and import it with\n\
+        "; R&S Studio settings export (F10 menu). Share this file and import it with\n\
          ; F10 > Import settings (Picture tab; Display tab in the new look).\n\
          ; Never in it: folders (pipeline cache), paths, DLLs, device names,\n\
          ; memory budgets. Unknown keys are ignored and invalid values skipped.\n\n",
@@ -246,14 +246,6 @@ pub(super) struct Plan {
     pub(super) skipped: Vec<(String, String)>,
     /// Keys the layer does not know (not a failure: a newer file's, say).
     pub(super) ignored: Vec<String>,
-}
-
-impl Plan {
-    /// How many values the plan sets.
-    #[cfg(test)]
-    pub(super) fn count(&self) -> usize {
-        self.settings.len() + self.menu.len() + self.starts.len() + self.controls.count() + self.controller.len()
-    }
 }
 
 fn flag(value: &str) -> Option<bool> {

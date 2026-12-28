@@ -145,6 +145,7 @@ mod tests {
             });
         }
         fs::write(dir.0.join(crate::policy::ROOT_MARKER), "").unwrap();
+        fs::write(dir.0.join("Cargo.toml"), "").unwrap();
         assert!(open_log(&path).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "keep");
     }

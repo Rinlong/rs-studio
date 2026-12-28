@@ -46,6 +46,13 @@ pub enum Target {
     Sharpening,
     /// How much brighter or darker the finished picture is under the interface, in EV: -2 to 2.
     Exposure,
+    /// Temperature of the scene beneath the interface, from -1 (cool) to 1 (warm).
+    Warmth,
+    /// Request finer streaming levels under upscaling and at high speed.
+    SharperTextures,
+    /// Independent DLSS 5 histories and the fraction of the model's colour change to keep.
+    NrPasses,
+    NrColorTone,
     /// Where the radar lies on a picture wider than the interface: 0 in the interface's corner, 1 in the picture's.
     HudPlacement,
     /// How large the radar is: 0.5 to 1.5 of its usual size.
@@ -57,6 +64,8 @@ pub enum Target {
     Sharpener,
     /// DLSS Ray Reconstruction: 0 off, 1 on.
     RayReconstruction,
+    PathTracing,
+    StandaloneRtao,
     /// DLSS's model, as NGX's number for it (11 K, 13 M); not chosen: M, and K at the full size.
     DlssPreset,
     /// Ray Reconstruction's (4 D, 5 E); not chosen: the library's own choice.
@@ -69,6 +78,8 @@ pub enum Target {
     /// The size its model works at, each side as a part of the picture's
     /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75 or 0.5.
     NeuralRenderingScale,
+    /// How DLSS 5's model works on the picture, each 0 to 1.
+    NrLevel(NrLevel),
     /// The pictures frame generation makes to each of the title's frames
     /// (`larp_gpu::dlssfg`): 0 none, 1 to 5.
     FrameGeneration,
@@ -109,7 +120,7 @@ pub enum Target {
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
     /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
     DisplayMode,
-    /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
+    /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10), 2 HDR10 graded in the manner of RenoDX.
     Hdr,
     /// Composite draw distance scale (`object_detail_distance`, `grass_lod`, and inverse
     /// `small_cull_threshold` for `< 100%`) applied dynamically to un-overridden fields.
@@ -118,6 +129,8 @@ pub enum Target {
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
     TrafficDensity,
+    /// How much of the title's warm tint stays, 0 to 1 (`larp_hle::color_filter`).
+    ColorFilter,
     /// F9 performance overlay size relative to the monitor's text scale.
     PanelScale,
     /// Which top corner the F9 performance overlay sits in
@@ -130,6 +143,8 @@ pub enum Target {
 /// What the PC program does for the player around the title. (The keys are those of the source of these rows, see ATTRIBUTION.md.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ours {
+    /// Session camera shortcut, independent of the saved camera mode.
+    PadFirstPerson,
     /// The card to draw with, by its place in the list of them (1 to 4).
     Adapter,
     /// Every frame of the world stays for so many refreshes of the screen: 0 off, -1 as few as it keeps up with.
@@ -150,6 +165,20 @@ pub enum Ours {
     ScreenshotFolder,
     /// How loud what the reverbs give is.
     SpeakerVolume,
+    /// The output the sound goes to, by its place in the list of them the program has in this run (the file names it by Windows' name for it).
+    AudioDevice,
+    /// How loud the game is, in hundredths.
+    AudioVolume,
+    /// No sound while another window is in front.
+    AudioMuteBackground,
+    /// The loudspeakers the title mixes for, by their number: 0 as many as the output has, 2, 6 (5.1) or 8 (7.1).
+    AudioSpeakers,
+    /// How much of the sounds is decoded ahead: 0 as usual, 1 less, 2 more.
+    AudioLatency,
+    /// Where the threads that decode run: 0 with those that draw, 1 there on one processor of each core, 2 anywhere.
+    AudioCores,
+    /// Those threads are under Windows' "Pro Audio".
+    AudioRealtime,
     /// Another shape for the picture of 2560x1440: 0 none, else its place among them.
     AspectRatio,
     /// The title makes so much larger a picture than the window is for, each way.
@@ -168,6 +197,31 @@ pub enum Ours {
     HdrPeak,
 }
 
+/// What DLSS 5's model is told of its work ([`Target::NrLevel`]). From Beer 0.15.6's rows for it
+/// (`dlss_nr_intensity`, `_structure`, `_tone`, `_skin`; GPL-3.0-or-later), with the defaults Tequila always gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NrLevel {
+    /// How much of its change the picture gets.
+    Intensity,
+    /// Fine detail.
+    Structure,
+    /// Light and dark, area by area.
+    Tone,
+    /// Fine detail of skin; below 0: as the model likes.
+    Skin,
+}
+
+impl NrLevel {
+    /// The text of what it is if nothing is chosen.
+    pub const fn usual(self) -> &'static str {
+        match self {
+            NrLevel::Intensity | NrLevel::Structure => "100%",
+            NrLevel::Tone => "0%",
+            NrLevel::Skin => "auto",
+        }
+    }
+}
+
 impl Target {
     /// The text of what the layer does with one of its own options left
     /// at default; `None` for a field of the title's, whose default is the
@@ -179,13 +233,18 @@ impl Target {
             Target::UpscalerScale => None,
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("0.0 EV"),
+            Target::Warmth => Some("0%"),
+            Target::SharperTextures => Some("off"),
+            Target::NrPasses => Some("1"),
+            Target::NrColorTone => Some("100%"),
             Target::HudPlacement => Some("centered"),
             Target::HudScale => Some("100%"),
-            Target::RayReconstruction | Target::Fsr4Int8 => Some("off"),
+            Target::RayReconstruction | Target::PathTracing | Target::StandaloneRtao | Target::Fsr4Int8 => Some("off"),
             Target::DlssPreset => Some("m, k on RTX 20 and 30"),
             Target::RrPreset => Some("auto"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
+            Target::NrLevel(of) => Some(of.usual()),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
@@ -203,7 +262,7 @@ impl Target {
             Target::WeatherLook => Some("game"),
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
-            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
+            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
             Target::PanelSide => Some("left"),
             Target::BeerRr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
@@ -226,16 +285,23 @@ impl Target {
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
+            | Target::Warmth
+            | Target::SharperTextures
+            | Target::NrPasses
+            | Target::NrColorTone
             | Target::HudPlacement
             | Target::HudScale
             | Target::NvapiCvv
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::PathTracing
+            | Target::StandaloneRtao
             | Target::DlssPreset
             | Target::RrPreset
             | Target::Fsr4Int8
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
+            | Target::NrLevel(_)
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
@@ -250,6 +316,7 @@ impl Target {
             | Target::Hdr
             | Target::CrowdDensity
             | Target::TrafficDensity
+            | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelSide
             | Target::BeerRr
@@ -266,6 +333,7 @@ impl Ours {
     /// What it is if nothing is chosen.
     pub const fn usual(self) -> &'static str {
         match self {
+            Ours::PadFirstPerson => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
             Ours::RecordSide | Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
@@ -274,7 +342,11 @@ impl Ours {
             Ours::HdrBrightness => "1.00x",
             Ours::HdrPeak => "Display",
             Ours::ScreenshotFolder => "tequila",
-            Ours::SpeakerVolume => "100%",
+            Ours::SpeakerVolume | Ours::AudioVolume => "100%",
+            Ours::AudioDevice => "Windows default",
+            Ours::AudioSpeakers | Ours::AudioLatency => "auto",
+            Ours::AudioCores => "fast",
+            Ours::AudioMuteBackground | Ours::AudioRealtime => "off",
             Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch => "off",
         }
     }
@@ -514,7 +586,30 @@ macro_rules! numbers {
     };
 }
 
+// The two scene controls use whole percentages. Keep the signed labels and numeric values in sync.
+macro_rules! scene_levels {
+    ($($n:literal),+) => {
+        pub const DARKENING: &[Choice] = &[c("custom", -1.0), c("0%", 0.0), $(c(concat!($n, "%"), $n as f64 / 100.0)),+];
+        const TEMPERATURE: [Choice; 201] = {
+            let mut choices = [c("0%", 0.0); 201];
+            $(
+                choices[100 - $n] = c(concat!("-", $n, "%"), -($n as f64) / 100.0);
+                choices[100 + $n] = c(concat!("+", $n, "%"), $n as f64 / 100.0);
+            )+
+            choices
+        };
+    };
+}
+scene_levels!(
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+    26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+    51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75,
+    76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100
+);
+
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+/// Ray Reconstruction that is never paused for low memory (`LARP_RR_FORCE=1`).
+pub const RR_FORCE: &str = "force on";
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
@@ -583,8 +678,67 @@ const MIP_BIASES: &[Choice] = &[
     c("1", 1.0),
 ];
 
+/// The outputs a menu can offer, as places in a list the program fills.
+const AUDIO_DEVICES: &[Choice] = &[
+    c("#1", 1.0),
+    c("#2", 2.0),
+    c("#3", 3.0),
+    c("#4", 4.0),
+    c("#5", 5.0),
+    c("#6", 6.0),
+    c("#7", 7.0),
+    c("#8", 8.0),
+    c("#9", 9.0),
+    c("#10", 10.0),
+    c("#11", 11.0),
+    c("#12", 12.0),
+];
+/// The volume, in steps of 5.
+const VOLUMES: &[Choice] = &[
+    c("0%", 0.0),
+    c("5%", 5.0),
+    c("10%", 10.0),
+    c("15%", 15.0),
+    c("20%", 20.0),
+    c("25%", 25.0),
+    c("30%", 30.0),
+    c("35%", 35.0),
+    c("40%", 40.0),
+    c("45%", 45.0),
+    c("50%", 50.0),
+    c("55%", 55.0),
+    c("60%", 60.0),
+    c("65%", 65.0),
+    c("70%", 70.0),
+    c("75%", 75.0),
+    c("80%", 80.0),
+    c("85%", 85.0),
+    c("90%", 90.0),
+    c("95%", 95.0),
+    c("100%", 100.0),
+];
+
 /// The F9 overlay's corner.
 const PANEL_SIDES: &[Choice] = &[c("left", 0.0), c("right", 1.0)];
+
+/// Shares of the whole.
+const PERCENT: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+/// Levels of DLSS 5's model.
+const NR_LEVELS: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+const NR_SKIN: &[Choice] = &[
+    c("auto", -1.0),
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
 
 const DENSITY_SCALE: &[Choice] = &[
     c("0%", 0.0),
@@ -638,6 +792,9 @@ pub fn anothers_key(key: &str) -> bool {
         "neural_rendering_skin_detail",
         "neural_rendering_detail",
         "neural_rendering_passes",
+        "neural_rendering_style",
+        "neural_rendering_local_tone",
+        "neural_rendering_auto_mask",
     ]
     .contains(&key.as_str())
         || key.starts_with("bind_")
@@ -655,7 +812,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 }
 
 /// So many of [`SETTINGS`], the first ones, are Tequila's; those after them only this way to run the game has.
-pub const TEQUILAS: usize = 124;
+pub const TEQUILAS: usize = 129;
 
 /// Every option, in the order of the file and the menu. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -727,10 +884,10 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr",
         page: Page::Picture,
-        label: "HDR10",
-        about: "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.",
+        label: "HDR",
+        about: "HDR10: the game's own picture. RenoDX HDR: softer highlights that keep their colour, deeper shadows. Needs HDR on in Windows, else SDR.",
         target: Target::Hdr,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: &[c("off", 0.0), c("on", 1.0), c("renodx", 2.0)],
         when: When::Start("the title queries HDR capability once at startup"),
         env: Some("LARP_HDR"),
     },
@@ -804,6 +961,7 @@ pub const SETTINGS: &[Setting] = &[
         target: field(0x660, Kind::U32),
         choices: &[
             c("20", 20.0),
+            c("25", 25.0),
             c("30", 30.0),
             c("40", 40.0),
             c("60", 60.0),
@@ -879,9 +1037,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "ray_reconstruction",
         page: Page::Picture,
         label: "Ray Reconstruction",
-        about: "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
+        about: "DLSS cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         target: Target::RayReconstruction,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: &[c("off", 0.0), c("on", 1.0), c(RR_FORCE, 2.0)],
         when: When::Now,
         env: Some("LARP_RR"),
     },
@@ -964,6 +1122,46 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("1.0", 1.0), c("1.5", 1.5), c("1.9", 1.9), c("2.5", 2.5), c("3.0", 3.0), c("4.0", 4.0)],
         when: When::Now,
         env: Some("LARP_FRAME_WARP_MAX_DEG"),
+    },
+    Setting {
+        key: "nr_intensity",
+        page: Page::Picture,
+        label: "NR Intensity",
+        about: "How strongly DLSS 5 changes the picture. 100% is its full effect, 0% leaves the picture as it was.",
+        target: Target::NrLevel(NrLevel::Intensity),
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_structure",
+        page: Page::Picture,
+        label: "NR Local Structure",
+        about: "How much DLSS 5 works on fine detail such as textures, edges and hair. Lower is softer. Skin has its own row.",
+        target: Target::NrLevel(NrLevel::Structure),
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_tone",
+        page: Page::Picture,
+        label: "NR Local Tone",
+        about: "How much DLSS 5 lightens and darkens parts of the picture. 0% leaves that to the game's own lighting.",
+        target: Target::NrLevel(NrLevel::Tone),
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_skin",
+        page: Page::Picture,
+        label: "NR Skin Structure",
+        about: "The same as NR Local Structure, for skin alone. Auto leaves it to NVIDIA's model.",
+        target: Target::NrLevel(NrLevel::Skin),
+        choices: NR_SKIN,
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "texture_detail",
@@ -1050,6 +1248,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LARP_HEAT_HAZE"),
+    },
+    Setting {
+        key: "yellow_filter",
+        page: Page::Picture,
+        label: "Yellow filter",
+        about: "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
+        target: Target::ColorFilter,
+        choices: PERCENT,
+        when: When::Now,
+        env: Some("LARP_YELLOW_FILTER"),
     },
     Setting {
         key: "draw_scale",
@@ -1314,6 +1522,27 @@ pub const SETTINGS: &[Setting] = &[
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
     // Rows of this program alone: Tequila's settings have none of these.
+    // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
+    Setting {
+        key: "path_tracing",
+        page: Page::Picture,
+        label: "Path Tracing",
+        about: "Requires DLSS Ray Reconstruction and DXR 1.1. Lite adds contact shadows and reflection guides. Full adds sun shadows and diffuse bounce. Restart after first enabling tracing. Later changes apply on frame reset.",
+        target: Target::PathTracing,
+        choices: &[c("off", 0.0), c("lite", 1.0), c("full", 2.0)],
+        when: When::Reset,
+        env: Some("LARP_PT_LITE"),
+    },
+    Setting {
+        key: "standalone_rtao",
+        page: Page::Picture,
+        label: "Standalone RTAO",
+        about: "Trace ambient occlusion while Path Tracing is off. Requires DXR 1.1 and DLSS, FSR or XeSS. Restart after first enabling tracing. Later changes apply on frame reset.",
+        target: Target::StandaloneRtao,
+        choices: SWITCH,
+        when: When::Reset,
+        env: Some("LARP_STANDALONE_RTAO"),
+    },
     Setting {
         key: "rr_preset",
         page: Page::Picture,
@@ -1540,6 +1769,41 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_MIRROR_AMBIENT"),
     },
+    // Darner 91a50d0 (GPL-3.0-or-later).
+    Setting {
+        key: "nr_passes",
+        page: Page::Picture,
+        label: "NR Passes",
+        about: "Run DLSS 5 on its own result up to ten times. Each pass costs GPU time and memory. Changing the count reloads the model.",
+        target: Target::NrPasses,
+        choices: numbers!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_color_tone",
+        page: Page::Picture,
+        label: "NR Color Tone",
+        about: "Blend in DLSS 5 colors. At 0% only light and detail change. Below 100% this adds a color pass and may reload the model.",
+        target: Target::NrColorTone,
+        choices: &[
+            c("0%", 0.0), c("5%", 0.05), c("10%", 0.1), c("15%", 0.15), c("20%", 0.2), c("25%", 0.25), c("30%", 0.3),
+            c("35%", 0.35), c("40%", 0.4), c("45%", 0.45), c("50%", 0.5), c("55%", 0.55), c("60%", 0.6), c("65%", 0.65),
+            c("70%", 0.7), c("75%", 0.75), c("80%", 0.8), c("85%", 0.85), c("90%", 0.9), c("95%", 0.95), c("100%", 1.0),
+        ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "sharper_textures",
+        page: Page::Picture,
+        label: "Sharper textures",
+        about: "Load up to one finer texture level when upscaling and keep loading detail at high speed. Uses more video memory. Off by default.",
+        target: Target::SharperTextures,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
     Setting {
         key: "mip_bias",
         page: Page::Picture,
@@ -1550,13 +1814,24 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Start("the title makes its samplers when it starts"),
         env: Some("LARP_MIP_BIAS"),
     },
+    // Darner b71ed85 (GPL-3.0-or-later), kept in the Native section after the shared settings.
+    Setting {
+        key: "color_temperature",
+        page: Page::Picture,
+        label: "Color temperature",
+        about: "Cool the scene toward blue or warm it toward yellow. At 0% the colors are unchanged. The separate interface keeps its own colors.",
+        target: Target::Warmth,
+        choices: &TEMPERATURE,
+        when: When::Now,
+        env: Some("LARP_COLOR_TEMPERATURE"),
+    },
     Setting {
         key: "darkening_strength",
         page: Page::Picture,
         label: "Screen darkening strength",
-        about: "How much of the dark screen edges and of the overlay there is. Custom: as their own options say.",
+        about: "Scale dark edges and the screen overlay together. Reset to custom to follow their individual switches.",
         target: Target::Darkening,
-        choices: &[c("custom", -1.0), c("0%", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75), c("100%", 1.0)],
+        choices: DARKENING,
         when: When::Now,
         env: Some("LARP_DARKENING_STRENGTH"),
     },
@@ -1733,6 +2008,62 @@ pub const SETTINGS: &[Setting] = &[
         When::Now,
         Some("LARP_DSP_GAIN"),
     ),
+    // The Sound page of COROQ 1.5.1 (rad:z4UZCHMaBaq3yLXwHoG1q5DXVQL5U, GPL-3.0-or-later).
+    ours(
+        "audio_device",
+        "Output device",
+        "Where the sound plays. If it is unplugged, the Windows default takes over. Changing it cuts the sound for about a second.",
+        Ours::AudioDevice,
+        AUDIO_DEVICES,
+        When::Now,
+        Some("LARP_AUDIO_DEVICE"),
+    ),
+    ours("audio_volume", "Volume", "How loud the game is.", Ours::AudioVolume, VOLUMES, When::Now, Some("LARP_AUDIO_VOLUME")),
+    ours(
+        "audio_mute_background",
+        "Mute in the background",
+        "Silent while another window is in front.",
+        Ours::AudioMuteBackground,
+        SWITCH,
+        When::Now,
+        Some("LARP_AUDIO_MUTE_BACKGROUND"),
+    ),
+    ours(
+        "audio_speakers",
+        "Speakers",
+        "Auto follows the output device. Changing it cuts the sound for about a second.",
+        Ours::AudioSpeakers,
+        &[c("auto", 0.0), c("stereo", 2.0), c("5.1", 6.0), c("7.1", 8.0)],
+        When::Now,
+        Some("LARP_AUDIO_SPEAKERS"),
+    ),
+    ours(
+        "audio_latency",
+        "Audio latency",
+        "Safe decodes 43 ms more ahead, to prevent crackling when the processor is busy. Low decodes less ahead.",
+        Ours::AudioLatency,
+        &[c("auto", 0.0), c("low", 1.0), c("safe", 2.0)],
+        When::Now,
+        Some("LARP_AUDIO_LATENCY"),
+    ),
+    ours(
+        "audio_cores",
+        "Audio cores",
+        "Where the audio threads run: fast is beside the threads that draw, primary there on one thread per core, all is any core.",
+        Ours::AudioCores,
+        &[c("fast", 0.0), c("primary", 1.0), c("all", 2.0)],
+        When::Start("the audio threads are placed when they begin"),
+        Some("LARP_AUDIO_CORES"),
+    ),
+    ours(
+        "audio_realtime",
+        "Real-time audio",
+        "Puts the audio threads in Windows' Pro Audio scheduling. Can slow small or hybrid processors.",
+        Ours::AudioRealtime,
+        SWITCH,
+        When::Start("the audio threads ask Windows when they begin"),
+        Some("LARP_AUDIO_REALTIME"),
+    ),
     ours(
         "aspect_ratio",
         "Aspect ratio",
@@ -1787,6 +2118,16 @@ pub const SETTINGS: &[Setting] = &[
         When::Start("shaders are compiled before the title starts"),
         Some("LARP_PRELOAD_JOBS"),
     ),
+    // LMB v0.9.0 gameinput/pad_camera.rs and settings/overlay.rs (GPL-3.0-or-later).
+    ours(
+        "pad_first_person",
+        "First-person shortcut",
+        "Switch camera for this session. A full trigger keeps both chords free for aiming. Steam Grip uses the upper right paddle.",
+        Ours::PadFirstPerson,
+        &[c("off", 0.0), c("square_dpad_down", 1.0), c("stick_clicks", 2.0), c("steam_grip", 3.0)],
+        When::Now,
+        Some("LARP_PAD_FIRST_PERSON"),
+    ),
 ];
 
 #[cfg(test)]
@@ -1814,7 +2155,7 @@ mod tests {
     fn the_frame_rate_cap_offers_the_rates_the_launcher_does() {
         let def = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
         let rates: Vec<f64> = def.choices.iter().map(|c| c.value).collect();
-        assert_eq!(rates, [20.0, 30.0, 40.0, 60.0, 80.0, 100.0, 120.0, 144.0, 240.0]);
+        assert_eq!(rates, [20.0, 25.0, 30.0, 40.0, 60.0, 80.0, 100.0, 120.0, 144.0, 240.0]);
         for c in def.choices {
             assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
         }
@@ -1933,6 +2274,36 @@ mod tests {
     fn the_rows_after_them_are_unknown_to_tequila() {
         for ours in &SETTINGS[tequila::SETTINGS.len()..] {
             assert!(tequila::SETTINGS.iter().all(|s| s.key != ours.key), "{}", ours.key);
+        }
+    }
+
+    #[test]
+    fn the_sound_is_as_it_was_until_something_is_chosen() {
+        let of = |key: &str| SETTINGS.iter().find(|s| s.key == key).unwrap();
+        for (key, usual, live) in [
+            ("audio_device", "Windows default", true),
+            ("audio_volume", "100%", true),
+            ("audio_mute_background", "off", true),
+            ("audio_speakers", "auto", true),
+            ("audio_latency", "auto", true),
+            ("audio_cores", "fast", false),
+            ("audio_realtime", "off", false),
+        ] {
+            let def = of(key);
+            assert_eq!((def.target.layer_default(), def.when == When::Now), (Some(usual), live), "{key}");
+            assert_eq!(def.env, Some(format!("LARP_{}", key.to_ascii_uppercase()).as_str()), "{key}");
+            assert!(lines(def.about, 74) <= 2 && !def.target.in_block() && !def.at_launch(), "{key}");
+            assert!(key == "audio_device" || def.choices.iter().any(|c| c.text == usual), "{key}");
+        }
+        let texts = |key: &str| of(key).choices.iter().map(|c| c.text).collect::<Vec<_>>();
+        assert_eq!(texts("audio_speakers"), ["auto", "stereo", "5.1", "7.1"]);
+        assert_eq!(texts("audio_latency"), ["auto", "low", "safe"]);
+        assert_eq!(texts("audio_cores"), ["fast", "primary", "all"]);
+        for (n, volume) in of("audio_volume").choices.iter().enumerate() {
+            assert_eq!((volume.text, volume.value), (format!("{}%", n * 5).as_str(), n as f64 * 5.0));
+        }
+        for (n, device) in of("audio_device").choices.iter().enumerate() {
+            assert_eq!((device.text, device.value), (format!("#{}", n + 1).as_str(), n as f64 + 1.0));
         }
     }
 

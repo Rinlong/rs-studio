@@ -162,6 +162,25 @@ fn asks_for_room(mut arguments: impl Iterator<Item = String>) -> Option<u32> {
     arguments.next().filter(|_| asked)?.parse().ok().filter(|mib| [1024, 2048].contains(mib))
 }
 
+/// Read only the startup choices. A preparation process must never create or
+/// update settings, initialize input, or run the game's crash recovery.
+fn card_options(at: &Folders) -> render::cvv::Options {
+    let path = at.data.join("settings.ini");
+    let text = match larp_core::patience::Patience::of(std::time::Duration::from_secs(3)).with(|| larp_core::text::read(&path)) {
+        Ok(text) if !text.contains('\0') => text,
+        Ok(_) => {
+            tracing::warn!("settings: {} is not text", path.display());
+            String::new()
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            tracing::warn!("settings: {} could not be read: {e}", path.display());
+            String::new()
+        }
+    };
+    render::cvv::options(&text, variable("LARP_CVV").as_deref(), variable("LARP_ADAPTER").as_deref())
+}
+
 /// Where the game begins; nothing: this process is not for playing.
 fn set_up() -> Result<Option<usize>, String> {
     if let Some(mib) = asks_for_room(std::env::args().skip(1)) {
@@ -186,6 +205,10 @@ fn set_up() -> Result<Option<usize>, String> {
         pipelines: at.made("pipelines")?,
     };
     if let Some(threads) = render::only_compiles() {
+        let options = card_options(&at);
+        render::cvv::ask(options.cvv);
+        render::choose_card(options.adapter);
+        tracing::info!("preparing pipelines: nvapi_cvv requested = {}, adapter preference = {:?}", options.cvv, options.adapter);
         render::card()?;
         return render::compile_everything(&places, threads).map(|()| None);
     }
@@ -196,12 +219,20 @@ fn set_up() -> Result<Option<usize>, String> {
     tracing::info!("the PC: {}", panels::pc());
     at.own = player::begins(&at.data, &at.game);
     render::begins_again(&places);
+    // (Mods may leave no long stretch of low addresses free.)
+    render::space::reserve_low_addresses_early();
     // (Others' changes go into the program as it is, before ours.)
-    mods::load_mods();
+    mods::load_mods(own.info.size_of_image, own.info.entry_rva);
+    mods::truekeys::begin(&at.game, own.info.size_of_image);
     let image = larp_loader::own_program(own.info, at.game.join(title::PROGRAM)).map_err(said)?;
     let base = image.base();
     settings::load(at.data.join("settings.ini"));
-    rows::begins(base, image.info().size_of_image as usize);
+    // The general ini reader treats '#' as a comment, including the menu's "#2".
+    // A launcher-selected LUID still takes precedence over this preference.
+    if let Some(which) = card_options(&at).adapter {
+        render::choose_card(Some(which));
+    }
+    rows::begins(base, image.info().size_of_image as usize, &at.data.join("menu_style.ini"));
     larp_core::i18n::initialize(None);
     panels::load(at.data.join("settings.ini"));
     trainer::rows::load(&at.data.join("settings.ini"));
@@ -246,7 +277,10 @@ fn set_up() -> Result<Option<usize>, String> {
         panels::install();
         advice::begins();
         achievements::install(base, &game.storage);
-        achievements::pause::install(base, image.info().size_of_image as usize);
+        // (The game's own pause menu stays untouched unless asked for.)
+        if achievements::pause::asked() {
+            achievements::pause::install(base, image.info().size_of_image as usize);
+        }
         // (Only with `LARP_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);
         player::photos::install(base);
@@ -301,6 +335,13 @@ fn crashes(at: &Folders, base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_addresses_are_taken_before_mods_load() {
+        let source = include_str!("start.rs");
+        let at = |call: &str| source.find(call).unwrap();
+        assert!(at("render::space::reserve_low_addresses_early();") < at("mods::load_mods("));
+    }
 
     #[test]
     fn an_error_is_said_with_its_causes() {

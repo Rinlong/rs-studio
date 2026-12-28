@@ -1,5 +1,5 @@
 //! `tequila-native pc-program <the game's exe> <the PC program> [<the version's name>]`: makes the game's program into one Windows starts
-//! (`rinphetamin_pc::system::program`, docs/PC_SYSTEM.md). The new file belongs beside `rinphetamin_native.dll`, in which it begins, and stays on this computer: it is the player's own game.
+//! (`rinphetamin_pc::system::program`, docs/PC_SYSTEM.md). The new file belongs beside `tequila_native.dll`, in which it begins, and stays on this computer: it is the player's own game.
 use std::path::Path;
 use std::process::ExitCode;
 
