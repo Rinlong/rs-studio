@@ -71,9 +71,23 @@ if (Test-Path -LiteralPath $stageRoot) {
 New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
+$script:SkipTreeDirNames = @('cache', 'dump', 'precache', 'logs')
+
 function Copy-TreeClean([string]$Src, [string]$Dst) {
     New-Item -ItemType Directory -Path $Dst -Force | Out-Null
-    Copy-Item -Path (Join-Path $Src '*') -Destination $Dst -Recurse -Force
+    foreach ($item in Get-ChildItem -LiteralPath $Src -Force) {
+        if ($item.PSIsContainer) {
+            if ($script:SkipTreeDirNames -contains $item.Name.ToLowerInvariant()) {
+                continue
+            }
+            Copy-TreeClean $item.FullName (Join-Path $Dst $item.Name)
+        } else {
+            if ($item.Name -match '\.(log|pdb|tmp)$') {
+                continue
+            }
+            Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $Dst $item.Name) -Force
+        }
+    }
 }
 
 $assetDirs = @('D3D12', 'mods', 'plugins', 'profiles', 'scripts\lib', 'ultrawide')
@@ -227,6 +241,15 @@ foreach ($doc in @('README.md', 'README.vi.md', 'ATTRIBUTION.md', 'CHANGELOG.md'
 $staleCoreExes = Get-ChildItem -LiteralPath $stageRoot -Recurse -File -Filter 'vodka*.exe' -ErrorAction SilentlyContinue
 if ($staleCoreExes) {
     throw "Unrebranded vodka*.exe found in staged output: $(($staleCoreExes | ForEach-Object { $_.FullName }) -join ', ')"
+}
+$strayLogs = Get-ChildItem -LiteralPath $stageRoot -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue
+if ($strayLogs) {
+    throw "Runtime log file(s) leaked into staged output: $(($strayLogs | ForEach-Object { $_.FullName }) -join ', ')"
+}
+foreach ($badDir in @('cores\pascal\meshemu\cache', 'cores\pascal\meshemu\dump', 'cores\pascal\meshemu\precache')) {
+    if (Test-Path -LiteralPath (Join-Path $stageRoot $badDir)) {
+        throw "Runtime meshemu cache/dump leaked into staged output: $badDir"
+    }
 }
 
 function Test-DevBuildId([string]$ExePath, [string]$Pattern, [string]$Label) {
