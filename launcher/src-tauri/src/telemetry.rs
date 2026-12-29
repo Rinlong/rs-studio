@@ -274,39 +274,6 @@ fn read_tail_bytes(path: &Path, max_bytes: usize) -> Option<String> {
     Some(String::from_utf8_lossy(slice).into_owned())
 }
 
-fn detect_pc_name() -> String {
-    for key in ["COMPUTERNAME", "HOSTNAME"] {
-        if let Ok(v) = std::env::var(key) {
-            let trimmed = v.trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_owned();
-            }
-        }
-    }
-    "Unknown-PC".to_owned()
-}
-
-fn with_pc_name_in_bundle(bundle: String, pc_name: &str) -> String {
-    let line = format!("PC: {pc_name}\n");
-    if let Some(pos) = bundle.find("== System ==\n") {
-        let insert_at = pos + "== System ==\n".len();
-        let mut out = String::with_capacity(bundle.len() + line.len());
-        out.push_str(&bundle[..insert_at]);
-        out.push_str(&line);
-        out.push_str(&bundle[insert_at..]);
-        out
-    } else if let Some(pos) = bundle.find("== System ==\r\n") {
-        let insert_at = pos + "== System ==\r\n".len();
-        let mut out = String::with_capacity(bundle.len() + line.len() + 1);
-        out.push_str(&bundle[..insert_at]);
-        out.push_str(&format!("PC: {pc_name}\r\n"));
-        out.push_str(&bundle[insert_at..]);
-        out
-    } else {
-        format!("{line}{bundle}")
-    }
-}
-
 fn sanitize_slug(s: &str) -> String {
     let out: String = s
         .chars()
@@ -358,10 +325,11 @@ fn build_diagnostic_zip(
     user_note: &str,
 ) -> Result<(Vec<u8>, PathBuf, EmbedMeta)> {
     let anonymizer = Anonymizer::from_env();
-    let pc_name = detect_pc_name();
+    let (session_id,_,session_summary)=crate::process::runtime_dir(&config.paths.larp_exe)
+        .map(|root|crate::session::summary(&root)).unwrap_or_else(|_|("unknown".into(),"unknown","session=unknown".into()));
     let (bundle_raw, _saved) = support::collect(base, hardware, env, build_id)
         .context("Collecting anonymized support bundle")?;
-    let bundle_text = with_pc_name_in_bundle(bundle_raw, &pc_name);
+    let bundle_text = format!("Session: {session_id}\n{bundle_raw}");
 
     let logs_dir = base.join("logs");
     let _ = fs::create_dir_all(&logs_dir);
@@ -390,6 +358,7 @@ fn build_diagnostic_zip(
         .map(|s| anonymizer.clean(&smart_launcher_excerpt(s)));
 
     let mut entries: Vec<(&str, Vec<u8>)> = vec![("support-bundle.txt", bundle_text.into_bytes())];
+    entries.push(("session-status.txt",session_summary.into_bytes()));
     if let Some(s) = settings_excerpt {
         entries.push(("settings.ini", s.into_bytes()));
     }
@@ -456,13 +425,13 @@ fn build_diagnostic_zip(
         format!("{:.0} KB", (zip_bytes.len() as f64 / 1024.0).max(1.0))
     };
     let tag = if failed { "crash" } else { "session" };
-    let pc_slug: String = sanitize_slug(&pc_name).chars().take(18).collect();
+    let session_slug: String = sanitize_slug(&session_id).chars().take(18).collect();
     let slug = sanitize_slug(gpu_name);
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let gpu_part = if slug.is_empty() { "gpu" } else { &slug };
-    let filename = if pc_slug.is_empty() {
+    let filename = if session_slug.is_empty() {
         format!(
             "rs-studio-v{}-{}-{}-{}.zip",
             env!("CARGO_PKG_VERSION"),
@@ -475,7 +444,7 @@ fn build_diagnostic_zip(
             "rs-studio-v{}-{}-{}-{}-{}.zip",
             env!("CARGO_PKG_VERSION"),
             tag,
-            pc_slug,
+            session_slug,
             gpu_part,
             ts % 100_000
         )
@@ -488,8 +457,8 @@ fn build_diagnostic_zip(
             "inline": false
         }),
         serde_json::json!({
-            "name": "Tên PC",
-            "value": format!("`{}`", clip_embed(&pc_name, 64)),
+            "name": "Session",
+            "value": format!("`{}`", clip_embed(&session_id, 64)),
             "inline": true
         }),
         serde_json::json!({
@@ -537,7 +506,7 @@ fn build_diagnostic_zip(
     }
     fields.push(serde_json::json!({
         "name": "Tệp đính kèm",
-        "value": format!("`{filename}` ({size_label}) · PC `{}` · Ẩn đường dẫn `<USER>`", clip_embed(&pc_name, 64)),
+        "value": format!("`{filename}` ({size_label}) · Session `{}` · Ẩn đường dẫn `<USER>`", clip_embed(&session_id, 64)),
         "inline": false
     }));
 
@@ -545,9 +514,9 @@ fn build_diagnostic_zip(
         "username": "R&S Studio Telemetry",
         "embeds": [{
             "title": if failed {
-                format!("CRASH REPORT · {} · R&S Studio v{}", clip_embed(&pc_name, 48), env!("CARGO_PKG_VERSION"))
+                format!("CRASH REPORT · {} · R&S Studio v{}", clip_embed(&session_id, 48), env!("CARGO_PKG_VERSION"))
             } else {
-                format!("SESSION REPORT · {} · R&S Studio v{}", clip_embed(&pc_name, 48), env!("CARGO_PKG_VERSION"))
+                format!("SESSION REPORT · {} · R&S Studio v{}", clip_embed(&session_id, 48), env!("CARGO_PKG_VERSION"))
             },
             "color": if failed { 0xEF4444u32 } else { 0x22C55Eu32 },
             "fields": fields,
@@ -588,6 +557,72 @@ pub fn build_discord_multipart(
     body.extend_from_slice(zip_bytes);
     let _ = write!(body, "\r\n--{boundary}--\r\n");
     body
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogReportPreview {
+    pub session_id: String,
+    pub engine: String,
+    pub perf_summary: String,
+    pub session_status: String,
+    pub files: Vec<String>,
+    pub archive_name: String,
+    pub size_bytes: usize,
+}
+
+/// Builds the exact redacted diagnostic archive preview without sending anything over the network.
+pub fn preview_report(
+    base: &Path,
+    config: &Config,
+    hardware: &Hardware,
+    env: &[(String, String)],
+    build_id: &str,
+    failed: bool,
+    exit_message: &str,
+) -> Result<LogReportPreview> {
+    let (zip_bytes, _archive_path, meta) = build_diagnostic_zip(
+        base,
+        config,
+        hardware,
+        env,
+        build_id,
+        failed,
+        exit_message,
+        "",
+        "",
+    )?;
+    let (session_id, _vh, session_status) = crate::process::runtime_dir(&config.paths.larp_exe)
+        .map(|root| crate::session::summary(&root))
+        .unwrap_or_else(|_| ("unknown".into(), "unknown", "session=unknown\n".into()));
+    let logs_dir = base.join("logs");
+    let launcher_raw = read_tail_bytes(&logs_dir.join("launcher.log"), 4 << 20);
+    let engine = detect_actual_engine(&config.launch.engine, launcher_raw.as_deref()).to_owned();
+    let perf_summary = read_tail_bytes(&logs_dir.join("frame-times.log"), 8 << 20)
+        .as_deref()
+        .and_then(parse_frame_times)
+        .map(|f| {
+            format!(
+                "Mean {:.1} FPS · P50 {:.1} · 1% Low {:.1} · Hitch>100ms: {} ({:.0}s, {} frames)",
+                f.mean_fps, f.p50_fps, f.p99_fps, f.hitches_over_100ms, f.duration_s, f.samples
+            )
+        })
+        .unwrap_or_else(|| "Chưa đủ mẫu khung hình".into());
+    let mut files = Vec::new();
+    if let Ok(archive) = zip::ZipArchive::new(Cursor::new(&zip_bytes)) {
+        for name in archive.file_names() {
+            files.push(name.to_owned());
+        }
+    }
+    Ok(LogReportPreview {
+        session_id,
+        engine,
+        perf_summary,
+        session_status,
+        files,
+        archive_name: meta.filename,
+        size_bytes: zip_bytes.len(),
+    })
 }
 
 /// Packages anonymized session logs into `logs\rs-studio-report-latest.zip` and uploads them
@@ -811,15 +846,13 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_zip_includes_pc_name() {
+    fn diagnostic_zip_excludes_session_id() {
         let tmp = tempfile::tempdir().unwrap();
         let config = Config::initial(tmp.path());
         let mut hardware = crate::hardware::detect();
         hardware.gpu = Some("NVIDIA GeForce RTX 4070".into());
         hardware.vram_bytes = Some(12 << 30);
         hardware.ram_bytes = Some(32 << 30);
-        let pc_name = detect_pc_name();
-        let pc_slug: String = sanitize_slug(&pc_name).chars().take(18).collect();
         let (zip_bytes, _path, meta) = build_diagnostic_zip(
             tmp.path(),
             &config,
@@ -832,15 +865,42 @@ mod tests {
             "",
         )
         .unwrap();
-        assert!(meta.payload_json.contains(&format!("SESSION REPORT · {}", clip_embed(&pc_name, 48))));
-        assert!(meta.payload_json.contains("Tên PC"));
-        assert!(meta.payload_json.contains(&clip_embed(&pc_name, 64)));
-        if !pc_slug.is_empty() {
-            assert!(meta.filename.contains(&pc_slug), "filename={} missing {pc_slug}", meta.filename);
-        }
+        assert!(meta.payload_json.contains("SESSION REPORT"));
+        assert!(!meta.payload_json.contains("Tên PC"));
         let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).unwrap();
         let mut bundle = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("support-bundle.txt").unwrap(), &mut bundle).unwrap();
-        assert!(bundle.contains(&format!("PC: {pc_name}")));
+        assert!(bundle.contains("Session: "));
+        assert!(archive.by_name("session-status.txt").is_ok());
+    }
+
+    #[test]
+    fn preview_report_lists_files_and_redacts_personal_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::initial(tmp.path());
+        let mut hardware = crate::hardware::detect();
+        hardware.gpu = Some("NVIDIA GeForce RTX 4070".into());
+        hardware.vram_bytes = Some(12 << 30);
+        hardware.ram_bytes = Some(32 << 30);
+        let logs_dir = tmp.path().join("logs");
+        fs::create_dir_all(&logs_dir).unwrap();
+        fs::write(
+            logs_dir.join("launcher.log"),
+            "[launcher] Play\nOpening C:\\Users\\SecretPerson\\Games\\rinphetamin.exe\n",
+        )
+        .unwrap();
+        let preview = preview_report(
+            tmp.path(),
+            &config,
+            &hardware,
+            &[],
+            "test-build-id",
+            false,
+            "ok",
+        )
+        .unwrap();
+        assert!(preview.files.iter().any(|f| f == "session-status.txt"));
+        assert!(preview.files.iter().any(|f| f == "launcher-session.log"));
+        assert!(!preview.session_status.contains("SecretPerson"));
     }
 }

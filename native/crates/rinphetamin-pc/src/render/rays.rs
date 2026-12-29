@@ -26,6 +26,7 @@ use super::card::Radeon;
 use super::fast::{Map, Sum};
 use super::field::{ALIGN, Field};
 use super::mapper::Mapper;
+use super::reaper::Reaper;
 use super::views::Mapped;
 use crate::d3d::err;
 use crate::title::get;
@@ -474,6 +475,7 @@ pub(crate) struct Rays {
     old: Mutex<Vec<(u64, ID3D12Resource)>>,
     /// `None`: they are freed where the frame ends (`LARP_PC_RAYS_ASYNC_DROP=0`).
     drops: Option<Drops<ID3D12Resource>>,
+    reaper: Option<Arc<Reaper>>,
     /// What became of each structure, if somebody looks at them ([`super::listing::follows_rays`]): when, what, its address, and a number.
     past: Mutex<Vec<(u64, &'static str, u64, u64)>>,
     pub(super) counts: Counts,
@@ -487,6 +489,9 @@ unsafe impl Sync for Rays {}
 impl Drop for Rays {
     fn drop(&mut self) {
         // This runs before any field goes, the device among them: no buffer is left to the thread after it.
+        if let Some(reaper) = &self.reaper {
+            reaper.flush();
+        }
         if let Some(drops) = self.drops.take() {
             drops.finish();
         }
@@ -675,6 +680,7 @@ impl Rays {
         let nothing = if builds { empty(device, &own, &queue, &structures, mapper)? } else { structures.va + structures.take(NOBODY)? };
         // (The first of the pool is nobody's and stays noughts: where a program is led there, no triangle is found.)
         pool.take(ALIGN)?;
+        let reaper = if async_drop { Reaper::shared() } else { None };
         Ok(Rays {
             device: own,
             nothing,
@@ -694,7 +700,8 @@ impl Rays {
             programs,
             frame: AtomicU64::new(0),
             old: Mutex::default(),
-            drops: if async_drop { Drops::new() } else { None },
+            drops: if async_drop && reaper.is_none() { Drops::new() } else { None },
+            reaper,
             past: Mutex::default(),
             counts: Counts::default(),
         })
@@ -1038,6 +1045,13 @@ impl Rays {
         // (The lock goes at the end of the statement. Recorders that give a buffer up do not wait until others are freed.)
         let done: Vec<_> = self.old.lock().unwrap_or_else(|e| e.into_inner()).extract_if(.., |(since, _)| *since + super::field::FRAMES <= now).map(|(_, buffer)| buffer).collect();
         if done.is_empty() {
+            return;
+        }
+        if let Some(reaper) = &self.reaper && !super::card::short() {
+            let back = reaper.buffers(done);
+            if !back.is_empty() {
+                self.old.lock().unwrap_or_else(|e| e.into_inner()).extend(back.into_iter().map(|buffer| (0, buffer)));
+            }
             return;
         }
         match &self.drops {

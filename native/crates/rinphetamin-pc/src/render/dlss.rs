@@ -541,6 +541,10 @@ fn asked_model() -> Option<u32> {
 
 static LAST_MODEL: AtomicU32 = AtomicU32::new(0);
 static LAST_WAS_RAYS: AtomicBool = AtomicBool::new(false);
+// PT recovery must observe a successful RR evaluation after a budget pause.
+static RR_CONFIRMED: AtomicBool = AtomicBool::new(false);
+pub(super) fn invalidate_rr_confirmation() { RR_CONFIRMED.store(false, Relaxed); }
+pub(super) fn rr_confirmed() -> bool { RR_CONFIRMED.load(Relaxed) }
 
 /// The preset of the last successful evaluation, SR or Ray Reconstruction.
 pub(super) fn model_letter() -> Option<String> {
@@ -557,6 +561,7 @@ fn evaluation_result(said: u32, accepted: u32, rays: bool) -> Result<(), String>
     if !well(said) {
         return Err(format!("the library refuses a picture ({said:#x})"));
     }
+    RR_CONFIRMED.store(rays, Relaxed);
     let previous = (LAST_MODEL.swap(accepted, Relaxed), LAST_WAS_RAYS.swap(rays, Relaxed));
     if previous != (accepted, rays) {
         log_state("eval_switch");
@@ -568,6 +573,7 @@ pub(super) fn log_state(reason: &str) {
     let rr_backoff = rr::paused();
     let rr_on = rr::enabled() && !rr::no_room_active() && !rr_backoff;
     if !rr_on {
+        invalidate_rr_confirmation();
         raw::without_rr(reason);
     }
     tracing::info!(

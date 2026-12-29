@@ -238,6 +238,7 @@ impl Field {
             Ok(heap)
         };
         let atomic = blocks.len() > 1 && atomic_heaps();
+        let waking: Vec<usize> = blocks.clone().filter(|&n| b.blocks[n].heap.is_some() && b.blocks[n].pieces == 0).collect();
         let backed = &mut b.backed;
         let result = supply(&mut b.blocks[blocks.clone()], atomic, |block| block.heap.is_some(), create, |i, block, heap| {
             self.map(blocks.start + i, Some(&heap));
@@ -259,6 +260,11 @@ impl Field {
             return Err(why);
         }
         blocks.for_each(|n| b.blocks[n].pieces += 1);
+        for n in waking {
+            if let Some(heap) = &b.blocks[n].heap {
+                card::stays(&self.device, heap, true);
+            }
+        }
         Ok(())
     }
 
@@ -300,6 +306,9 @@ impl Field {
                 for n in blocks_of(at, bytes) {
                     b.blocks[n].pieces -= 1;
                     if b.blocks[n].pieces == 0 {
+                        if let Some(heap) = &b.blocks[n].heap {
+                            card::idle(&self.device, heap);
+                        }
                         b.blocks[n].emptied = now;
                         b.empty.push_back((now, n as u32, Instant::now()));
                     }
@@ -575,5 +584,22 @@ mod tests {
         assert_eq!(f.bytes(), (BLOCK - 256 + 4096, 2 * BLOCK));
         let said = gpu.complaints();
         assert!(said.is_empty(), "{said:?}");
+    }
+
+    #[test]
+    fn field_blocks_drop_to_low_when_idle_and_restore_maximum_on_reuse() {
+        let Some(gpu) = Gpu::get() else { return };
+        card::clear_priorities();
+        let mapper = Arc::new(Mapper::new(&gpu.device).unwrap());
+        let f = Field::new(&gpu.device, &mapper, 4 * BLOCK, true).unwrap();
+        let a = f.take(BLOCK).unwrap();
+        let heap = f.lock().blocks[0].heap.clone().unwrap();
+        assert_eq!(card::heap_priority(&heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_MAXIMUM));
+        f.leave(a, BLOCK, 10);
+        f.frame(10 + FRAMES);
+        assert_eq!(card::heap_priority(&heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_LOW));
+        let _reused = f.take(BLOCK).unwrap();
+        assert_eq!(card::heap_priority(&heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_MAXIMUM));
+        assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
     }
 }

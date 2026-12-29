@@ -1,6 +1,16 @@
 export type Values = Record<string, string>
 export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Console'
 
+/** Non-blocking hardware/VRAM advisory returned by `audit_settings_warnings`. */
+export interface SettingWarning {
+  key: string
+  current: string
+  recommended: string
+  severity: 'info' | 'warn' | 'danger' | string
+  code: string
+  message: string
+}
+
 /** A .dll or .asi in the mods folder, as `src-tauri/src/mods.rs` sends it. */
 export interface ModRow {
   name: string
@@ -31,6 +41,25 @@ export interface ModList {
   texturesCount: number
   visePlugins: string[]
   conflictingMods?: string[]
+  proxyLocations: string[]
+  hostLocations: string[]
+}
+
+export interface GameFolderConflictInfo {
+  kind: 'strayExeInAncestor' | 'launcherInsideGameFolder' | 'launcherMixedInGameRoot'
+  conflictDir: string
+  runtimeDir: string
+  suggestedTarget: string
+  summary: string
+}
+
+export interface AutoFixConflictReport {
+  kind: 'strayExeInAncestor' | 'launcherInsideGameFolder' | 'launcherMixedInGameRoot'
+  relaunchRequired: boolean
+  newDir: string | null
+  isolatedFile: string | null
+  filesCopied: number
+  summary: string
 }
 
 export interface ModCoreRepairReport {
@@ -42,11 +71,50 @@ export interface ModCoreRepairReport {
 
 export interface InstallPackageReport {
   installedFiles: string[]
+  skipped: string[]
   patchedAsi: string[]
+  undoId?: string | null
   list: ModList
 }
 
+export interface ModPreviewItem {
+  source: string
+  destination: string
+  exists: boolean
+  action: 'install' | 'replace' | 'merge' | 'keep-existing'
+}
+
+export interface ModPackagePreview {
+  sourceName: string
+  targetMode: 'native' | 'classic'
+  items: ModPreviewItem[]
+  skipped: string[]
+  dependencies: string[]
+  conflicts: string[]
+}
+
+export interface ProxyActionReport {
+  undoId: string
+  moved: string[]
+  list: ModList
+}
+
+export interface LogReportPreview {
+  sessionId: string
+  engine: string
+  perfSummary: string
+  sessionStatus: string
+  files: string[]
+  archiveName: string
+  sizeBytes: number
+}
+
 export interface VietHoaStatus {
+  dllEnabled: boolean
+  repair: boolean
+  reason: string
+  sessionState: 'unknown' | 'error' | 'missing' | 'confirmed' | 'disabled' | 'partial' | 'ambiguous'
+  alternate: boolean
   packageAvailable: boolean
   installed: boolean
   enabled: boolean

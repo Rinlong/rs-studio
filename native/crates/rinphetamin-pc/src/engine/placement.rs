@@ -458,6 +458,13 @@ pub(crate) fn frame_threads() -> usize {
     placement().bound.map_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()), |mask| mask.count_ones() as usize)
 }
 
+/// Whether this PC is a hybrid whose faster cores cannot hold all of the game's threads alone, so
+/// the engine's workers share the slower E-cores with [`behind`] threads (e.g. 6P+4E / 6P+8E).
+pub(crate) fn shared_behind() -> bool {
+    let at = placement();
+    at.bound.is_none() && at.slower
+}
+
 /// How high a thread may stand. Where there are few processors, the engine's many far above the rest would leave the driver's none.
 pub(crate) fn at_most(wish: i32) -> i32 {
     static MOST: OnceLock<Option<i32>> = OnceLock::new();

@@ -421,8 +421,10 @@ pub(super) fn pool_opt() -> bool {
 }
 
 /// Size the automatic pool using the whole process, including CPUs outside the frame mask.
+/// On hybrids where the game's workers share the slower E-cores (`shared_behind`), cap the
+/// automatic pool to 2 so streaming bursts do not saturate the E-cores and starve frame prep.
 /// LARP_PC_READ_WORKERS=0 keeps Native's base pool. An explicit size still wins.
-fn workers(base: usize, logical: usize, scale: bool, asked: Option<&str>) -> usize {
+fn workers(base: usize, logical: usize, scale: bool, shared_behind: bool, asked: Option<&str>) -> usize {
     match asked.and_then(|v| v.trim().parse::<usize>().ok()) {
         Some(0) => return base.max(1),
         Some(n) => return n.min(16),
@@ -435,7 +437,8 @@ fn workers(base: usize, logical: usize, scale: bool, asked: Option<&str>) -> usi
         _ => 1,
     };
     let count = base.max(floor);
-    if scale && logical != 0 { count.min((logical / 2).max(1)) } else { count }
+    let count = if scale && logical != 0 { count.min((logical / 2).max(1)) } else { count };
+    if shared_behind { count.min(2) } else { count }
 }
 
 /// How many of the threads may do what is wanted sometime while the rest keeps coming. (With fewer than three, one is too many to go without.)
@@ -452,8 +455,8 @@ enum ReaderShield {
 }
 
 impl ReaderShield {
-    fn new(logical: usize, frame_threads: usize, scale: bool, asked: Option<&str>) -> Self {
-        let large = frame_threads > 16;
+    fn new(logical: usize, frame_threads: usize, scale: bool, shared_behind: bool, asked: Option<&str>) -> Self {
+        let large = frame_threads > 16 && !shared_behind;
         if shield::on(asked, large) {
             Self::Full
         } else if scale && logical >= 12 && shield::on(asked, true) {
@@ -860,17 +863,18 @@ pub(super) fn line() -> String {
 pub(super) fn install(threads: usize, store: Option<Store>) -> Result<(), String> {
     let logical = std::thread::available_parallelism().map_or(0, usize::from);
     let frame_threads = crate::engine::placement::frame_threads();
+    let shared_behind = crate::engine::placement::shared_behind();
     let scale = enabled("LARP_PC_READS_SCALE");
-    let shield = ReaderShield::new(logical, frame_threads, scale, std::env::var("LARP_DSTORAGE_SHIELD").ok().as_deref());
+    let shield = ReaderShield::new(logical, frame_threads, scale, shared_behind, std::env::var("LARP_DSTORAGE_SHIELD").ok().as_deref());
     if READS.set(Reads::new(store, shield)).is_err() {
         return Err("the threads that read are there already".into());
     }
-    let workers = workers(threads, logical, scale, std::env::var("LARP_PC_READ_WORKERS").ok().as_deref());
+    let workers = workers(threads, logical, scale, shared_behind, std::env::var("LARP_PC_READ_WORKERS").ok().as_deref());
     let config = reads();
     let background = background(workers, enabled("LARP_PC_FILES_OPT2"));
     lock(&config.lanes).most = background;
     tracing::info!(
-        workers, logical, base = threads, frame_threads, scale, background,
+        workers, logical, base = threads, frame_threads, shared_behind, scale, background,
         batch = config.group, rebase = lock(&config.lanes).rebase, lazy_places = config.lazy_places, prefetch_guard = config.guard, unpin = config.unpin,
         shield = !matches!(shield, ReaderShield::Late { .. }), "files: the threads that read for a waiting frame are {}",
         match shield {
@@ -957,34 +961,40 @@ mod burst_tests {
         for (logical, base, scaled, previous) in [
             (8, 2, 2, 2), (12, 3, 5, 3), (15, 3, 5, 3), (16, 4, 6, 4), (19, 4, 6, 4), (20, 5, 8, 8), (24, 6, 8, 8),
         ] {
-            assert_eq!(workers(base, logical, true, None), scaled);
-            assert_eq!(workers(base, logical, false, None), previous);
+            assert_eq!(workers(base, logical, true, false, None), scaled);
+            assert_eq!(workers(base, logical, false, false, None), previous);
+            assert_eq!(workers(base, logical, true, true, None), scaled.min(2));
+            assert_eq!(workers(base, logical, false, true, None), previous.min(2));
         }
-        assert_eq!(workers(4, 0, true, None), 4); // Unknown topology.
-        assert_eq!(workers(2, 1, true, None), 1);
+        assert_eq!(workers(4, 0, true, false, None), 4); // Unknown topology.
+        assert_eq!(workers(2, 1, true, false, None), 1);
         for logical in 2..=64 {
-            assert!(workers(16, logical, true, None) <= logical / 2);
+            assert!(workers(16, logical, true, false, None) <= logical / 2);
         }
     }
 
     #[test]
     fn explicit_reader_counts_win_with_or_without_scaling() {
         for scale in [true, false] {
-            assert_eq!(workers(6, 64, scale, Some("0")), 6);
-            assert_eq!(workers(4, 16, scale, Some(" 2 ")), 2);
-            assert_eq!(workers(6, 32, scale, Some("500")), 16);
+            for shared_behind in [false, true] {
+                assert_eq!(workers(6, 64, scale, shared_behind, Some("0")), 6);
+                assert_eq!(workers(4, 16, scale, shared_behind, Some(" 2 ")), 2);
+                assert_eq!(workers(4, 16, scale, shared_behind, Some(" 6 ")), 6);
+                assert_eq!(workers(6, 32, scale, shared_behind, Some("500")), 16);
+            }
         }
-        assert_eq!(workers(3, 12, true, Some("?")), 5);
+        assert_eq!(workers(3, 12, true, false, Some("?")), 5);
+        assert_eq!(workers(3, 12, true, true, Some("?")), 2);
     }
 
     #[test]
     fn urgent_textures_on_reader_zero_use_the_logical_cpu_count() {
         use shield::Lift::{No, Step};
         for (logical, frames) in [(8, 8), (11, 11), (12, 8), (12, 12), (16, 16), (20, 12), (24, 16)] {
-            let shield = ReaderShield::new(logical, frames, true, None);
-            let previous = ReaderShield::new(logical, frames, false, None);
+            let shield = ReaderShield::new(logical, frames, true, false, None);
+            let previous = ReaderShield::new(logical, frames, false, false, None);
             assert_eq!(shield.lift(0, true, true, Duration::ZERO), if logical >= 12 { Step } else { No });
-            assert_eq!(ReaderShield::new(logical, frames, true, Some("off")).lift(0, true, true, Duration::ZERO), No);
+            assert_eq!(ReaderShield::new(logical, frames, true, false, Some("off")).lift(0, true, true, Duration::ZERO), No);
             assert_eq!(previous.lift(0, true, true, Duration::ZERO), No);
             for policy in [shield, previous] {
                 assert_eq!(policy.lift(1, true, true, Duration::ZERO), No);
@@ -1000,13 +1010,15 @@ mod burst_tests {
     fn shield_overrides_and_large_frame_masks_never_request_highest() {
         use shield::Lift::{No, Step};
         for scale in [true, false] {
-            let off = ReaderShield::new(24, 16, scale, Some("0"));
+            let off = ReaderShield::new(24, 16, scale, false, Some("0"));
             assert_eq!(off.lift(0, true, true, Duration::ZERO), No);
             assert_eq!(off.lift(0, true, true, Duration::from_millis(10)), Step);
-            let large_off = ReaderShield::new(24, 24, scale, Some("off"));
+            let large_off = ReaderShield::new(24, 24, scale, false, Some("off"));
             assert_eq!(large_off.lift(1, true, true, Duration::ZERO), No);
             assert_eq!(large_off.lift(1, true, true, Duration::from_millis(10)), Step);
-            for policy in [ReaderShield::new(8, 8, scale, Some("1")), ReaderShield::new(24, 24, scale, None)] {
+            let shared_hybrid = ReaderShield::new(20, 20, scale, true, None);
+            assert_eq!(shared_hybrid.lift(1, true, true, Duration::ZERO), No);
+            for policy in [ReaderShield::new(8, 8, scale, false, Some("1")), ReaderShield::new(24, 24, scale, false, None)] {
                 assert_eq!(policy.lift(0, true, true, Duration::ZERO), Step);
                 assert_eq!(policy.lift(1, false, true, Duration::ZERO), Step);
                 assert_eq!(policy.lift(2, true, true, Duration::from_secs(1)), No);

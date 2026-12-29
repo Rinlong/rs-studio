@@ -1053,4 +1053,9 @@ export default {
   "Crash (0xC0000005 access violation): Ensure Windows pagefile is System Managed, check crashes.log in Open Logs Folder, and try disabling third-party .asi/.dll mods (such as mod menus) if installed.": "Văng game (0xC0000005 lỗi truy cập bộ nhớ): Đảm bảo Windows pagefile ở chế độ System Managed, kiểm tra crashes.log trong Mở thư mục nhật ký và thử tắt các mod .asi/.dll bên thứ ba (như mod menu) nếu có cài.",
   "Update your GPU driver, try with Frame Generation off, and click Play again. If it keeps happening, report it on GitHub with your logs (Console -> Open Logs Folder).": "Hãy cập nhật driver GPU, thử tắt Frame Generation và bấm Chơi lại. Nếu vẫn bị, hãy gửi báo cáo kèm nhật ký (Console -> Mở thư mục nhật ký).",
   "It came from DLSS / Frame Generation: turn off Frame Generation and update your NVIDIA driver.": "Lỗi phát sinh từ DLSS / Frame Generation: hãy tắt Frame Generation và cập nhật driver NVIDIA mới nhất.",
+  "Collapse sidebar": "Thu gọn thanh bên",
+  "DEFAULTS + GUARDS ON": "MẶC ĐỊNH + CẢNH BÁO BẬT",
+  "Applies hardware-tuned startup defaults, blocks only hard-crash mismatches (e.g. DLSS on non-RTX, Frame Warp + FG), and shows live non-blocking warnings when you raise quality above your GPU tier. RTX 30 SM86 INT8 FG is allowed.": "Áp dụng mặc định tối ưu theo phần cứng, chỉ chặn các xung đột chắc chắn gây văng game (vd: DLSS trên non-RTX, Frame Warp + FG), và hiện cảnh báo trực tiếp (không khóa) khi bạn nâng mức vượt ngưỡng GPU. Cho phép bật SM86 INT8 FG trên RTX 30.",
+  "High VRAM demand (12 GB+ recommended) — allowed with live warning.": "Tốn nhiều VRAM (khuyến nghị 12 GB+) — vẫn cho bật kèm cảnh báo trực tiếp.",
+  "R&S Studio navigation": "Điều hướng R&S Studio",
 }

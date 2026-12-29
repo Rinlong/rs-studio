@@ -52,6 +52,12 @@ const GI_ROW: usize = 0x100;
 // 250 ms worker ticks a spacing mismatch must last before it is reported (2 s), so a
 // renderer reset caught between the tier write and the Screen Probes reset never counts.
 const SPACING_STRIKES: u32 = 8;
+const HALF_GRID: usize = 0x20;
+const TILE_KINDS: usize = 3;
+type TileSlots = [AtomicUsize; TILE_KINDS];
+type TileLists<'a> = [(&'a TileSlots, &'a TileSlots, &'a TileSlots); 2];
+static OWN_TILES: [TileSlots; 2] = [const { [const { AtomicUsize::new(0) }; TILE_KINDS] }; 2];
+static SR_SETUP: AtomicUsize = AtomicUsize::new(0);
 const TILE_BUF_A: usize = 0x0876_E640;
 const TILE_VIEW_A: usize = 0x0876_E660;
 const TILE_BUF_B: usize = 0x0876_E680;
@@ -380,6 +386,14 @@ unsafe fn filters_off(base: usize) -> bool {
     base == BASE.load(Relaxed) && FILTERS.iter().any(|&(rva, own)| unsafe { read::<u8>(base, rva) } != own)
 }
 
+unsafe fn half_grid_traced(base: usize) -> bool {
+    let tier: i32 = unsafe { read(base, GI_TIER) };
+    match usize::try_from(tier) {
+        Ok(row @ 0..=3) => unsafe { read::<[u8; 12]>(base, GI_ROWS + row * GI_ROW + HALF_GRID) != [0; 12] },
+        _ => true,
+    }
+}
+
 unsafe fn sync_upscale(base: usize) {
     // SAFETY: by contract.
     if unsafe { filters_off(base) } {
@@ -387,8 +401,7 @@ unsafe fn sync_upscale(base: usize) {
     }
     if UPSCALE_OK.load(Relaxed) {
         unsafe {
-            let tier: i32 = read(base, GI_TIER);
-            write(base, SR_UPSCALE, u8::from(tier != 3));
+            write(base, SR_UPSCALE, u8::from(half_grid_traced(base)));
         }
     }
 }
@@ -473,6 +486,61 @@ unsafe extern "C" fn on_sr_destroy(_regs: *mut larp_loader::callhook::Regs) {
     }
 }
 
+unsafe fn tile_lists(base: usize) -> TileLists<'static> {
+    let slots = |rva: usize| unsafe { &*((base + rva) as *const TileSlots) };
+    [
+        (slots(TILE_BUF_B), slots(TILE_BUF_A), &OWN_TILES[0]),
+        (slots(TILE_VIEW_B), slots(TILE_VIEW_A), &OWN_TILES[1]),
+    ]
+}
+
+fn shared_slot(first: &AtomicUsize, second: &AtomicUsize) -> bool {
+    let object = second.load(Relaxed);
+    object != 0 && object == first.load(Relaxed)
+}
+
+fn separate_tiles(lists: &TileLists) -> usize {
+    let mut n = 0;
+    for (first, second, own) in lists.iter().flat_map(|&(a, b, o)| a.iter().zip(b).zip(o).map(|((a, b), o)| (a, b, o))) {
+        if shared_slot(first, second) {
+            second.store(own.swap(0, Relaxed), Relaxed);
+            n += 1;
+        }
+    }
+    n
+}
+
+fn with_own_tiles(lists: &TileLists, setup: impl FnOnce()) -> usize {
+    let n = separate_tiles(lists);
+    let mut before = [0; 2 * TILE_KINDS];
+    for (was, (_, second, _)) in before.iter_mut().zip(lists.iter().flat_map(|&(a, b, o)| a.iter().zip(b).zip(o).map(|((a, b), o)| (a, b, o)))) {
+        *was = second.load(Relaxed);
+    }
+    setup();
+    for (was, (first, second, own)) in before.into_iter().zip(lists.iter().flat_map(|&(a, b, o)| a.iter().zip(b).zip(o).map(|((a, b), o)| (a, b, o)))) {
+        if was != 0 && shared_slot(first, second) {
+            own.store(was, Relaxed);
+        }
+    }
+    n
+}
+
+extern "system" fn sr_setup(reset: *const std::ffi::c_void) {
+    let base = BASE.load(Relaxed);
+    let original: extern "system" fn(*const std::ffi::c_void) = unsafe { std::mem::transmute(SR_SETUP.load(std::sync::atomic::Ordering::Acquire)) };
+    let n = unsafe {
+        guard_q3(base);
+        if Q3_READY.load(Relaxed) {
+            write_q3_row(base);
+        }
+        sync_upscale(base);
+        with_own_tiles(&tile_lists(base), || original(reset))
+    };
+    if n > 0 {
+        tracing::info!(slots = n, "RT Ultra: gave the second reflection tile list its own objects back before setup (H4)");
+    }
+}
+
 /// Installs always-on Q3 guards, SR_RESET/SR_DESTROY hooks, and optional Experimental RT / live preset.
 pub(super) fn install(base: usize) {
     BASE.store(base, Relaxed);
@@ -482,7 +550,15 @@ pub(super) fn install(base: usize) {
     if upscale != 1 {
         tracing::warn!(upscale, "RT Ultra: SR_UPSCALE is not retail 1; leaving upscale switch alone");
     }
-    let reset = unsafe { larp_loader::callhook::hook_entry(base + SR_RESET, &SR_RESET_ENTRY, on_sr_reset) };
+    let own_tiles = !std::env::var("LARP_RT_OWN_TILES")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+    let reset = unsafe {
+        if own_tiles {
+            larp_loader::detour(base + SR_RESET, &SR_RESET_ENTRY, &[], sr_setup as *const () as usize, &SR_SETUP).map_err(|e| e.to_string())
+        } else {
+            larp_loader::callhook::hook_entry(base + SR_RESET, &SR_RESET_ENTRY, on_sr_reset).map_err(|e| e.to_string())
+        }
+    };
     let destroy = unsafe { larp_loader::callhook::hook_entry(base + SR_DESTROY, &SR_DESTROY_ENTRY, on_sr_destroy) };
     if let Err(e) = &reset {
         tracing::warn!("RT Ultra: SR_RESET hook not placed ({e}); guards apply per-frame only");

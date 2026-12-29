@@ -185,7 +185,12 @@ impl LastInput {
 }
 
 pub(crate) fn note_input(input: LastInput) {
-    LAST_INPUT.store(input.code(), Relaxed);
+    if LAST_INPUT.swap(input.code(), Relaxed) != input.code() {
+        static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LOG.get_or_init(|| std::env::var("RS_LOG_TRANSITIONS").as_deref() == Ok("1")) {
+            tracing::info!(target: "input_state", device = ?input, "prompt device changed");
+        }
+    }
 }
 
 /// The kind of device the player used last; `None` until any input is seen.

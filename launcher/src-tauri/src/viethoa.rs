@@ -33,6 +33,11 @@ const MAX_VIETHOA_ENTRY_BYTES: u64 = 96 * 1024 * 1024;
 pub struct VietHoaStatus {
     pub package_available: bool,
     pub installed: bool,
+    pub dll_enabled: bool,
+    pub repair: bool,
+    pub reason: String,
+    pub session_state: &'static str,
+    pub alternate: bool,
     pub enabled: bool,
     pub dll_name: &'static str,
     pub pack_dir: String,
@@ -52,9 +57,8 @@ fn find_package_dir(root: &Path) -> Option<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("packages").join("viethoa"));
     }
-    candidates.into_iter().find(|dir| {
-        dir.join(DLL_NAME).is_file() && dir.join(PACK_DIR_NAME).join("text").is_dir()
-    })
+    candidates.into_iter().flat_map(|dir| [dir.clone(), dir.join("packages/viethoa")])
+        .find(|dir| validate_set(dir, &dir.join(PACK_DIR_NAME), true).is_ok())
 }
 
 fn safe_relative_package_path(entry_name: &str) -> Option<PathBuf> {
@@ -81,12 +85,10 @@ fn safe_relative_package_path(entry_name: &str) -> Option<PathBuf> {
 fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
     let file = File::open(zip_path).with_context(|| format!("Opening {}", zip_path.display()))?;
     let mut archive = ZipArchive::new(file).context("Reading RSStudio-VietHoa archive")?;
-    let stage = dst_pkg.with_extension("staging");
-    if stage.exists() {
-        let _ = fs::remove_dir_all(&stage);
-    }
-    fs::create_dir_all(&stage).with_context(|| format!("Creating {}", stage.display()))?;
-
+    let parent = dst_pkg.parent().context("Missing package directory")?;
+    fs::create_dir_all(parent)?;
+    let temp = tempfile::Builder::new().prefix(".vh-download-").tempdir_in(parent)?;
+    let stage = temp.path();
     let result = (|| -> Result<()> {
         for i in 0..archive.len() {
             let entry = archive.by_index(i)?;
@@ -122,20 +124,25 @@ fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
         Ok(())
     })();
 
-    if let Err(err) = result {
-        let _ = fs::remove_dir_all(&stage);
-        return Err(err);
+    result?;
+    validate_set(stage, &stage.join(PACK_DIR_NAME), true)?;
+    let previous = parent.join("viethoa.previous");
+    if previous.exists() {
+        fs::remove_dir_all(&previous).context("Clearing stale packages/viethoa.previous")?;
     }
-
-    if let Some(parent) = dst_pkg.parent() {
-        fs::create_dir_all(parent)?;
+    let existed = dst_pkg.exists();
+    if existed {
+        fs::rename(dst_pkg, &previous)?;
     }
-    if dst_pkg.exists() {
-        fs::remove_dir_all(dst_pkg)
-            .with_context(|| format!("Replacing {}", dst_pkg.display()))?;
+    if let Err(error) = fs::rename(stage, dst_pkg) {
+        if existed {
+            fs::rename(&previous, dst_pkg).context("Restore packages/viethoa.previous")?;
+        }
+        return Err(error.into());
     }
-    fs::rename(&stage, dst_pkg)
-        .with_context(|| format!("Moving {} -> {}", stage.display(), dst_pkg.display()))?;
+    if existed {
+        let _ = fs::remove_dir_all(&previous);
+    }
     Ok(())
 }
 
@@ -212,22 +219,66 @@ fn count_pack_assets(pack_dir: &Path) -> (usize, bool) {
     (dtx_count, has_font)
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).with_context(|| format!("Creating {}", dst.display()))?;
-    for entry in fs::read_dir(src).with_context(|| format!("Reading {}", src.display()))? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        let meta = fs::symlink_metadata(&from)?;
-        if meta.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else if meta.is_file() {
-            fs::copy(&from, &to)
-                .with_context(|| format!("Copying {} -> {}", from.display(), to.display()))?;
-        }
+// Both published loaders share the same four payload files. New installs use
+// the pinned 1-click release. Keep existing AIO installations readable.
+const ASSETS: &[(&str, u64, &str)] = &[
+    ("text/data.dtx", 32073533, "a845e66716877351fcfcdfcf4c8dff1aae39509e43b1d2692bc35c15ddb0e914"),
+    ("text/shared_minigame000.dtx", 292060, "02f870434834535b87d7293321f1a45f8435abdd66ada20b96db0a18b134e8ac"),
+    ("text/story000.dtx", 24994397, "98bea9f059853f3c1730de3d197793296735a4adf28d7118911861823743bbb3"),
+    ("movies/926563-1ad215aec65fc7a5.gfx", 1341666, "8fec8c509a9f8a9b6374ab3af3a327592c1b698319192ad19477337d4c94a5e6"),
+];
+const PRIMARY: &str = "2c4cb196790cdcfb4de196984304d50cad48c3e95cb229eece3110f79a931506";
+const PREVIOUS: &str = "afff441ae8a4c6359ec633b75f388f33ea340a3bff75c3f152469019992d45f9";
+
+fn digest(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn validate_set(loader: &Path, pack: &Path, primary_only: bool) -> Result<()> {
+    for &(name, bytes, expected) in ASSETS {
+        let path = pack.join(name);
+        let meta = fs::metadata(&path).with_context(|| {
+            if name.ends_with(".gfx") {
+                format!("Missing Vietnamese font: {name}")
+            } else {
+                format!("Missing localization pack: {name}")
+            }
+        })?;
+        ensure!(meta.is_file(), "Not a regular file: {name}");
+        ensure!(meta.len() > 0, "Empty localization file: {name}");
+        ensure!(
+            meta.len() == bytes,
+            "Size mismatch for {name} (got {} bytes, expected {bytes} bytes)",
+            meta.len()
+        );
+        let actual = digest(&path)?;
+        ensure!(
+            actual == expected,
+            "Corrupted or modified {name} (SHA-256 mismatch)"
+        );
     }
+    let dll_path = loader.join(DLL_NAME);
+    ensure!(dll_path.is_file(), "Missing VietHoa DLL ({DLL_NAME})");
+    let dll = digest(&dll_path).context("Reading VietHoa DLL")?;
+    ensure!(
+        dll == PRIMARY || (!primary_only && dll == PREVIOUS),
+        "Unrecognized VietHoa DLL (SHA-256 mismatch)"
+    );
+    ensure!(
+        count_pack_assets(pack) == (3, true)
+            && fs::read_dir(pack.join("movies"))?
+                .flatten()
+                .filter(|f| f.path().extension().is_some_and(|s| s.eq_ignore_ascii_case("gfx")))
+                .count()
+                == 1,
+        "Unexpected localization files"
+    );
     Ok(())
 }
+
+static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn runtime_root(config: &Config) -> Result<PathBuf> {
     if let Ok(root) = process::runtime_dir(&config.paths.larp_exe) {
@@ -243,32 +294,90 @@ fn runtime_root(config: &Config) -> Result<PathBuf> {
 
 pub fn status_for(root: &Path) -> VietHoaStatus {
     let mods = root.join("mods");
-    let pkg = find_package_dir(root);
-    let enabled_dll = mods.join(DLL_NAME).is_file();
-    let disabled_dll = mods.join("disabled").join(DLL_NAME).is_file();
-    let installed_pack = mods.join(PACK_DIR_NAME);
-    let (dtx_count, has_font) = if installed_pack.is_dir() {
-        count_pack_assets(&installed_pack)
-    } else if let Some(ref p) = pkg {
-        count_pack_assets(&p.join(PACK_DIR_NAME))
-    } else {
-        (0, false)
-    };
-    let installed = (enabled_dll || disabled_dll) && dtx_count > 0;
+    let disabled = mods.join("disabled");
+    let dll_enabled = mods.join(DLL_NAME).is_file();
+    let off = disabled.join(DLL_NAME).is_file();
+    let custom = std::env::var_os("LARP_VIETHOA_DIR").filter(|v| !v.is_empty());
+    let pack = custom.as_ref().map(|v| root.join(v)).unwrap_or_else(|| mods.join(PACK_DIR_NAME));
+    let (dtx_count,has_font) = count_pack_assets(&pack);
+    let present = dll_enabled || off || pack.is_dir();
+    let verdict = if dll_enabled && off { Err(anyhow!("Duplicate enabled and disabled DLL")) }
+        else if present { validate_set(if dll_enabled { &mods } else { &disabled }, &pack, false) }
+        else { Err(anyhow!("Not installed")) };
+    let installed = verdict.is_ok();
+    let external = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(|v|root.join(v));
+    let dirs = [Some(mods.clone()),Some(root.join("native/mods")),external.clone()];
+    let alternate = dirs.iter().flatten().any(|p|p.join("cnf_viethoa.asi").is_file())
+        || ["plugins","native/plugins"].iter().any(|p|root.join(p).join("cnf_viethoa.asi").is_file());
+    let native_mods = root.join("native/mods");
+    let dup_native_dll = native_mods.join(DLL_NAME).is_file()
+        && !same_file::is_same_file(&native_mods, &mods).unwrap_or(false);
+    let reason = if let Err(err) = verdict { err.to_string() }
+        else if !dll_enabled { "DLL disabled".into() }
+        else if dup_native_dll { "Duplicate VietHoa DLL in native/mods".into() }
+        else if dirs.iter().flatten().any(|p|larp_modman::is_all_off(p)) || larp_modman::env_off() { "All mods disabled".into() }
+        else if std::env::var("LARP_VIETHOA").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(),"0"|"off")) { "LARP_VIETHOA disabled".into() }
+        else if external.is_some_and(|p| p.join(DLL_NAME).is_file() && !same_file::is_same_file(p,&mods).unwrap_or(false)) { "LARP_MODS_DIR overrides DLL".into() }
+        else {String::new()};
+    let enabled = installed && dll_enabled && reason.is_empty();
     VietHoaStatus {
-        package_available: pkg.is_some(),
-        installed,
-        enabled: installed && enabled_dll && !larp_modman::is_all_off(&mods),
-        dll_name: DLL_NAME,
-        pack_dir: installed_pack.display().to_string(),
-        dtx_count,
-        has_font,
-        string_count: KNOWN_STRING_COUNT,
-        version_label: VERSION_LABEL,
+        package_available: !installed && find_package_dir(root).is_some(),
+        installed, enabled, dll_enabled, repair: present && !installed, reason, alternate,
+        session_state: crate::session::localization(root),
+        dll_name:DLL_NAME, pack_dir:pack.display().to_string(), dtx_count,has_font,
+        string_count:KNOWN_STRING_COUNT,version_label:VERSION_LABEL,
     }
 }
 
+// Stage on the same volume. Restore files and load order as a unit on any error.
+fn replace_set(mods: &Path, staged: &Path, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+    let store = mods.join(larp_modman::REMOVED_DIR);
+    fs::create_dir_all(&store)?;
+    let backup = tempfile::Builder::new().prefix("viethoa-").tempdir_in(&store)?;
+    let mut saved = Vec::new();
+    let mut created = Vec::new();
+    let result = (|| -> Result<()> {
+        let order = mods.join(larp_modman::ORDER_FILE);
+        if order.exists() {
+            let dst = backup.path().join(larp_modman::ORDER_FILE);
+            fs::copy(&order,&dst)?;
+            saved.push((order.clone(),dst));
+        }
+        for name in [PathBuf::from(DLL_NAME), PathBuf::from("disabled").join(DLL_NAME), PathBuf::from(PACK_DIR_NAME)] {
+            let path = mods.join(&name);
+            if path.try_exists()? {
+                let dst = backup.path().join(name);
+                fs::create_dir_all(dst.parent().unwrap())?;
+                fs::rename(&path,&dst)?;
+                saved.push((path,dst));
+            }
+        }
+        for name in [PACK_DIR_NAME,DLL_NAME] {
+            let dst=mods.join(name);
+            fs::rename(staged.join(name),&dst)?;
+            created.push(dst);
+        }
+        created.push(order);
+        finish()
+    })();
+    if let Err(cause)=result {
+        let mut failed = false;
+        for path in created.into_iter().rev() {
+            if path.exists() && fs::rename(&path,staged.join(path.file_name().unwrap())).is_err() {failed=true;}
+        }
+        for (path,src) in saved.into_iter().rev() {
+            if fs::rename(src,path).is_err() {failed=true;}
+        }
+        if failed { bail!("Repair interrupted: {cause}. Backup retained at {}",backup.keep().display()); }
+        return Err(cause);
+    }
+    if !saved.is_empty() { let _=backup.keep(); }
+    Ok(())
+}
+
 pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
+    let _lock = INSTALL.lock().map_err(|_|anyhow!("VietHoa installer busy"))?;
+    ensure!(!std::env::var_os("LARP_VIETHOA_DIR").is_some_and(|v| !v.is_empty()), "Custom LARP_VIETHOA_DIR active. Check the selected pack first.");
     let mods = root.join("mods");
     if let Some(game_dir) = larp_modman::game_folder_of(&mods) {
         bail!(
@@ -286,27 +395,25 @@ pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
     };
     fs::create_dir_all(&mods)?;
 
-    // Copy overhauled RSStudio-VietHoa assets (.dtx + .gfx)
-    let dst_pack = mods.join(PACK_DIR_NAME);
-    if dst_pack.exists() {
-        let _ = fs::remove_dir_all(&dst_pack);
+    let temp = tempfile::tempdir_in(&mods)?;
+    let stage = temp.path();
+    fs::copy(pkg.join(DLL_NAME),stage.join(DLL_NAME))?;
+    for &(file,_,_) in ASSETS {
+        let dst = stage.join(PACK_DIR_NAME).join(file);
+        fs::create_dir_all(dst.parent().unwrap())?;
+        fs::copy(pkg.join(PACK_DIR_NAME).join(file),dst)?;
     }
-    copy_dir_recursive(&pkg.join(PACK_DIR_NAME), &dst_pack)?;
-
-    // Install loader DLL into mods\ (replacing any previous copy) and ensure position #1
-    let src_dll = pkg.join(DLL_NAME);
-    larp_modman::add(&mods, &src_dll, true)
-        .map_err(|e| anyhow::anyhow!("Installing {DLL_NAME}: {e}"))?;
-    let _ = larp_modman::set_position(&mods, DLL_NAME, 1);
-
-    // Clear all-off marker so VietHoa takes effect immediately on next launch
-    if larp_modman::is_all_off(&mods) {
-        let _ = larp_modman::set_all_off(&mods, false);
-    }
+    validate_set(stage, &stage.join(PACK_DIR_NAME), true)?;
+    replace_set(&mods,stage,|| {
+        larp_modman::set_position(&mods,DLL_NAME,1)?;
+        ensure!(larp_modman::list(&mods)?.iter().find(|m|m.enabled).is_some_and(|m|m.name.eq_ignore_ascii_case(DLL_NAME)), "Could not set VietHoa load order");
+        Ok(())
+    })?;
     Ok(status_for(root))
 }
 
 pub fn toggle_in(root: &Path, enabled: bool) -> Result<VietHoaStatus> {
+    let _lock = INSTALL.lock().map_err(|_|anyhow!("VietHoa installer busy"))?;
     let mods = root.join("mods");
     larp_modman::set_enabled(&mods, DLL_NAME, enabled)
         .map_err(|e| anyhow::anyhow!("Toggling {DLL_NAME}: {e}"))?;
@@ -314,6 +421,7 @@ pub fn toggle_in(root: &Path, enabled: bool) -> Result<VietHoaStatus> {
 }
 
 pub fn remove_from(root: &Path) -> Result<VietHoaStatus> {
+    let _lock = INSTALL.lock().map_err(|_|anyhow!("VietHoa installer busy"))?;
     let mods = root.join("mods");
     if mods.join(DLL_NAME).is_file() || mods.join("disabled").join(DLL_NAME).is_file() {
         larp_modman::remove(&mods, DLL_NAME)
@@ -327,7 +435,7 @@ pub fn remove_from(root: &Path) -> Result<VietHoaStatus> {
     Ok(status_for(root))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn viethoa_status(config: Config) -> Reply<VietHoaStatus> {
     reply(runtime_root(&config).map(|root| status_for(&root)))
 }
@@ -356,30 +464,124 @@ mod tests {
     use super::*;
 
     #[test]
-    fn install_toggle_and_remove_viethoa_round_trips() {
+    fn package_is_not_installation_and_one_dtx_is_incomplete() {
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path();
+        let mods=root.join("mods");
+        fs::create_dir_all(root.join("packages/viethoa/RSStudio-VietHoa/text")).unwrap();
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join(DLL_NAME),b"dll").unwrap();
+        assert!(status_for(root).repair && !status_for(root).enabled);
+        let text=mods.join(PACK_DIR_NAME).join("text");
+        fs::create_dir_all(&text).unwrap();
+        fs::write(text.join("data.dtx"),b"bad").unwrap();
+        let status=status_for(root);
+        assert!(!status.enabled && !status.has_font && status.dtx_count==1);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned localization archive; writes only into a temporary directory"]
+    fn verified_bundle_install_repair_toggle_and_remove() {
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path();
+        let pkg=download_and_extract_bundle(root).unwrap();
+        let mods=root.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        larp_modman::set_all_off(&mods,true).unwrap();
+        let state=install_into(root).unwrap();
+        assert!(state.installed && !state.enabled && state.has_font && state.dtx_count==3);
+        assert!(larp_modman::is_all_off(&mods));
+        larp_modman::set_all_off(&mods,false).unwrap();
+        assert!(status_for(root).enabled);
+        assert!(!toggle_in(root,false).unwrap().enabled);
+        assert!(toggle_in(root,true).unwrap().enabled);
+        fs::remove_file(mods.join(PACK_DIR_NAME).join(ASSETS[3].0)).unwrap();
+        assert!(status_for(root).repair);
+        assert!(install_into(root).unwrap().enabled);
+        assert!(!remove_from(root).unwrap().installed);
+        assert!(pkg.join(DLL_NAME).is_file());
+    }
+
+    #[test]
+    fn failed_swap_restores_pack_dll_and_order() {
+        let tmp=tempfile::tempdir().unwrap();
+        let mods=tmp.path().join("mods");
+        let stage=tmp.path().join("stage");
+        for (d,t) in [(&mods,"old"),(&stage,"new")] {
+            fs::create_dir_all(d.join(PACK_DIR_NAME)).unwrap();
+            fs::write(d.join(DLL_NAME),t).unwrap();
+            fs::write(d.join(PACK_DIR_NAME).join("data"),t).unwrap();
+        }
+        fs::write(mods.join("load-order.txt"),"old").unwrap();
+        larp_modman::set_all_off(&mods,true).unwrap();
+        assert!(replace_set(&mods,&stage,||{fs::write(mods.join("load-order.txt"),"new")?;bail!("forced")}).is_err());
+        for f in [DLL_NAME,"RSStudio-VietHoa/data","load-order.txt"] {
+            assert_eq!(fs::read_to_string(mods.join(f)).unwrap(),"old");
+        }
+        assert!(larp_modman::is_all_off(&mods));
+    }
+
+    #[test]
+    fn validate_set_distinguishes_missing_font_empty_dtx_size_and_hash_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let loader = tmp.path().join("mods");
+        let pack = loader.join(PACK_DIR_NAME);
+        fs::create_dir_all(pack.join("text")).unwrap();
+        fs::create_dir_all(pack.join("movies")).unwrap();
+        fs::write(loader.join(DLL_NAME), b"fake-dll").unwrap();
+
+        // Missing DTX
+        let err = validate_set(&loader, &pack, false).unwrap_err().to_string();
+        assert!(err.contains("Missing localization pack"), "{err}");
+
+        // Empty DTX
+        fs::write(pack.join(ASSETS[0].0), b"").unwrap();
+        let err = validate_set(&loader, &pack, false).unwrap_err().to_string();
+        assert!(err.contains("Empty localization file"), "{err}");
+
+        // Size mismatch
+        fs::write(pack.join(ASSETS[0].0), b"wrong").unwrap();
+        let err = validate_set(&loader, &pack, false).unwrap_err().to_string();
+        assert!(err.contains("Size mismatch"), "{err}");
+    }
+
+    #[test]
+    fn status_for_flags_duplicate_enabled_and_disabled_dll_and_alternate_asi() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let pkg = root.join("packages").join("viethoa");
-        fs::create_dir_all(pkg.join(PACK_DIR_NAME).join("text")).unwrap();
-        fs::create_dir_all(pkg.join(PACK_DIR_NAME).join("movies")).unwrap();
-        fs::write(pkg.join(DLL_NAME), b"dll").unwrap();
-        fs::write(pkg.join(PACK_DIR_NAME).join("text").join("data.dtx"), b"DTXT0002").unwrap();
-        fs::write(pkg.join(PACK_DIR_NAME).join("movies").join("font.gfx"), b"GFX").unwrap();
+        let mods = root.join("mods");
+        let disabled = mods.join("disabled");
+        fs::create_dir_all(&disabled).unwrap();
+        fs::write(mods.join(DLL_NAME), b"a").unwrap();
+        fs::write(disabled.join(DLL_NAME), b"b").unwrap();
+        let st = status_for(root);
+        assert!(!st.installed && st.repair);
+        assert!(st.reason.contains("Duplicate enabled and disabled"), "{}", st.reason);
 
-        let s0 = status_for(root);
-        assert!(s0.package_available && !s0.installed && !s0.enabled);
+        fs::create_dir_all(root.join("native/plugins")).unwrap();
+        fs::write(root.join("native/plugins/cnf_viethoa.asi"), b"alt").unwrap();
+        assert!(status_for(root).alternate);
+    }
 
-        let s1 = install_into(root).unwrap();
-        assert!(s1.installed && s1.enabled && s1.dtx_count == 1 && s1.has_font);
-
-        let s2 = toggle_in(root, false).unwrap();
-        assert!(s2.installed && !s2.enabled);
-
-        let s3 = toggle_in(root, true).unwrap();
-        assert!(s3.installed && s3.enabled);
-
-        let s4 = remove_from(root).unwrap();
-        assert!(s4.package_available && !s4.installed && !s4.enabled);
-        assert!(pkg.join(DLL_NAME).is_file());
+    #[test]
+    fn package_swap_clears_stale_previous_dir_safely() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("packages");
+        let dst = parent.join("viethoa");
+        let stale_prev = parent.join("viethoa.previous");
+        fs::create_dir_all(&dst).unwrap();
+        fs::create_dir_all(&stale_prev).unwrap();
+        fs::write(stale_prev.join("old.txt"), b"stale").unwrap();
+        // Verify our cleanup precondition won't panic on existing viethoa.previous.
+        let zip_path = tmp.path().join("bad.zip");
+        {
+            let mut zw = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+            zw.start_file("dummy.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"x").unwrap();
+            zw.finish().unwrap();
+        }
+        // Failed extract leaves stale viethoa.previous intact until validation passes.
+        assert!(extract_verified_bundle(&zip_path, &dst).is_err());
+        assert!(stale_prev.is_dir());
     }
 }

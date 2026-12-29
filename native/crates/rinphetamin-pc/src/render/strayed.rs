@@ -27,6 +27,27 @@ pub(crate) fn bytes() -> u64 {
     BYTES.load(Relaxed)
 }
 
+/// W3b eviction recovery policy (`LARP_PC_FETCH_BACK=0|pressure|1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FetchBackMode {
+    Off,
+    AfterPressure,
+    Always,
+}
+
+fn parse_fetch_back(raw: Option<&str>) -> FetchBackMode {
+    match raw.map(str::trim).unwrap_or("").to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" | "no" => FetchBackMode::Off,
+        "1" | "on" | "force" | "always" => FetchBackMode::Always,
+        _ => FetchBackMode::AfterPressure,
+    }
+}
+
+pub(super) fn fetch_back_mode() -> FetchBackMode {
+    static MODE: std::sync::OnceLock<FetchBackMode> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| parse_fetch_back(std::env::var("LARP_PC_FETCH_BACK").ok().as_deref()))
+}
+
 /// Looks at it from now on, on a thread of its own: Windows takes its time with its counters. (Wine has none of them.)
 pub(super) fn begin(card: LUID) {
     static BEGUN: Once = Once::new();
@@ -108,6 +129,17 @@ impl Drop for Counter {
 mod tests {
     use super::super::testgpu::Gpu;
     use super::*;
+
+    #[test]
+    fn fetch_back_mode_defaults_to_after_pressure() {
+        assert_eq!(parse_fetch_back(None), FetchBackMode::AfterPressure);
+        assert_eq!(parse_fetch_back(Some("")), FetchBackMode::AfterPressure);
+        assert_eq!(parse_fetch_back(Some("pressure")), FetchBackMode::AfterPressure);
+        assert_eq!(parse_fetch_back(Some("0")), FetchBackMode::Off);
+        assert_eq!(parse_fetch_back(Some("off")), FetchBackMode::Off);
+        assert_eq!(parse_fetch_back(Some(" 1 ")), FetchBackMode::Always);
+        assert_eq!(parse_fetch_back(Some("always")), FetchBackMode::Always);
+    }
 
     #[test]
     fn what_is_always_there_does_not_count() {

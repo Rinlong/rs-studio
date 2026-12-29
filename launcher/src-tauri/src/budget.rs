@@ -19,6 +19,9 @@ const VRAM_MODEL: &str = r#"{
   "fg": [290, 340, 390], "alternate_generator": 45,
   "neural_base": 260, "neural_rate": 160,
   "warp": 310, "warp_with_fg": 90, "warp_rate": 25,
+  "pt_lite": 320, "pt_full": 640,
+  "rt_ultra_crisp": 160, "rt_ultra_max": 480, "rt_ultra_raw": 240,
+  "rtao": 180,
   "stream_divisor": 2, "stream_cap_mib": 3600,
   "stream_wine_divisor": 3, "stream_wine_cap_mib": 3000,
   "stream_x": 6236, "stream_s": 3977,
@@ -26,16 +29,26 @@ const VRAM_MODEL: &str = r#"{
   "kept_divisor": 24, "kept_min": 128, "kept_max": 512, "kept_percent": 85
 }"#;
 
-pub(crate) fn estimate(hw: &Hardware, config: &Config, values: &Values) -> i64 {
-    let opt = &config.launch;
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BudgetEstimate {
+    pub(crate) mib: i64,
+    pub(crate) missing_hardware_data: bool,
+}
+
+pub(crate) fn estimate_report(hw: &Hardware, config: &Config, values: &Values) -> BudgetEstimate {
+    let opt = &crate::process::preview_launch(config, hw);
     let output = crate::hardware::output_size(opt, hw.display_width.zip(hw.display_height));
     let mut s = Settings::from_choices(&opt.console, &output, |key| {
         values.get(key).cloned().unwrap_or_else(|| "default".into())
     });
+    s.engine.clone_from(&opt.engine);
+    s.rt_ultra.clone_from(&opt.rt_ultra);
     s.dlss_int8.clone_from(&opt.dlss_int8);
     s.stream_budget = opt.stream_budget.unwrap_or_default();
     s.card_budget = opt.card_budget.unwrap_or_default();
     s.kept_mips_mb = opt.kept_mips_mb.unwrap_or_default();
+    let missing_hardware_data = hw.vram_bytes.unwrap_or_default() == 0
+        || hw.vram_budget_bytes.unwrap_or_default() == 0;
     let adapter = Adapter {
         dedicated_bytes: hw.vram_bytes.unwrap_or_default() as u64,
         nvidia: hw.vendor_id == Some(0x10de),
@@ -47,7 +60,14 @@ pub(crate) fn estimate(hw: &Hardware, config: &Config, values: &Values) -> i64 {
         (hw.vram_budget_bytes.unwrap_or_default() >> 20) as i64,
         s.card_budget,
     );
-    model().costs(&s, budget, adapter).total()
+    BudgetEstimate {
+        mib: model().costs(&s, budget, adapter).total(),
+        missing_hardware_data,
+    }
+}
+
+pub(crate) fn estimate(hw: &Hardware, config: &Config, values: &Values) -> i64 {
+    estimate_report(hw, config, values).mib
 }
 
 use serde::Deserialize;
@@ -85,6 +105,12 @@ struct Model {
     warp: i64,
     warp_with_fg: i64,
     warp_rate: f64,
+    pt_lite: i64,
+    pt_full: i64,
+    rt_ultra_crisp: i64,
+    rt_ultra_max: i64,
+    rt_ultra_raw: i64,
+    rtao: i64,
     stream_divisor: i64,
     stream_cap_mib: i64,
     stream_wine_divisor: i64,
@@ -107,6 +133,7 @@ fn model() -> &'static Model {
 
 #[derive(Clone, Debug, Default)]
 struct Settings {
+    engine: String,
     console: String,
     resolution: String,
     dlss_int8: String,
@@ -117,6 +144,9 @@ struct Settings {
     upscaler_mode: String,
     scaling_mode: String,
     ray_reconstruction: String,
+    path_tracing: String,
+    rt_ultra: String,
+    standalone_rtao: String,
     frame_generation: String,
     frame_generator: String,
     texture_detail: String,
@@ -137,6 +167,8 @@ impl Settings {
             upscaler_mode: get("upscaler_mode"),
             scaling_mode: get("scaling_mode"),
             ray_reconstruction: get("ray_reconstruction"),
+            path_tracing: get("path_tracing"),
+            standalone_rtao: get("standalone_rtao"),
             frame_generation: get("frame_generation"),
             frame_generator: get("frame_generator"),
             texture_detail: get("texture_detail"),
@@ -164,6 +196,9 @@ struct Costs {
     output: i64,
     internal: i64,
     rr: i64,
+    pt: i64,
+    rt_ultra: i64,
+    rtao: i64,
     neural: i64,
     fg: i64,
     warp: i64,
@@ -176,6 +211,9 @@ impl Costs {
             + self.output
             + self.internal
             + self.rr
+            + self.pt
+            + self.rt_ultra
+            + self.rtao
             + self.neural
             + self.fg
             + self.warp
@@ -344,6 +382,29 @@ impl Model {
             };
             c.warp += (delta * self.warp_rate).round().max(0.0) as i64;
         }
+        // Native-only ray tracing extras; never double-count Standalone RTAO when Path Tracing is active.
+        let is_native = s.engine.is_empty() || s.engine.eq_ignore_ascii_case(crate::config::ENGINE_NATIVE);
+        if is_native {
+            let pt_on = dlss
+                && s.ray_reconstruction == "on"
+                && matches!(s.path_tracing.as_str(), "lite" | "full");
+            if pt_on {
+                let pt_base = if s.path_tracing == "full" {
+                    self.pt_full
+                } else {
+                    self.pt_lite
+                };
+                c.pt = pt_base + extra;
+            } else if enabled && s.standalone_rtao == "on" {
+                c.rtao = self.rtao;
+            }
+            c.rt_ultra = match s.rt_ultra.as_str() {
+                "crisp" => self.rt_ultra_crisp,
+                "max" => self.rt_ultra_max + extra,
+                "raw" => self.rt_ultra_raw,
+                _ => 0,
+            };
+        }
         c
     }
 }
@@ -444,5 +505,65 @@ mod tests {
         assert_eq!(cost, m.costs(&fsr, 8192, adapter(false)).fg);
         assert_eq!(cost, m.fg[0] + m.alternate_generator);
         assert_eq!(m.costs(&settings, 8192, adapter(true)).fg, m.fg[2]);
+    }
+
+    #[test]
+    fn pixel_scaling_pt_max_rt_and_no_rtao_double_count() {
+        let base_s = Settings {
+            engine: crate::config::ENGINE_NATIVE.into(),
+            console: "series-x".into(),
+            upscaler: "dlss".into(),
+            upscaler_mode: "quality".into(),
+            ray_reconstruction: "on".into(),
+            ..Settings::default()
+        };
+        let cost = |s: &Settings| model().costs(s, 12_288, adapter(true));
+        let hd = Settings { resolution: "1920x1080".into(), ..base_s.clone() };
+        let qhd = Settings { resolution: "2560x1440".into(), ..base_s.clone() };
+        let uw = Settings { resolution: "3440x1440".into(), ..base_s.clone() };
+        assert!(cost(&uw).total() > cost(&qhd).total());
+        assert!(cost(&qhd).total() > cost(&hd).total());
+
+        // Path Tracing Full > Lite > Off
+        let pt_off = cost(&qhd).total();
+        let pt_lite = cost(&Settings { path_tracing: "lite".into(), ..qhd.clone() }).total();
+        let pt_full = cost(&Settings { path_tracing: "full".into(), ..qhd.clone() }).total();
+        assert!(pt_full > pt_lite && pt_lite > pt_off);
+
+        // Standalone RTAO adds cost only when Path Tracing is off (never double-counted).
+        let rtao_alone = cost(&Settings { standalone_rtao: "on".into(), ..qhd.clone() });
+        assert!(rtao_alone.rtao > 0);
+        let pt_and_rtao = cost(&Settings {
+            path_tracing: "lite".into(),
+            standalone_rtao: "on".into(),
+            ..qhd.clone()
+        });
+        assert_eq!(pt_and_rtao.rtao, 0);
+
+        // RT Ultra: max > crisp > off on Native; ignored on Classic.
+        let rt_crisp = cost(&Settings { rt_ultra: "crisp".into(), ..qhd.clone() }).rt_ultra;
+        let rt_max = cost(&Settings { rt_ultra: "max".into(), ..qhd.clone() }).rt_ultra;
+        assert!(rt_max > rt_crisp && rt_crisp > 0);
+        let classic = cost(&Settings {
+            engine: crate::config::ENGINE_CLASSIC.into(),
+            path_tracing: "full".into(),
+            rt_ultra: "max".into(),
+            standalone_rtao: "on".into(),
+            ..qhd
+        });
+        assert_eq!((classic.pt, classic.rt_ultra, classic.rtao), (0, 0, 0));
+    }
+
+    #[test]
+    fn estimate_report_flags_missing_hardware_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::initial(tmp.path());
+        let mut hw = crate::hardware::detect();
+        hw.vram_bytes = None;
+        hw.vram_budget_bytes = None;
+        assert!(estimate_report(&hw, &config, &Values::new()).missing_hardware_data);
+        hw.vram_bytes = Some(12 << 30);
+        hw.vram_budget_bytes = Some(11 << 30);
+        assert!(!estimate_report(&hw, &config, &Values::new()).missing_hardware_data);
     }
 }

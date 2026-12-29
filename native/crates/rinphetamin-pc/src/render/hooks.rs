@@ -1084,6 +1084,7 @@ extern "system" fn frame_ends() -> u64 {
             clock.frame();
         }
         super::work::frame();
+        s.maybe_reclaim_after_eviction();
         s.forgotten();
         let mut parts = s.report.parts(s.frame_end.says(), super::pace::opt2()).peekable();
         if parts.peek().is_some() {
@@ -1096,6 +1097,51 @@ extern "system" fn frame_ends() -> u64 {
 }
 
 impl State {
+    /// Recovers evicted render targets and buffer heaps after a live resize/upscale spike
+    /// or once VRAM headroom returns while Windows still keeps >= 128 MiB strayed in RAM.
+    fn maybe_reclaim_after_eviction(&self) {
+        use std::sync::atomic::AtomicU64;
+        static LAST_RECLAIM_MS: AtomicU64 = AtomicU64::new(0);
+        static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+        if !super::card::resize_reclaim_on() {
+            return;
+        }
+        let now_ms = BEGAN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+        let recent_resize = super::textures::take_resize_burst();
+        let strayed_before = super::strayed::bytes();
+        if !recent_resize && strayed_before < (128 << 20) {
+            return;
+        }
+        let prev = LAST_RECLAIM_MS.load(Relaxed);
+        if !recent_resize && now_ms.saturating_sub(prev) < 5_000 {
+            return;
+        }
+        let Some([used, room]) = super::card::memory_used() else { return };
+        if !recent_resize && used.saturating_add(256 << 20) >= room {
+            return;
+        }
+        if strayed_before < (128 << 20) && !recent_resize {
+            return;
+        }
+        LAST_RECLAIM_MS.store(now_ms, Relaxed);
+        let purged = self.r.space.purge_idle_now();
+        let (tex_n, tex_b) = if strayed_before >= (128 << 20) { self.r.textures.reclaim_resident() } else { (0, 0) };
+        let (spc_n, spc_b) = if strayed_before >= (128 << 20) { self.r.space.reclaim_resident() } else { (0, 0) };
+        if purged > 0 || tex_n > 0 || spc_n > 0 {
+            tracing::info!(
+                "PC renderer: eviction/resize recovery: purged {} idle space heaps, MakeResident on {} targets ({} MiB) + {} space heaps ({} MiB), strayed_before={} MiB, used={}/{} MiB",
+                purged,
+                tex_n,
+                tex_b >> 20,
+                spc_n,
+                spc_b >> 20,
+                strayed_before >> 20,
+                used >> 20,
+                room >> 20
+            );
+        }
+    }
+
     /// For the check of [`super::cached`]: now and then, what lay in the memory for frames and the engine did not say it is done with.
     fn forgotten(&self) {
         const OFTEN: u64 = 300;

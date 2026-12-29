@@ -25,20 +25,32 @@
 :root,
 :root[data-theme="ps5pro"] {
   color-scheme: dark;
-  --bg: #080b12;
-  --bg-elevated: #0d1320;
-  --surface: #131c30;
-  --surface-hover: #1b2844;
-  --border: #1e2d4a;
-  --border-strong: #365284;
-  --fg: #f7f9fc;
-  --fg-muted: #a6b7d4;
-  --fg-subtle: #6e82a6;
-  --accent: #38bdf8;
-  --accent-fg: #080d16;
-  --ok: #22c55e;
-  --warn: #fbbf24;
-  --danger: #fb7185;
+  --vc-black: #0a0a0b;
+  --vc-surface: #121215;
+  --vc-graphite: #18181b;
+  --vc-graphite-hi: #222227;
+  --vc-line: #2c2c31;
+  --vc-line-hi: #42424a;
+  --vc-white: #f4f4f2;
+  --vc-muted: #a6a6ae;
+  --vc-dim: #85858f;
+  --vc-sunset: linear-gradient(90deg, #ff3e8e 0%, #ff7a59 50%, #ffcf60 100%);
+  --vc-sunset-v: linear-gradient(180deg, #ff3e8e 0%, #ff7a59 50%, #ffcf60 100%);
+
+  --bg: #0a0a0b;
+  --bg-elevated: #121215;
+  --surface: #18181b;
+  --surface-hover: #222227;
+  --border: #2c2c31;
+  --border-strong: #42424a;
+  --fg: #f4f4f2;
+  --fg-muted: #a6a6ae;
+  --fg-subtle: #85858f;
+  --accent: #ff7a59;
+  --accent-fg: #0a0a0b;
+  --ok: #2fb67c;
+  --warn: #f59e0b;
+  --danger: #ef4444;
 }
 
 :root[data-theme="sunset"] {

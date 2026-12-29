@@ -4,10 +4,11 @@
 //! before anything is made: a card that is not enough is named together with all it lacks.
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::*;
@@ -98,8 +99,6 @@ fn limited([used, room]: [u64; 2]) -> [u64; 2] {
     [used, super::limit::of(room)]
 }
 
-/// So much of what Windows gives us is left free, or the card's memory is short.
-const SHORT: u64 = 768 << 20;
 static IS_SHORT: AtomicBool = AtomicBool::new(false);
 
 // Nerr / beef-71 ab44cbd (GPL-3.0-or-later). Reserve extra headroom for caches only.
@@ -120,7 +119,7 @@ pub(super) fn fg_reserve() -> bool {
 }
 
 pub(super) fn trim_short(was: bool, used: u64, room: u64, fg: bool, adaptive: bool) -> bool {
-    let margin = if fg { 1024 << 20 } else { SHORT };
+    let margin = super::limit::margin(room, fg);
     let hysteresis = if adaptive && was { 256 << 20 } else { 0 };
     room.saturating_sub(used) < margin + hysteresis
 }
@@ -165,14 +164,30 @@ pub(super) fn invalidate_look_cache() {
     LOOK_CACHE.invalidate();
 }
 
+pub(super) fn transitions() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RS_LOG_TRANSITIONS").as_deref() == Ok("1"))
+}
+
+static FRAME_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(super) fn frame_id() -> u64 { FRAME_ID.load(Relaxed) }
+
 /// A frame ended: whether the card's memory is short is looked at anew.
 pub(super) fn look() {
     static CACHE: OnceLock<bool> = OnceLock::new();
     let cache = *CACHE.get_or_init(|| super::dlss_inputs::says("LARP_PC_CARD_POLL_CACHE"));
     // Apply changes to the player's limit and run the pressure and RR policies every frame, even on a cache hit.
-    let memory = LOOK_CACHE.poll(Instant::now(), cache, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)).map(limited);
+    let mut fresh = false;
+    let raw = LOOK_CACHE.poll(Instant::now(), cache, || {
+        fresh = true;
+        memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)
+    });
+    let memory = raw.map(limited);
     let refused = REFUSED.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|until| Instant::now() < until);
-    let short = refused || memory.is_some_and(|[used, room]| room.saturating_sub(used) < SHORT);
+    let short = refused || memory.is_some_and(|[used, room]| trim_short(false, used, room, false, false));
+    if short {
+        note_short();
+    }
     static RAISE: OnceLock<bool> = OnceLock::new();
     let fg = *RAISE.get_or_init(|| super::dlss_inputs::says("LARP_PC_FG_VRAM_RESERVE"))
         && super::generate::wanted().is_ok_and(|count| count != 0);
@@ -180,6 +195,16 @@ pub(super) fn look() {
     let early = memory.is_some_and(|[used, room]| trim_short(TRIM_EARLY.load(Relaxed), used, room, fg, adaptive_trim()));
     TRIM_EARLY.store(early, Relaxed);
     IS_SHORT.store(short, Relaxed);
+    if transitions() {
+        static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+        static START: OnceLock<Instant> = OnceLock::new();
+        let frame = FRAME_ID.fetch_add(1, Relaxed) + 1;
+        let state = (short as u8) | (refused as u8) << 1 | (memory.is_none() as u8) << 2 | (early as u8) << 3;
+        if LAST.swap(state,Relaxed) != state {
+            tracing::info!(target: "memory_state", frame, ms=START.get_or_init(Instant::now).elapsed().as_millis() as u64,
+                fresh, short, refused, early, raw=?raw, effective=?memory, "VRAM transition");
+        }
+    }
     super::rr::has_room(memory.map_or(0, |[_, room]| room), short);
 }
 
@@ -203,6 +228,7 @@ pub(super) fn again<T>(mut make: impl FnMut() -> windows::core::Result<T>, give:
     }
     *REFUSED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + KEPT);
     IS_SHORT.store(true, Relaxed);
+    note_short();
     give();
     let second = make().inspect_err(|_| invalidate_look_cache());
     if SAID.fetch_add(1, Relaxed) < 8 {
@@ -226,13 +252,217 @@ pub(super) fn is_done_with(since: Instant) -> bool {
     short() || TRIM_EARLY.load(Relaxed) || since.elapsed() >= KEPT
 }
 
+/// Midpoint between `D3D12_RESIDENCY_PRIORITY_NORMAL` (`0x7800_0000`) and
+/// `D3D12_RESIDENCY_PRIORITY_HIGH` (`0xA001_0000`).
+pub(super) const PRIORITY_ELEVATED: D3D12_RESIDENCY_PRIORITY = D3D12_RESIDENCY_PRIORITY(0x9000_0000_u32 as i32);
+
+/// Whether the card's memory has ever been short in this session (W3b guard for `fetch_back`).
+static EVER_SHORT: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn note_short() {
+    EVER_SHORT.store(true, Relaxed);
+}
+
+pub(super) fn ever_short() -> bool {
+    EVER_SHORT.load(Relaxed)
+}
+
+/// Cleared once if the runtime reports `ID3D12Device1` / `SetResidencyPriority` unsupported.
+static RESIDENCY_SUPPORTED: AtomicBool = AtomicBool::new(true);
+
+/// Applied residency priority calls: `[max, high, elevated, low, min, failed]`.
+static RESIDENCY_COUNTS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+
+#[cfg(test)]
+static HEAP_PRIORITIES: Mutex<BTreeMap<usize, (D3D12_RESIDENCY_PRIORITY, u64)>> = Mutex::new(BTreeMap::new());
+
+#[cfg(test)]
+pub(super) fn clear_priorities() {
+    HEAP_PRIORITIES.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
+#[cfg(test)]
+pub(super) fn heap_priority<P: Interface>(p: &P) -> Option<(D3D12_RESIDENCY_PRIORITY, u64)> {
+    let pageable = p.cast::<ID3D12Pageable>().ok()?;
+    HEAP_PRIORITIES.lock().unwrap_or_else(PoisonError::into_inner).get(&(pageable.as_raw() as usize)).copied()
+}
+
+/// `LARP_PC_RESIDENCY_PRIORITY` (default on; `0`/`off`/`false`/`no` turns off tiered priorities).
+pub(super) fn residency_priority_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_PC_RESIDENCY_PRIORITY")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    })
+}
+
+/// Classifies a committed texture's `D3D12_RESOURCE_FLAGS` bitmask into a residency tier,
+/// or `None` to leave read-only/streamed textures at WDDM's default `NORMAL` priority.
+/// When DLSS 5 Neural Rendering is active, pure compute UAV scratch textures stay at `NORMAL`
+/// so `nvngx_dlssnr.dll`'s own `NORMAL`-priority weights are not preferentially evicted by WDDM.
+pub(super) const fn texture_priority(flags: u32) -> Option<D3D12_RESIDENCY_PRIORITY> {
+    texture_priority_for(flags, false)
+}
+
+pub(super) const fn texture_priority_for(flags: u32, nr_active: bool) -> Option<D3D12_RESIDENCY_PRIORITY> {
+    const TARGET: u32 = 1;
+    const DEPTH: u32 = 2;
+    const UNORDERED: u32 = 4;
+    if flags & (TARGET | DEPTH) != 0 {
+        Some(D3D12_RESIDENCY_PRIORITY_HIGH)
+    } else if flags & UNORDERED != 0 && !nr_active {
+        Some(PRIORITY_ELEVATED)
+    } else {
+        None
+    }
+}
+
+/// Calls `ID3D12Device::MakeResident` on live committed resources or owning heaps (NEVER placed resources)
+/// to pull WDDM-evicted buffers/targets back into VRAM after a resize or overflow burst.
+static RECLAIM_CALLS: AtomicU64 = AtomicU64::new(0);
+static RECLAIM_OBJS: AtomicU64 = AtomicU64::new(0);
+static RECLAIM_FAILS: AtomicU64 = AtomicU64::new(0);
+
+/// `LARP_PC_RESIZE_RECLAIM` (default ON; `0`/`off`/`false`/`no` disables eviction/resize `MakeResident` recovery).
+pub(super) fn resize_reclaim_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_PC_RESIZE_RECLAIM")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    })
+}
+
+pub(super) fn make_resident<D: Interface, P: Interface>(device: &D, objects: &[P]) -> Result<usize, String> {
+    if objects.is_empty() {
+        return Ok(0);
+    }
+    let d3d: ID3D12Device = device.cast().map_err(|e| format!("MakeResident cast: {e}"))?;
+    let mut pageables = Vec::with_capacity(objects.len());
+    for obj in objects {
+        if let Ok(p) = obj.cast::<ID3D12Pageable>() {
+            pageables.push(Some(p));
+        }
+    }
+    if pageables.is_empty() {
+        return Ok(0);
+    }
+    let mut done = 0usize;
+    for chunk in pageables.chunks(64) {
+        RECLAIM_CALLS.fetch_add(1, Relaxed);
+        // SAFETY: callers pass only live committed ID3D12Resource or owning ID3D12Heap handles.
+        match unsafe { d3d.MakeResident(chunk) } {
+            Ok(()) => {
+                done += chunk.len();
+                RECLAIM_OBJS.fetch_add(chunk.len() as u64, Relaxed);
+            }
+            Err(e) => {
+                RECLAIM_FAILS.fetch_add(1, Relaxed);
+                tracing::debug!(error = %e, count = chunk.len(), "PC renderer: MakeResident failed");
+                return Err(format!("MakeResident failed for {} objects: {e}", chunk.len()));
+            }
+        }
+    }
+    Ok(done)
+}
+
+pub(super) fn reclaim_line() -> String {
+    if !resize_reclaim_on() {
+        return "reclaim: off".into();
+    }
+    format!(
+        "reclaim: calls={} objs={} fail={}",
+        RECLAIM_CALLS.load(Relaxed),
+        RECLAIM_OBJS.load(Relaxed),
+        RECLAIM_FAILS.load(Relaxed)
+    )
+}
+
+fn residency_bucket(how: D3D12_RESIDENCY_PRIORITY) -> Option<usize> {
+    match how {
+        D3D12_RESIDENCY_PRIORITY_MAXIMUM => Some(0),
+        D3D12_RESIDENCY_PRIORITY_HIGH => Some(1),
+        PRIORITY_ELEVATED => Some(2),
+        D3D12_RESIDENCY_PRIORITY_LOW => Some(3),
+        D3D12_RESIDENCY_PRIORITY_MINIMUM => Some(4),
+        _ => None,
+    }
+}
+
+/// Sets the WDDM residency priority of a **committed** resource or owning `ID3D12Heap`.
+pub(super) fn priority<D: Interface, P: Interface>(device: &D, memory: &P, how: D3D12_RESIDENCY_PRIORITY) {
+    if !RESIDENCY_SUPPORTED.load(Relaxed) {
+        return;
+    }
+    let Ok(device1) = device.cast::<ID3D12Device1>() else {
+        if RESIDENCY_SUPPORTED.swap(false, Relaxed) {
+            tracing::info!("PC renderer: ID3D12Device1 unavailable; leaving default residency priorities");
+        }
+        return;
+    };
+    let Ok(pageable) = memory.cast::<ID3D12Pageable>() else {
+        return;
+    };
+    let objects = [Some(pageable.clone())];
+    let priorities = [how];
+    // SAFETY: a live committed resource or heap; both 1-element arrays live for the call.
+    match unsafe { device1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) } {
+        Ok(()) => {
+            if let Some(bucket) = residency_bucket(how) {
+                RESIDENCY_COUNTS[bucket].fetch_add(1, Relaxed);
+            }
+            #[cfg(test)]
+            {
+                let mut by_heap = HEAP_PRIORITIES.lock().unwrap_or_else(PoisonError::into_inner);
+                let key = pageable.as_raw() as usize;
+                let count = by_heap.get(&key).map_or(0, |&(_, n)| n) + 1;
+                by_heap.insert(key, (how, count));
+            }
+        }
+        Err(e) if e.code() == E_NOTIMPL || e.code() == E_NOINTERFACE => {
+            if RESIDENCY_SUPPORTED.swap(false, Relaxed) {
+                tracing::info!(error = %e, "PC renderer: SetResidencyPriority unsupported; leaving default priorities");
+            }
+        }
+        Err(e) => {
+            RESIDENCY_COUNTS[5].fetch_add(1, Relaxed);
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if !SAID.swap(true, Relaxed) {
+                tracing::debug!(error = %e, priority = how.0, "PC renderer: SetResidencyPriority failed (said once)");
+            }
+        }
+    }
+}
+
+/// Applies a tiered residency priority only when `LARP_PC_RESIDENCY_PRIORITY` is enabled.
+pub(super) fn priority_tiered<D: Interface, P: Interface>(device: &D, memory: &P, how: D3D12_RESIDENCY_PRIORITY) {
+    if residency_priority_on() {
+        priority(device, memory, how);
+    }
+}
+
 /// This memory of the card's is to stay there when there is not enough for everybody. Windows puts away what counts least, and what it put away lies
 /// in ordinary memory then, which the card reads fifty times slower, long after there is room again. By itself it holds textures that are drawn to
 /// above all the rest; what a frame cannot do without comes to them or above them (`above`), and the textures of the files are the first to go.
 pub(super) fn stays(device: &ID3D12Device, heap: &ID3D12Heap, above: bool) {
     let how = if above { D3D12_RESIDENCY_PRIORITY_MAXIMUM } else { D3D12_RESIDENCY_PRIORITY_HIGH };
-    // SAFETY: a live heap; both lists live for the call. (If it fails the heap counts as others do.)
-    let _ = unsafe { device.cast::<ID3D12Device1>().and_then(|d| d.SetResidencyPriority(1, &heap.cast().ok(), &how)) };
+    priority(device, heap, how);
+}
+
+/// An empty heap kept only in reserve yields to live targets and active heaps when local memory is short.
+pub(super) fn idle(device: &ID3D12Device, heap: &ID3D12Heap) {
+    priority_tiered(device, heap, D3D12_RESIDENCY_PRIORITY_LOW);
+}
+
+/// Summary of `SetResidencyPriority` calls for the periodic renderer log line.
+pub(super) fn residency_line() -> String {
+    if !residency_priority_on() {
+        return "residency: off".into();
+    }
+    let c = |i: usize| RESIDENCY_COUNTS[i].load(Relaxed);
+    format!(
+        "residency: max={} high={} elev={} low={} min={} fail={}",
+        c(0), c(1), c(2), c(3), c(4), c(5)
+    )
 }
 
 /// The bytes in the card's memory, how many there is room for, and how many lie beside it: ordinary memory the card reads, slowly. Some are there on
@@ -451,6 +681,16 @@ mod tests {
         let discrete = adapter("NVIDIA", 0x10de, 4 * GIB, 16 * GIB, 8);
         assert_eq!(order(&[unnamed, discrete], None, None).unwrap(), [1, 0]);
         assert_eq!(order(&[rtx, rtx, discrete], None, None).unwrap(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn texture_flags_map_to_tiered_wddm_residency_priorities() {
+        assert_eq!(texture_priority(0), None);
+        assert_eq!(texture_priority(1), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        assert_eq!(texture_priority(2), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        assert_eq!(texture_priority(4), Some(PRIORITY_ELEVATED));
+        assert_eq!(texture_priority(1 | 4), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        assert_eq!(texture_priority(2 | 4), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
     }
 
     #[test]

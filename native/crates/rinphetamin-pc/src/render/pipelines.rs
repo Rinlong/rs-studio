@@ -1894,10 +1894,10 @@ impl Recipe {
                     }
                     result
                 });
-                if let Ok(state) = state {
-                    return Ok(Some((state, true)));
+                match state {
+                    Ok(state) => return Ok(Some((state, true))),
+                    Err(ref why) => compiled.refused_for(name, why),
                 }
-                compiled.refused();
             }
             self.compile(device, first, pixel, compiled, name).map(|state| Some((state, false)))
         })?;

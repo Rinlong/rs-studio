@@ -421,7 +421,15 @@ impl Config {
             Console::SeriesX => 570,
         };
         let pixels = u64::from(self.output.0) * u64::from(self.output.1);
-        let resolution = if pixels >= 3840 * 2160 { 110 } else if pixels >= 2560 * 1440 { 50 } else { 0 };
+        // Interpolate measured anchors, including ultrawide outputs.
+        const HD:u64=1920*1080;
+        const QHD:u64=2560*1440;
+        const UHD:u64=3840*2160;
+        let resolution = if pixels <= QHD {
+            50 * pixels.saturating_sub(HD) / (QHD-HD)
+        } else {
+            50 + 60 * (pixels-QHD) / (UHD-QHD)
+        } as i32;
         let fg = match self.fg {
             0 | 1 => 0,
             2 => 45,
@@ -450,7 +458,16 @@ impl Config {
         !self.rr && matches!(arch, "turing" | "ampere") && matches!(self.preset.as_deref(), Some("M" | "L"))
     }
 
-    fn log(&self, budget: u64, arch: &str) {
+    fn measured_fit(&self,budget:u64,arch:&str,used:u64)->&'static str {
+        if budget==0 {return "unknown";}
+        if used>=budget {return "over";}
+        match self.fit(budget,arch) {
+            "fits" if budget-used < 768 << 20 => "tight",
+            x=>x,
+        }
+    }
+
+    fn log(&self, budget: u64, arch: &str, used:u64) {
         let console = if self.console == Console::SeriesX { "series_x" } else { "series_s" };
         let (w, h) = self.output;
         let mut features = vec![console.to_owned(), format!("{w}x{h}")];
@@ -473,23 +490,24 @@ impl Config {
             features.push("heavy_compute".into());
         }
         tracing::info!(
-            config_fit = %self.fit(budget, arch), est_gb = format_args!("{:.2}", self.estimate_gb()),
+            config_fit = %self.measured_fit(budget, arch,used), used_mib=used>>20, est_gb = format_args!("{:.2}", self.estimate_gb()),
             budget_gb = format_args!("{:.2}", gb(budget)), %arch,
             features = format_args!("[{}]", features.join(",")), "performance advisor: configuration estimate"
         );
     }
 }
 
-fn current_fit() -> Option<(Config, u64, &'static str)> {
+fn current_fit() -> Option<(Config, u64, &'static str, u64)> {
     let config = Config::current()?;
-    let budget = crate::cardmem::fresh_figures()?.budget;
+    let figures = crate::cardmem::fresh_figures()?;
+    let budget = figures.budget;
     if budget == 0 {
         return None;
     }
     let arch = crate::host::host()
         .and_then(|h| h.nr_adapter())
         .map_or("unknown", |desc| architecture(&String::from_utf16_lossy(&desc.Description)));
-    Some((config, budget, arch))
+    Some((config, budget, arch, figures.used))
 }
 
 // Let frame generation, neural rendering and the in-world budget settle.
@@ -1106,9 +1124,9 @@ fn run() {
                 if stamped.get().is_none()
                     && !crate::pipeline::startup_active()
                     && ready_to_stamp(crate::world_drawn_for())
-                    && let Some((config, budget, arch)) = current_fit()
+                    && let Some((config, budget, arch,used)) = current_fit()
                 {
-                    stamped.get_or_init(|| config.log(budget, arch));
+                    stamped.get_or_init(|| config.log(budget, arch,used));
                 }
                 tick(now, (seconds > 0.0).then(|| presented as f32 / seconds));
             }
@@ -1156,7 +1174,7 @@ fn tick(now: Instant, fps: Option<f32>) {
     drop(state);
     if let Some(kind) = shown && shown != previous {
         if kind == AlertKind::Vram {
-            let config_fit = current_fit().map_or("unknown", |(config, budget, arch)| config.fit(budget, arch));
+            let config_fit = current_fit().map_or("unknown", |(config, budget, arch,used)| config.measured_fit(budget, arch,used));
             tracing::info!(?kind, %config_fit, summary = %diagnosis.summary(), "performance advisor: alert shown");
         } else {
             tracing::info!(?kind, summary = %diagnosis.summary(), "performance advisor: alert shown");
@@ -1232,6 +1250,10 @@ mod tests {
         let mut x = Config { console: Console::SeriesX, output: (2560, 1440), ..Default::default() };
         assert_eq!(x.estimate_gb(), 6.2);
         assert_eq!(x.fit(7 * GB, "ampere"), "fits");
+        x.output = (3440,1440);
+        assert!(x.estimate_gb()>6.2 && x.estimate_gb()<6.8);
+        assert_eq!(x.measured_fit(10*GB,"ada",11*GB),"over");
+        assert_eq!(x.measured_fit(10*GB,"ada",10*GB-1),"tight");
         x.output = (3840, 2160);
         assert_eq!(x.estimate_gb(), 6.8);
         assert_eq!(x.fit(7 * GB, "ampere"), "tight");
@@ -2086,5 +2108,33 @@ mod tests {
         assert!(!state.alerts.dismissed && state.alerts.shown.is_none() && state.drawn.is_none());
         assert_eq!(state.alerts.muted, [false; KINDS.len()]);
         assert!(state.alerts.tracks.iter().all(|t| !t.active && t.cause.is_none()));
+    }
+
+    #[test]
+    fn ultrawide_estimate_and_measured_fit_use_real_used_bytes() {
+        let base = Config {
+            console: Console::SeriesX,
+            output: (2560, 1440),
+            rr: true,
+            neural: false,
+            fg: 2,
+            warp: false,
+            preset: Some("K".into()),
+        };
+        let uw = Config {
+            console: Console::SeriesX,
+            output: (3440, 1440),
+            rr: true,
+            neural: false,
+            fg: 2,
+            warp: false,
+            preset: Some("K".into()),
+        };
+        assert!(uw.estimate_gb() > base.estimate_gb());
+        let budget = 10 * GB;
+        assert_eq!(base.measured_fit(0, "ada", 0), "unknown");
+        assert_eq!(base.measured_fit(budget, "ada", budget), "over");
+        assert_eq!(base.measured_fit(budget, "ada", budget - (512 << 20)), "tight");
+        assert_eq!(base.measured_fit(budget, "ada", 5 * GB), "fits");
     }
 }

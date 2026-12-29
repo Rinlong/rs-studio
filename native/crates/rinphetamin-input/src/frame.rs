@@ -214,6 +214,7 @@ struct Reader {
     confirms: Confirms,
     /// Filtered real keyboard keys seen last frame (edge-triggered prompt switching).
     prev_prompt_keys: Keys,
+    prompt_focused: bool,
     /// Whether synthesized KB/M pad output was active last frame.
     prev_typed_pressed: bool,
 }
@@ -290,6 +291,7 @@ impl Reader {
             held: Keys::default(),
             confirms: Confirms::default(),
             prev_prompt_keys: Keys::default(),
+            prompt_focused: false,
             prev_typed_pressed: false,
         }
     }
@@ -499,7 +501,8 @@ pub(crate) fn next() -> Keys {
     }
     mnk::update_pad_cursor(all.pressed(), !down.is_empty());
     mnk::update_external_cursor_lock(window);
-    let typed = mnk::sample(window.filter(|_| !out), keys::was_unfocused(), held, passed.buttons());
+    let lost_focus = keys::was_unfocused();
+    let typed = mnk::sample(window.filter(|_| !out), lost_focus, held, passed.buttons());
     reader.every_press = typed.as_ref().is_some_and(|typed| typed.retain_taps);
     let raw_keyboard = raw.without(keys::MOUSE);
     let typed = if crate::truekeys() {
@@ -534,8 +537,12 @@ pub(crate) fn next() -> Keys {
         crate::gameinput_shim::publish(pad, keyboard);
     }
     let prompt_keys = if refused { Keys::default() } else { keyboard };
+    // Baseline held keys and synthesized buttons at focus acquisition. The
+    // game still receives them, but they do not represent a new device choice.
+    let baseline = !reader.prompt_focused || !games || lost_focus || refused;
+    reader.prompt_focused = games && !refused;
     if kb_mouse_prompt_triggered(
-        pad.pressed(),
+        baseline || pad.pressed() || used.is_some(),
         prompt_keys,
         &mut reader.prev_prompt_keys,
         typed.pressed(),
@@ -649,6 +656,20 @@ mod tests {
             assert_eq!(reader.motors, [MotorTarget::Hid(id)]);
             assert_eq!(frame(&mut reader, true, begins + 16_667, &[]), PadState::REST);
         }
+    }
+
+    #[test]
+    fn focus_baseline_and_held_keys_do_not_steal_prompt() {
+        let mut prev=Keys::default();
+        let mut typed=false;
+        let mut edge=|blocked,keys,press|kb_mouse_prompt_triggered(blocked,keys,&mut prev,press,&mut typed);
+        let key= [0x0D].into_iter().collect::<Keys>();
+        assert!(!edge(true,key,true));
+        assert!(!edge(false,key,true));
+        assert!(!edge(false,Keys::default(),false));
+        assert!(edge(false,key,false));
+        assert!(!edge(false,[0xC3].into_iter().collect(),false));
+        assert!(edge(false,Keys::default(),true));
     }
 
     #[test]

@@ -353,7 +353,18 @@ pub(super) fn has_room(room: u64, short: bool) {
     let mut pressure = held(&PRESSURE);
     let is = pressure.update(room, generates, short, now_ms(), super::card::memory_used);
     let was = NO_ROOM.swap(is, Relaxed);
+    let hard = pressure.hard.is_some();
     drop(pressure);
+    if was != is {
+        super::dlss::invalidate_rr_confirmation();
+        if super::card::transitions() {
+            tracing::info!(target:"rr_state", frame=super::card::frame_id(), budget_mib=room>>20, short,
+                paused=is, hard, fg_requested=super::generate::wanted().is_ok_and(|n|n>0), "RR transition");
+        }
+        if is && super::raw::armed() {
+            tracing::warn!("RR paused with Max RT active. SR can continue. Restart with Max RT off to restore original filters.");
+        }
+    }
     match (was, is) {
         (false, true) => tracing::info!(
             "Ray Reconstruction: {} MiB of the card's memory are less than it needs while {}: Super Resolution takes its place (Ray Reconstruction on \"force on\": it does not)",
@@ -1201,6 +1212,34 @@ mod pressure_tests {
         assert!(p.update(ROOM, true, false, 501, short));
         assert!(p.update(0, false, false, 502 + STAYS_AWAY_MS, short));
         assert!(!p.update(ROOM, false, false, 503 + STAYS_AWAY_MS, short));
+    }
+
+    #[test]
+    fn card_threshold_and_backoff_ladder_boundaries() {
+        // NEEDS_CARD = 19 << 29 = 9728 MiB; 9707/9708/9727 are below, 9728/9729 are at/above.
+        for mb in [9_707u64, 9_708, 9_727] {
+            assert!(!enough_card_for_raw(mb << 20, false), "{mb} MiB should be below NEEDS_CARD");
+        }
+        for mb in [9_728u64, 9_729] {
+            assert!(enough_card_for_raw(mb << 20, false), "{mb} MiB should meet NEEDS_CARD");
+        }
+
+        // Hard hold stays up at 89_999 ms and releases at 90_000 ms.
+        let mut p = Pressure::new(true);
+        assert!(p.update(9_727 << 20, true, false, 1_000, short));
+        assert!(p.update(9_727 << 20, false, false, 1_000 + 89_999, roomy));
+        assert!(!p.update(9_727 << 20, false, false, 1_000 + 90_000, roomy));
+
+        // Backoff ladder escalates 10s -> 30s -> 60s and resets on success.
+        let bo = Backoff::new(1);
+        assert_eq!(bo.fail(0, true), Some(10));
+        assert!(bo.waiting(|| 9_999));
+        assert!(!bo.waiting(|| 10_000));
+        assert_eq!(bo.fail(10_000, true), Some(30));
+        assert!(!bo.waiting(|| 40_000));
+        assert_eq!(bo.fail(40_000, true), Some(60));
+        assert!(bo.reset());
+        assert!(!bo.waiting(|| 40_001));
     }
 }
 

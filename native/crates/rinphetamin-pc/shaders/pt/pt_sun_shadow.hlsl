@@ -244,12 +244,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint seed_x = NextUint(state);
     uint2 seeds = uint2(seed_x, NextUint(state));
     uint samples = clamp(spp, 1u, 16u);
+    BlockSequence sequence;
+    if (Has(STEADY_SAMPLES)) {
+        sequence = MakeSteadyBlockSequence(px, frame_index, samples, 0u);
+    } else {
+        sequence = MakeBlockSequence(px, frame_index, samples, 0u);
+    }
     uint counts[STAT_WORDS] = (uint[STAT_WORDS])0;
     counts[STAT_LIVE_BIAS] = live_bias ? 1u : 0u;
     counts[STAT_LIVE_PARALLAX] = parallax > 0.0 ? 1u : 0u;
     float visible = 0.0;
     for (uint i = 0u; i < samples; ++i) {
-        visible += SampleVisibility(origin, SampleCone(OwenSobol2(i, seeds), to_sun, t, bt), least, stock, counts);
+        visible += SampleVisibility(origin, SampleCone(BlockSample(sequence, i), to_sun, t, bt), least, stock, counts);
     }
     visible = lerp(stock * stock, visible / float(samples), weight);
     mask_out[px] = sqrt(saturate(visible));

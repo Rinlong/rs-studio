@@ -336,6 +336,27 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         super::pt::on_frame_reset(super::rr::on() && super::upscaler::who() == super::upscaler::Who::Dlss);
     }
     unsafe { hooks::install(base, r, lists, screen, made) }.map_err(|e| format!("PC renderer: {e}"))?;
+    let env_on = |k: &str, default: bool| -> bool {
+        match std::env::var(k).ok().as_deref().map(str::trim) {
+            Some(v) if matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") => false,
+            Some(v) if matches!(v.to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes") => true,
+            _ => default,
+        }
+    };
+    tracing::info!(
+        "rs_diag_init: vram_4gb={} w7_hyst={} resize_reclaim={} defer_drop={} w6_quar={} host_cache_mib={} xegtao={} fsr_swap={} pt_steady={} own_tiles={} sampler_clamp={}",
+        super::limit::four(),
+        env_on("LARP_PC_VRAM_HYSTERESIS", true),
+        super::card::resize_reclaim_on(),
+        super::reaper::Reaper::enabled(),
+        env_on("LARP_PC_PIPELINE_QUARANTINE", true),
+        super::host_cache::limit_mib(),
+        super::xegtao::enabled(),
+        super::fsrfg_swap::wanted(),
+        env_on("LARP_PC_PT_STEADY_SAMPLES", true),
+        env_on("LARP_RT_OWN_TILES", true),
+        env_on("LARP_PC_SAMPLER_CLAMP", true),
+    );
     tracing::info!("PC renderer: it is in the engine's place");
     Ok(())
 }

@@ -19,6 +19,7 @@ pub(super) const SUN_SCALE_BOUND: u32 = 512;
 pub(super) const SUN_CLOUDS_BOUND: u32 = 1024;
 pub(super) const AO_SR_HISTORY: u32 = 2048;
 pub(super) const AO_HISTORY_SHIFT: u32 = 12;
+pub(super) const STEADY_SAMPLES: u32 = 65536;
 pub(super) const BLOCK_OFFSETS: [[u32; 2]; 4] = [[0, 0], [1, 1], [1, 0], [0, 1]];
 
 pub(super) type Matrices = [[[f32; 4]; 4]; 2];

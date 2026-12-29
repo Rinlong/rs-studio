@@ -337,8 +337,55 @@ pub(super) fn shown() {
         slow.iter().for_each(|long| tracing::info!("{long}"));
         times_out(past.frames as usize);
         let mut times: Vec<_> = SHOWN.back().take(past.frames as usize).map(ms).collect();
+        emit_perf_digest(&times, memory);
         crate::session::figures(&mut times, past.gone, past.draws, memory);
     }
+}
+
+/// Emits one structured `perf_digest:` telemetry line roughly every 15 s using
+/// already-sampled DXGI memory and cheap atomic counters (zero blocking GPU queries).
+fn emit_perf_digest(times: &[f32], memory: Option<[u64; 3]>) {
+    static LAST_DIGEST_MS: AtomicU64 = AtomicU64::new(0);
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let now_ms = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let prev = LAST_DIGEST_MS.load(Relaxed);
+    if now_ms.saturating_sub(prev) < 15_000 {
+        return;
+    }
+    if LAST_DIGEST_MS.compare_exchange(prev, now_ms, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    let (p50, p99, fps) = if times.is_empty() {
+        (0.0f32, 0.0f32, 0.0f32)
+    } else {
+        let mut sorted = times.to_vec();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let p50 = sorted[(sorted.len() * 50 / 100).min(sorted.len() - 1)];
+        let p99 = sorted[(sorted.len() * 99 / 100).min(sorted.len() - 1)];
+        let mean = sorted.iter().sum::<f32>() / sorted.len() as f32;
+        let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+        (p50, p99, fps)
+    };
+    let gen_fps = with_generated().unwrap_or(0);
+    let (vram_mib, budget_mib, shared_mib) = memory.map_or((0u64, 0u64, 0u64), |[used, room, beside]| (used >> 20, room >> 20, beside >> 20));
+    let strayed_mib = super::strayed::bytes() >> 20;
+    let pressure = match super::limit::pressure() {
+        super::limit::Pressure::Normal => "normal",
+        super::limit::Pressure::Small => "small",
+        super::limit::Pressure::Tight => "tight",
+    };
+    tracing::info!(
+        "perf_digest: fps={fps:.1} gen_fps={gen_fps} p50={p50:.1}ms p99={p99:.1}ms vram={vram_mib}/{budget_mib}MiB shared={shared_mib}MiB strayed={strayed_mib}MiB pressure={pressure} w7_tier={} w7_sw={} reclaim=[{}] reaper=[{}] w6=[{}] host_cache=[{}] fsr=[{}] nr={} rr={}",
+        super::limit::stable_tier(),
+        super::limit::tier_switches(),
+        super::card::reclaim_line(),
+        super::reaper::Reaper::stats_line(),
+        super::compiled::w6_line(),
+        super::host_cache::stats_line(),
+        super::fsr::vram_summary(),
+        if super::neural::is_active() { "on" } else { "off" },
+        if super::rr::on() { "on" } else { "off" },
+    );
 }
 
 /// `LARP_FRAME_TIMES=<file>`: how long each frame took goes there, in microseconds and in their order, a line for the frames of some seconds, behind the

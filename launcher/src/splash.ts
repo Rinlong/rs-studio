@@ -29,8 +29,8 @@ function open(host: HTMLElement, logoUrl: string, backdropUrl?: string): void {
   const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   const splash = document.createElement('div')
   splash.id = 'rs-splash'
-  splash.className = 'studio-splash rs-splash'
-  splash.dataset.mode = reduced ? 'still' : 'ps5pro'
+  splash.className = 'studio-splash rs-splash rs-splash-graphite'
+  splash.dataset.mode = reduced ? 'still' : 'neographite'
   splash.setAttribute('role', 'presentation')
 
   const bg = backdropUrl
@@ -40,15 +40,15 @@ function open(host: HTMLElement, logoUrl: string, backdropUrl?: string): void {
   splash.innerHTML = `
     ${bg}
     <div class="rs-splash-vignette"></div>
+    <span class="reticle tl" aria-hidden="true"></span>
+    <span class="reticle tr" aria-hidden="true"></span>
+    <span class="reticle bl" aria-hidden="true"></span>
+    <span class="reticle br" aria-hidden="true"></span>
     <div class="rs-splash-stage">
-      <div class="rs-splash-orb" aria-hidden="true"></div>
-      <div class="rs-splash-ring ring-outer" aria-hidden="true"></div>
-      <div class="rs-splash-ring ring-inner" aria-hidden="true"></div>
       <div class="rs-splash-logo-wrap">
         <img class="rs-splash-logo" src="${logoUrl}" alt="R&amp;S Studio" draggable="false" />
-        <div class="rs-splash-flare" aria-hidden="true"></div>
       </div>
-      <div class="rs-splash-bar" aria-hidden="true"><span></span></div>
+      <div class="rs-splash-beam" aria-hidden="true"><span></span></div>
       <div class="rs-splash-caption" data-no-i18n>R&amp;S STUDIO · ${SPLASH_VER} · BY RINPHETAMIN</div>
     </div>
     <div class="studio-splash-skip">Click anywhere to skip</div>`

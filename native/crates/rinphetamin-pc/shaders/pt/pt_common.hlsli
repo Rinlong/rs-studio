@@ -32,6 +32,8 @@ static const uint BOUNCE_SUN     = 128u;
 static const uint SUN_LIGHT_BOUND  = 256u;
 static const uint SUN_SCALE_BOUND  = 512u;
 static const uint SUN_CLOUDS_BOUND = 1024u;
+// Bits 12 to 15 count the half-size occlusion's history.
+static const uint STEADY_SAMPLES = 65536u;
 static const uint OVERRIDE_ZERO  = 1u;
 static const uint OVERRIDE_ONE   = 2u;
 
@@ -179,6 +181,55 @@ uint SobolSecondReversed(uint index) {
 
 float2 OwenSobol2(uint index, uint2 seeds) {
     return float2(ToUnit(OwenScramble(index, seeds.x)), ToUnit(OwenScramble(SobolSecondReversed(index), seeds.y)));
+}
+
+struct BlockSequence {
+    uint2 seeds;
+    uint first;
+};
+
+BlockSequence MakeBlockSequence(uint2 px, uint frame, uint samples, uint salt) {
+    BlockSequence s;
+    uint state = SeedPixel(px >> 3u, salt);
+    uint seed_x = NextUint(state);
+    s.seeds = uint2(seed_x, NextUint(state));
+    uint2 at = px & 7u;
+    at = (at & 1u) | ((at & 2u) << 1u) | ((at & 4u) << 2u);
+    uint place = at.x | (at.y << 1u);
+    s.first = (place ^ frame) * samples;
+    return s;
+}
+
+BlockSequence MakeSteadyBlockSequence(uint2 px, uint frame, uint samples, uint salt) {
+    BlockSequence s;
+    uint state = SeedPixel(px >> 3u, salt);
+    uint seed_x = NextUint(state);
+    s.seeds = uint2(seed_x, NextUint(state));
+    uint2 at = px & 7u;
+    at = (at & 1u) | ((at & 2u) << 1u) | ((at & 4u) << 2u);
+    uint place = at.x | (at.y << 1u);
+    uint lo = frame & 63u;
+    uint shift = ((lo << 2u) | (lo >> 4u)) & 63u;
+    s.first = ((place ^ shift) | (frame & ~63u)) * samples;
+    return s;
+}
+
+float2 BlockSample(BlockSequence s, uint i) { return OwenSobol2(s.first + i, s.seeds); }
+
+static const uint SEQUENCE_RAYS = 256u;
+uint SequenceStart(uint2 px, uint samples, inout uint state, out uint2 seeds) {
+    uint first = 0u;
+    if (Has(STEADY_SAMPLES)) {
+        uint ray = frame_index * samples;
+        first = ray % SEQUENCE_RAYS;
+        uint block = SeedPixel(px, (ray / SEQUENCE_RAYS) ^ 0x7F4A7C15u);
+        seeds.x = NextUint(block);
+        seeds.y = NextUint(block);
+    } else {
+        seeds.x = NextUint(state);
+        seeds.y = NextUint(state);
+    }
+    return first;
 }
 
 void Basis(float3 n, out float3 t, out float3 bt) {

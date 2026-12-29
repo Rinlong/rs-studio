@@ -240,6 +240,7 @@ mod pipeline {
 mod cardmem {
     pub(crate) struct Figures {
         pub(crate) budget: u64,
+        pub(crate) used: u64,
         target: Option<u64>,
     }
 
@@ -250,7 +251,7 @@ mod cardmem {
     }
 
     pub(crate) fn fresh_figures() -> Option<Figures> {
-        crate::of(|n| n.memory.map(|[[budget, _], _]| Figures { budget, target: n.memory_target }))
+        crate::of(|n| n.memory.map(|[[budget, used], _]| Figures { budget, used, target: n.memory_target }))
     }
 
     pub(crate) fn figures() -> Option<Figures> {

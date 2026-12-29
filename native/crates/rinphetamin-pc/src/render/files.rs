@@ -1028,7 +1028,7 @@ impl Files {
             self.counts.failed.fetch_add(1, Relaxed);
             self.odd("a read that failed", || format!("{} bytes at {:#x} of {:#x}", b.bytes, b.offset, b.handle));
         }
-        let (layout, shift, tex, new, plain) = {
+        let (layout, shift, tex, new, plain, hc_key, hc_whole) = {
             let mut books = self.books();
             let Some(r) = books.get(b.handle) else { return };
             let front = r.changes.front().map(|c| c.id);
@@ -1042,7 +1042,8 @@ impl Files {
                     let all = b.offset == 0 && b.bytes as u64 >= l.size && kind == Kind::InPlace && !shifted && !tiles::volume(&l);
                     let more = all && c.new.0 < c.new.1 && c.new.1 < l.desc.mips && (held.is_none_or(|h| h > c.new.1) || front != Some(c.id));
                     let new = if more { (c.first, l.desc.mips) } else { c.new };
-                    (l, shift, tex, new, cpu_read)
+                    let hc_key = key.iter().fold(0xcbf29ce484222325u64, |h, &w| (h ^ u64::from(w)).wrapping_mul(0x100000001b3));
+                    (l, shift, tex, new, cpu_read, hc_key, all)
                 }
                 _ => {
                     // (There is nothing to lay out: the change goes on without it.)
@@ -1056,6 +1057,12 @@ impl Files {
         let began = Instant::now();
         // SAFETY: every byte of it is there, and nobody writes to it any more: requests that brought them are over.
         let bytes = unsafe { std::slice::from_raw_parts(b.block.at as *const u8, b.bytes) };
+        if hc_whole && super::host_cache::limit_mib() > 0 {
+            let _ = super::host_cache::get(hc_key).or_else(|| {
+                super::host_cache::capture(hc_key, bytes.to_vec());
+                None
+            });
+        }
         let read = match &image {
             Some((l, shift)) => Read { bytes, offset: b.offset, image: l, shift: *shift },
             None => Read { bytes, offset: b.offset, image: &layout, shift: 0 },

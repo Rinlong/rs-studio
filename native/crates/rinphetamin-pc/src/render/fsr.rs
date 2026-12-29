@@ -177,6 +177,16 @@ pub(super) struct Library {
 static FSR: OnceLock<Library> = OnceLock::new();
 /// The one that was made last.
 static MADE: Mutex<Option<String>> = Mutex::new(None);
+/// X3: active AMD FidelityFX provider name (DXGI-tracked; avoids unverified 4.0.2 query structs).
+static PROVIDER_NAME: OnceLock<String> = OnceLock::new();
+
+/// X3: concise AMD FidelityFX provider/VRAM summary for structured diagnostics.
+pub(crate) fn vram_summary() -> String {
+    match PROVIDER_NAME.get() {
+        Some(name) => format!("provider={name} (dxgi-tracked)"),
+        None => "off".into(),
+    }
+}
 
 /// For the panels.
 pub(super) fn version() -> Option<String> {
@@ -230,6 +240,7 @@ fn prepare(device: &ID3D12Device, folder: &Path) -> Result<String, String> {
     if upscalers.is_empty() {
         return Err(format!("{} has no upscaler for this card (is {UPSCALER} beside it?)", path.display()));
     }
+    let _ = PROVIDER_NAME.set(upscalers[0].1.clone());
     UPSCALES.store(true, Relaxed);
     Ok(format!("{}; versions: {}", path.display(), names(&upscalers)))
 }

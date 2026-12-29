@@ -33,6 +33,16 @@ use crate::d3d::err;
 use crate::title::get;
 
 pub(crate) const TARGET: u32 = 1;
+
+static RESIZE_BURST: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn note_resize_burst() {
+    RESIZE_BURST.store(true, Relaxed);
+}
+
+pub(super) fn take_resize_burst() -> bool {
+    RESIZE_BURST.swap(false, Relaxed)
+}
 pub(crate) const DEPTH: u32 = 2;
 pub(crate) const UNORDERED: u32 = 4;
 /// `D3D12_RESOURCE_FLAGS` the PC knows of the title's.
@@ -605,6 +615,11 @@ fn committed(
         }
         made => made,
     };
+    if let Ok(Some(resource)) = &made
+        && let Some(how) = card::texture_priority_for(desc.Flags.0 as u32, super::neural::is_active())
+    {
+        card::priority_tiered(device, resource, how);
+    }
     let took = began.elapsed();
     if took >= LONG {
         tracing::info!(ahead, "PC renderer: CreateCommittedResource3 took {:.1} ms for {}x{} format {}", took.as_secs_f64() * 1000.0, desc.Width, desc.Height, desc.Format.0);
@@ -1195,7 +1210,11 @@ impl Textures {
         if title.flags & (DEPTH | UNORDERED) == DEPTH | UNORDERED && matches!(used, 19 | 39 | 53) && title.samples == 1 {
             for (plane, twin) in twins.iter_mut().enumerate().take(planes as usize) {
                 let format = family(twin_format(used, plane as u32));
-                *twin = create(format, UNORDERED, &[]).map_err(|e| format!("{title:?}, the one shaders write: {e}"))?;
+                let made_twin = create(format, UNORDERED, &[]).map_err(|e| format!("{title:?}, the one shaders write: {e}"))?;
+                if let Some(res) = &made_twin {
+                    card::priority_tiered(&self.cards.device, res, D3D12_RESIDENCY_PRIORITY_HIGH);
+                }
+                *twin = made_twin;
                 all += bytes(format, UNORDERED);
             }
             self.counts.twins.fetch_add(1, Relaxed);
@@ -1515,6 +1534,10 @@ impl Textures {
     }
 
     fn retire(&self, t: Arc<Tex>) {
+        // Demote retired targets immediately so WDDM evicts dead/resized surfaces before live G-Buffer targets.
+        for r in [Some(&t.resource), t.twins[0].as_ref(), t.twins[1].as_ref()].into_iter().flatten() {
+            card::priority_tiered(&self.cards.device, r, D3D12_RESIDENCY_PRIORITY_MINIMUM);
+        }
         if let Some(p) = &t.in_place {
             // (Nobody reads it there any more, and by the frame's end the memory may be somebody else's.)
             self.wrote.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| o.id != t.id);
@@ -1551,8 +1574,45 @@ impl Textures {
         if self.waiting.load(Relaxed) == 0 {
             return;
         }
-        let enough = waiting_limit(self.enough.load(Relaxed), limit::pressure(), limit::trims().targets);
+        let base_enough = waiting_limit(self.enough.load(Relaxed), limit::pressure(), limit::trims().targets);
+        // Under tight pressure or after a live resize/upscale burst, flush >= 64 MiB retired targets immediately.
+        let enough = if card::resize_reclaim_on() && matches!(limit::pressure(), limit::Pressure::Small | limit::Pressure::Tight) {
+            base_enough.min(64 << 20)
+        } else {
+            base_enough
+        };
         self.make_room_at(enough);
+    }
+
+    /// Calls `MakeResident` on live committed HIGH/ELEVATED render targets (bounded to 512)
+    /// to recover targets evicted to system RAM after a resize or VRAM spike.
+    pub(crate) fn reclaim_resident(&self) -> (usize, u64) {
+        let mut objs = Vec::new();
+        let mut bytes = 0u64;
+        {
+            let live = self.live.read().unwrap_or_else(|e| e.into_inner());
+            for t in live.by_object.values() {
+                if objs.len() >= 512 {
+                    break;
+                }
+                if t.title.drawn() || (t.bytes >= (1 << 20)) {
+                    objs.push(t.resource.clone());
+                    bytes += t.bytes;
+                    for twin in t.twins.iter().flatten() {
+                        if objs.len() < 512 {
+                            objs.push(twin.clone());
+                        }
+                    }
+                }
+            }
+        }
+        match card::make_resident(&self.cards.device, &objs) {
+            Ok(n) => (n, bytes),
+            Err(why) => {
+                tracing::debug!(%why, "PC renderer: textures MakeResident skipped");
+                (0, 0)
+            }
+        }
     }
 
     /// Renderer installs Submission::still here. It requires every begun list to be through and excludes new recordings
@@ -1710,12 +1770,13 @@ impl Textures {
         let [made, given_up] = [made - c.before[0].swap(made, Relaxed), given_up - c.before[1].swap(given_up, Relaxed)].map(|n| n >> 20);
         let freed = freed >> 20;
         if made.max(given_up).max(freed) >= MANY {
+            note_resize_burst();
             let memory = super::card::memory().map(super::card::memory_line).unwrap_or_default();
             tracing::info!("PC renderer: pictures anew in frame {}: {made} MiB made, {given_up} given up, {freed} freed; {memory}", self.frame.load(Relaxed));
         }
     }
 
-    /// Every texture there is, for the debug view.
+/// Every texture there is, for the debug view.
     pub(crate) fn all(&self) -> Vec<(usize, Arc<Tex>)> {
         self.live.read().unwrap_or_else(|e| e.into_inner()).by_object.iter().map(|(&o, t)| (o, t.clone())).collect()
     }
@@ -1757,7 +1818,7 @@ impl Textures {
         format!(
             "textures: {there} there with {} MiB; {} made ({} at a used address, {} released, {} failed, {} depth ones with another for shaders to write, {} in place of a file's), {} MiB asked for in all; {} the title's processor \
              may read, for which {} copies carried {} MiB ({} put off by a frame, {} with {} MiB left out as nobody has the address; in each of the last {} frames {:.1} with {:.2} MiB, and {:.1} \
-             with {:.2} MiB left out); live flags (overlap): {targets} targets, {depth} depth, {unordered} UAV; {twins} extra planes, {in_place} in place; {} MiB retired, {} allocation queries reused{ahead}",
+             with {:.2} MiB left out); live flags (overlap): {targets} targets, {depth} depth, {unordered} UAV; {twins} extra planes, {in_place} in place; {} MiB retired, {} allocation queries reused{ahead}; {}",
             bytes >> 20,
             c.made.load(Relaxed),
             c.again.load(Relaxed),
@@ -1778,7 +1839,8 @@ impl Textures {
             a_frame(3),
             a_frame(4) / MIB,
             self.given_up() >> 20,
-            self.cards.sizes.hits.load(Relaxed)
+            self.cards.sizes.hits.load(Relaxed),
+            card::residency_line()
         )
     }
 }
@@ -2594,5 +2656,31 @@ mod tests {
 
     fn cases_first() -> [u32; 14] {
         words(3, 256, 256, 1, 1, 10, 1, TARGET | UNORDERED)
+    }
+
+    #[test]
+    fn committed_targets_receive_tiered_residency_and_retire_to_minimum() {
+        let Some(gpu) = Gpu::get() else { return };
+        card::clear_priorities();
+        let all = Textures::new(&gpu.device).unwrap();
+        let target = all.of(0x9001, &words(3, 64, 64, 1, 1, 28, 1, TARGET)).unwrap();
+        let depth = all.of(0x9002, &words(3, 64, 64, 1, 1, 20, 1, DEPTH | UNORDERED)).unwrap();
+        let uav = all.of(0x9003, &words(3, 64, 64, 1, 1, 28, 1, UNORDERED)).unwrap();
+        let ro = all.make(Shape::of(&words(3, 64, 64, 1, 1, 28, 1, 0))).unwrap();
+        assert_eq!(card::heap_priority(&target.resource).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        assert_eq!(card::heap_priority(&depth.resource).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        for twin in depth.twins.iter().flatten() {
+            assert_eq!(card::heap_priority(twin).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        }
+        assert_eq!(card::heap_priority(&uav.resource).map(|(p, _)| p), Some(card::PRIORITY_ELEVATED));
+        assert_eq!(card::heap_priority(&ro.resource), None);
+        all.let_go(0x9001, 0);
+        all.let_go(0x9002, 0);
+        assert_eq!(card::heap_priority(&target.resource).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_MINIMUM));
+        assert_eq!(card::heap_priority(&depth.resource).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_MINIMUM));
+        for twin in depth.twins.iter().flatten() {
+            assert_eq!(card::heap_priority(twin).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_MINIMUM));
+        }
+        assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
     }
 }

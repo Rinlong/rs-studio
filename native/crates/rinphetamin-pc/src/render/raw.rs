@@ -125,7 +125,11 @@ pub(super) unsafe fn install(base: usize, pack: &Pack, device: &ID3D12Device) ->
         if !rr::enabled() {
             return Err("it needs Ray Reconstruction, which is not switched on or not to be had".to_owned());
         }
-        let room = super::card::memory_used().map_or(0, |[_, budget]| budget);
+        let memory = super::card::memory_used();
+        if !rr::force_enabled() && memory.is_none_or(|[used,budget]| budget == 0 || budget.saturating_sub(used) < 768 << 20) {
+            return Err("Max RT requires a valid VRAM sample and room for streaming. Keeping original filters.".into());
+        }
+        let room = memory.map_or(0, |[_, budget]| budget);
         if !rr::enough_card_for_raw(room, rr::force_enabled()) {
             return Err(format!(
                 "the {} MiB budget can force Ray Reconstruction to step aside, leaving raw rays undenoised (Ray Reconstruction on \"force on\" overrides)",

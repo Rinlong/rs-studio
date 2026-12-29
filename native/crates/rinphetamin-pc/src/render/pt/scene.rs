@@ -437,6 +437,17 @@ pub fn decode_uv0_header(vb_bytes: &[u8], vb_bias: usize, vb_len: usize, vertex:
     let h = read_u32_le(vb_bytes, vb_bias + 12)?;
     let base_off = ((h >> 7) & 0x01FF_FFFC) as usize;
     let stride = ((h >> 3) & 60) as usize;
+    {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| {
+            tracing::info!(
+                mode = h & 15,
+                base_off,
+                stride,
+                "PC renderer: PT H0a VB+12 UV0 header observed (R32_UINT stride check)"
+            );
+        });
+    }
     let addr = base_off.checked_add((vertex as usize).checked_mul(stride)?)?;
     if (h & 15) == 2 {
         if addr.checked_add(8)? > vb_len {

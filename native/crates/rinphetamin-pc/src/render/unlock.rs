@@ -119,9 +119,9 @@ pub(super) fn before_the_device() {
     }
 }
 
-/// The player's library is there, and may do all it can (`LARP_MFG_STREAMLINE_MOST=1`: no more than the card is offered).
+/// The player's library is there, or SM86 INT8 frame generation is enabled (`LARP_MFG_STREAMLINE_MOST=1`: no more than the card is offered).
 pub(super) fn makes_most() -> bool {
-    UNLOCKER.load(Relaxed) && var("LARP_MFG_STREAMLINE_MOST").as_deref() != Some("1")
+    (UNLOCKER.load(Relaxed) || INT8_MAKES.load(Relaxed)) && var("LARP_MFG_STREAMLINE_MOST").as_deref() != Some("1")
 }
 
 /// How many pictures there are to a frame at the most, where the library says `most`.
@@ -200,5 +200,15 @@ mod tests {
         assert_eq!((int8_modes("off"), int8_modes("yes")), (None, None));
         let ini = int8_ini(["M-INT8", "Mixed"], true);
         assert!(ini.contains("[General]\nEnabled=1\n") && ini.contains("[SuperResolution]\nMode=M-INT8\n") && ini.contains("[RayReconstruction]\nMode=Mixed\n"));
+    }
+
+    #[test]
+    fn sm86_int8_fg_enables_makes_most_without_mfg_unlocker() {
+        let was_unlocker = UNLOCKER.swap(false, Relaxed);
+        let was_int8 = INT8_MAKES.swap(true, Relaxed);
+        assert!(makes_most());
+        assert!(at_work(3, 0));
+        UNLOCKER.store(was_unlocker, Relaxed);
+        INT8_MAKES.store(was_int8, Relaxed);
     }
 }

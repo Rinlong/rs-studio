@@ -578,6 +578,27 @@ impl Deferred {
     }
 }
 
+/// What a sampler slot has before the engine writes one there: linear, and past the engine's own slots
+/// clamped so uninitialized/out-of-range sampler indices do not wrap opposite texture edges (H0a).
+/// Rollback: `LARP_PC_SAMPLER_CLAMP=0` restores wrap for every slot.
+fn fallback_sampler(slot: u32, clamp: bool) -> D3D12_SAMPLER_DESC {
+    let past = if clamp && slot >= SAMPLERS {
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP
+    } else {
+        D3D12_TEXTURE_ADDRESS_MODE_WRAP
+    };
+    D3D12_SAMPLER_DESC {
+        Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+        AddressU: past,
+        AddressV: past,
+        AddressW: past,
+        MaxAnisotropy: 1,
+        ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+        MaxLOD: f32::MAX,
+        ..Default::default()
+    }
+}
+
 struct Options {
     defer: bool,
     optimize: bool,
@@ -588,6 +609,7 @@ struct Options {
     ring: bool,
     retire: bool,
     metadata: bool,
+    clamp: bool,
 }
 
 impl Options {
@@ -603,6 +625,8 @@ impl Options {
             ring: on("LARP_PC_VIEWS_RING"),
             retire: on("LARP_PC_VIEWS_RETIRE"),
             metadata: on("LARP_PC_VIEWS_METADATA"),
+            clamp: !std::env::var("LARP_PC_SAMPLER_CLAMP")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")),
         }
     }
 }
@@ -821,7 +845,7 @@ impl Views {
             tracing::info!("PC renderer: deferring descriptor reuse for {FRAMES} frames (LARP_PC_DEFER_VIEWS=0 disables it)");
         }
         for s in 0..SAMPLER_SLOTS {
-            v.sampler(s, &as_desc::<D3D12_SAMPLER_DESC, 13>(&[0x15, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0x7f7f_ffff]));
+            v.sampler(s, &fallback_sampler(s, v.options.clamp));
         }
         let v = Arc::new(v);
         let me: Weak<Self> = Arc::downgrade(&v);

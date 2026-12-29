@@ -35,6 +35,7 @@ mod share;
 mod support;
 mod telemetry;
 mod updater;
+mod session;
 mod viethoa;
 
 use std::{
@@ -253,6 +254,27 @@ fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values)
 fn has_settings_backup(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<bool> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config::data_dir(&data_dir).and_then(|dir| settings::has_settings_backup(&dir)))
+}
+
+#[tauri::command(async)]
+fn audit_settings_warnings(
+    state: State<'_, Launcher>,
+    data_dir: PathBuf,
+    resolution: String,
+) -> Reply<Vec<settings::SettingWarning>> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        let dir = config::data_dir(&data_dir)?;
+        let existing = settings::load(&dir)?;
+        let gpu = settings::detect_gpu();
+        let display = hardware::primary_display();
+        Ok(settings::audit_title_settings_warnings(
+            &existing,
+            gpu.as_ref(),
+            &resolution,
+            display,
+        ))
+    })())
 }
 
 #[derive(Serialize)]
@@ -803,6 +825,32 @@ fn support_bundle(state: State<'_, Launcher>) -> Reply<SupportBundle> {
 }
 
 #[tauri::command]
+async fn preview_dev_logs(
+    state: State<'_, Launcher>,
+    failed: bool,
+    exit_message: String,
+) -> Reply<telemetry::LogReportPreview> {
+    let base = state.base.clone();
+    let env = state.runner.last_launch_env();
+    let result = async_runtime::spawn_blocking(move || {
+        let config = Config::load(&base).unwrap_or_else(|_| Config::initial(&base));
+        let hardware = hardware::detect();
+        telemetry::preview_report(
+            &base,
+            &config,
+            &hardware,
+            &env,
+            env!("RSSTUDIO_BUILD_ID"),
+            failed,
+            &exit_message,
+        )
+    })
+    .await
+    .map_err(|e| format!("Log preview worker failed: {e}"))?;
+    reply(result)
+}
+
+#[tauri::command]
 async fn send_dev_logs(
     state: State<'_, Launcher>,
     failed: bool,
@@ -966,6 +1014,7 @@ fn main() {
             ps5_pro_preset_values,
             import_settings,
             has_settings_backup,
+            audit_settings_warnings,
             apply_ps5_pro_preset,
             apply_hardware_profile,
             apply_console_preset,
@@ -985,6 +1034,7 @@ fn main() {
             install_update,
             open_logs,
             support_bundle,
+            preview_dev_logs,
             send_dev_logs,
             open_link,
             discord_rpc_status,
@@ -1012,7 +1062,13 @@ fn main() {
             mods::list_mods,
             mods::set_mod_enabled,
             mods::add_mod,
+            mods::preview_mod_package,
             mods::install_mod_package,
+            mods::undo_mod_install,
+            mods::disable_proxy_files,
+            mods::restore_proxy_files,
+            mods::diagnose_game_folder_conflict,
+            mods::auto_fix_game_folder_conflict,
             mods::remove_mod,
             mods::move_mod,
             mods::set_mods_off,

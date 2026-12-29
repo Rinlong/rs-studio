@@ -1,6 +1,28 @@
 # Changelog — R&S Studio by rinphetamin
 
-## v1.0.0 (2026-12-28) — Native Core v0.8.1, Path Tracing, 124 Optimized Shaders, RenoDX HDR, DLSS 5 Fix & TrueKeys
+## v1.0.0 (2026-12-30) — R&S Studio 1.0 Official (4 GB Native Core, Non-Destructive Core Lock, SM86 INT8 FG, Wave 1/2 + X1–X4, AAA Neo-Graphite UI)
+
+- **Non-Destructive Core Lock & Live Setting Warnings (`launcher/src-tauri/src/{settings.rs, main.rs, process.rs}`, `launcher/src/{main.ts, types.ts}`):**
+  - Stops silently overwriting user quality/upscaler/FG choices at launch; keeps hardware-tuned initial defaults and repairs only hard-crash mismatches (`async_compute_enabled`, `frame_warp` + FG, DLSS on non-RTX).
+  - Adds `audit_settings_warnings` IPC + live non-blocking amber warning banners/toasts across Simple & Advanced modes whenever a user raises settings above their GPU tier.
+  - **Allows SM86 INT8 DLSS Frame Generation on RTX 30 (`LARP_DLSS_INT8_FG=1`, `unlock::makes_most()`).**
+- **Dedicated 4 GB Native Core, Resize Reclaim & DLSS 5 Protection (`limit.rs`, `card.rs`, `files_card.rs`, `space.rs`, `textures.rs`, `hooks.rs`, `neural.rs`):**
+  - Adds 4 GB VRAM native tuning (`FOUR_CARDS <= 4608 MiB`, `FREE_4GB = 256 MiB`, compact `4/8 MiB` file-texture heaps, `spare: 8 / low: 128` space reserve, `LARP_PC_VRAM_4GB_OPT=0` rollback).
+  - Fixes permanent FPS drops after live upscale/resolution spikes via `purge_idle_now()` + `MakeResident` recovery on live RT/DS/large committed resources and active local space heaps (`LARP_PC_RESIZE_RECLAIM=0` rollback).
+  - Balances WDDM residency priority (`HIGH` on NR buffers, demoting pure compute UAV scratch while NR is active) and adds sustained eviction-spiral auto-pause in `neural.rs`.
+- **RC2 Wave 1 + Wave 2 + Post-Stable Opt-Ins (`mod_reaper.rs`, `compiled.rs`, `pipelines.rs`, `ultra.rs`, `views.rs`, `pt/*`, `host_cache.rs`, `xegtao.rs`, `fsr.rs`, `fsrfg_swap.rs`):**
+  - **W7/W7b** budget hysteresis (`3` samples, `±64 MiB` band at `8192/10240 MiB`, `LARP_PC_VRAM_HYSTERESIS=0` rollback).
+  - **Reaper** off-thread COM drop (`pc-d3d12-drop`, flushed before `card::again` and teardown, `LARP_PC_DEFER_DROP=0` rollback).
+  - **W6** device/driver-keyed pipeline quarantine (`render.pipelines.quarantine`, hit/miss/incompatible/quarantined telemetry, `LARP_PC_PIPELINE_QUARANTINE=0` rollback).
+  - **H4** reflection tile-list separation (`with_own_tiles` + `half_grid_traced`, `LARP_RT_OWN_TILES=0` rollback), **H0a** out-of-range `fallback_sampler` clamp (`LARP_PC_SAMPLER_CLAMP=0` rollback) + one-time `R32_UINT` stride log, **H0b/H3** `kept_age` + `MakeSteadyBlockSequence` / `SequenceStart` (`pt_reuse_spatial`, `pt_contact_ao`, `pt_sun_shadow` recompiled via DXC `-WX`).
+  - **X1** opt-in RAM static texture cache (`LARP_PC_HOST_CACHE=auto|MiB`, default OFF), **X2** opt-in Intel XeGTAO compute AO (`LARP_PC_XEGTAO=1`, default OFF, mutual-exclusion + 5% frame-time guard), **X3** FSR provider VRAM summary, **X4** opt-in AMD FSR swap chain (`LARP_FSR_SWAP_CHAIN=1`, default OFF).
+  - Structured telemetry: one-time `rs_diag_init:` banner and ~15 s `perf_digest:` summary line (`fps`, `gen_fps`, `p50`, `p99`, `vram`, `shared`, `strayed`, `pressure`, `w7`, `reclaim`, `reaper`, `w6`, `host_cache`, `fsr`, `nr`, `rr`).
+- **AAA Neo-Graphite UI/UX Redesign & Overlay Polish (`theme.css`, `rinphetamin-ui.css`, `splash.ts`, `main.ts`, `locales/rinphetamin/*.ts`, `overlay/{theme.rs, studio_ui.rs}`):**
+  - Collapsible Left Sidebar (`244px/72px`) + Right Full-Bleed Stage with subtle reticles, Sunset active rail & Play CTA accent, matte Neo-Graphite Concept A splash, Replay Intro button, 15-locale sync, and F10 active-override advisor hints.
+- **Preserves RC1 & Core v0.8.1 Foundation:**
+  - Experimental Path Tracing (`Off`/`Lite`/`Full`), Standalone RTAO, 124 optimized shaders, RenoDX HDR, DLSS 5 (`F3` live toggle), TrueKeys support, 1-click `game_scarlett_master.exe` Auto-Fix, 6 mod-transfer fixes (`migrate.rs`), PRs `#209`/`#241`/`#207`, `RSStudio-VietHoa v2.2` (`x86-64` baseline).
+
+### Earlier v1.0.0 Notes (2026-12-28) — Native Core v0.8.1, Path Tracing, 124 Optimized Shaders, RenoDX HDR, DLSS 5 Fix & TrueKeys
 
 - **Synced Engine / Native / Shader Core to Upstream `v0.8.1` (GPL-3.0-or-later):**
   - **Experimental Path Tracing (`Off` / `Lite` / `Full`):** native ReSTIR reservoir, temporal/spatial reuse, radiance cache (`Sun`/`Indirect`/`Guide` lanes; requires Native PC + DLSS Ray Reconstruction + DXR 1.1).

@@ -497,6 +497,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MOUSE_RAW_THREAD",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
+    "LARP_DLSS_INT8_FG",
     "LARP_OWNED",
     "LARP_RT",
     "LARP_SUBRENDER_WORKERS",
@@ -754,7 +755,6 @@ fn resolve_effective_launch(
             eff.rrb = Some("1");
             eff.raw_shadows = "off".into();
             eff.rt_ultra = "off".into();
-            eff.dlss_int8 = "off".into();
             if matches!(
                 launch.dlss_preset.trim().to_ascii_uppercase().as_str(),
                 "M" | "L" | "N" | "O"
@@ -803,6 +803,29 @@ fn resolve_effective_launch(
         settings::VramTier::Unknown => {}
     }
     eff
+}
+
+pub(crate) fn preview_launch(config:&Config, hw:&crate::hardware::Hardware) -> config::LaunchOptions {
+    let mut opt=config.launch.clone();
+    let name=hw.gpu.as_deref().unwrap_or_default();
+    let eff=resolve_effective_launch(&opt,hw.vram_bytes.unwrap_or_default() as u64,opt.core_lock,
+        settings::nvidia_supports_sm86_int8(name),name.to_ascii_lowercase().contains("gtx"),
+        dlss_int8_forced_by_env(),hw.display_width.zip(hw.display_height));
+    opt.engine=eff.engine;
+    opt.resolution=eff.resolution;
+    opt.stream_budget=eff.stream_budget;
+    opt.card_budget=eff.card_budget;
+    opt.kept_mips_mb=eff.kept_mips_mb;
+    opt.dlss_int8=eff.dlss_int8;
+    opt.rt_ultra=eff.rt_ultra;
+    opt
+}
+
+fn append_native_env(child:&mut Command, config:&Config,logs:&Path,inherited:Option<PathBuf>,kind:Kind) {
+    // Play already resolved these into both CLI and child environment.
+    // Shader preparation has no Play budget flags.
+    child.envs(native::environment(config,logs,inherited).into_iter().filter(|(name,_)|
+        kind!=Kind::Play || !matches!(*name,"LARP_CARD_BUDGET_MB"|"LARP_STREAM_BUDGET_MB")));
 }
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
@@ -1040,12 +1063,30 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if apply_truekeys_compat(&mut child, kind, &paths.game_dir, env::var_os(RAW_MOUSE_THREAD).as_deref()) {
         eprintln!("launcher: TrueKeys found in the game folder; R&S Studio's raw-mouse thread stays off");
     }
-    if eff.dlss_int8 != "off" {
-        let dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll")
-            .unwrap_or_else(|| root.join("dlss-int8"));
+    let fg_choice = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
+    let wants_sm86_fg = kind == Kind::Play
+        && gpu_supports_sm86_int8
+        && saved_settings.get("frame_generator").map(String::as_str) == Some("dlss")
+        && matches!(fg_choice, "2x" | "3x" | "4x");
+    let sm86_dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll");
+    let sm86_available = sm86_dir.is_some();
+    let mut active_int8 = eff.dlss_int8.clone();
+    if wants_sm86_fg && active_int8 == "off" && sm86_available {
+        active_int8 = "auto-precision".into();
+    }
+    if active_int8 != "off" {
+        let dir = sm86_dir.unwrap_or_else(|| root.join("dlss-int8"));
         child
-            .env("LARP_DLSS_INT8", &eff.dlss_int8)
+            .env("LARP_DLSS_INT8", &active_int8)
             .env("LARP_DLSS_INT8_DIR", dir);
+        if wants_sm86_fg && sm86_available {
+            child.env("LARP_DLSS_INT8_FG", "1");
+            eprintln!(
+                "[launcher] SM86 INT8 DLSS Frame Generation armed for RTX 30 (dlssg_sm86.dll, LARP_DLSS_INT8_FG=1, mode={active_int8}, requested={fg_choice})"
+            );
+        } else {
+            child.env("LARP_DLSS_INT8_FG", "0");
+        }
     }
     child
         .env("LARP_RT", "hardware")
@@ -1310,6 +1351,8 @@ struct RunReport {
     vram_exhausted: bool,
     /// True when the game executable failed magic/BLAKE3 build validation.
     bad_game_image: bool,
+    game_version_rejected: bool,
+    unknown_format: bool,
     /// True when the GPU or driver lacks Shader Model 6.6 / Enhanced Barriers (`0x887A0004`).
     unsupported_gpu_sm66: bool,
     /// True when `MFGUnlocker.dll` was loaded or referenced in a crash during this session.
@@ -1332,6 +1375,8 @@ struct Findings {
     lost: bool,
     vram_exhausted: bool,
     bad_game_image: bool,
+    game_version_rejected: bool,
+    unknown_format: bool,
     unsupported_gpu_sm66: bool,
     mfg_unlocker_loaded: bool,
     foreign_dxgi_mod: bool,
@@ -1359,6 +1404,12 @@ fn line_indicates_unsupported_sm66(lower: &str) -> bool {
             || lower.contains("failed"))
 }
 
+fn loaded_dxgi(line: &str) -> bool {
+    line.split_once("mod loaded mod_name=").is_some_and(|(_, tail)| {
+        matches!(tail.split_whitespace().next(), Some("dxgi" | "dxgi.dll"))
+    })
+}
+
 impl Findings {
     fn read(&mut self, text: &str) {
         let lower = text.to_ascii_lowercase();
@@ -1372,7 +1423,11 @@ impl Findings {
         {
             self.vram_exhausted = true;
         }
-        if lower.contains("malformed image")
+        self.game_version_rejected |= lower.contains("another version of the game than the native")
+            || lower.contains("is not the known") || lower.contains("the addresses are for")
+            || (lower.contains("blake3") && lower.contains("mismatch"));
+        self.unknown_format |= lower.contains("malformed image") || lower.contains("unknown file magic");
+        if self.game_version_rejected || lower.contains("malformed image")
             || lower.contains("unknown file magic")
             || lower.contains("is not the known")
             || lower.contains("the addresses are for")
@@ -1394,12 +1449,7 @@ impl Findings {
         {
             self.mfg_unlocker_loaded = true;
         }
-        if lower.contains("mod_name=dxgi")
-            || lower.contains("\\mods\\dxgi.dll")
-            || lower.contains("/mods/dxgi.dll")
-        {
-            self.foreign_dxgi_mod = true;
-        }
+        self.foreign_dxgi_mod |= loaded_dxgi(&lower);
         if lower.contains("hardware-accelerated gpu scheduling is off")
             || lower.contains("requires gpu hardware scheduling")
         {
@@ -1442,6 +1492,8 @@ impl Findings {
             lost: self.lost,
             vram_exhausted: self.vram_exhausted,
             bad_game_image: self.bad_game_image,
+            game_version_rejected: self.game_version_rejected,
+            unknown_format: self.unknown_format,
             unsupported_gpu_sm66: self.unsupported_gpu_sm66,
             mfg_unlocker_loaded: self.mfg_unlocker_loaded,
             foreign_dxgi_mod: self.foreign_dxgi_mod,
@@ -1689,13 +1741,29 @@ impl Runner {
                             .collect::<Vec<_>>()
                             .join(", ");
                         healed_note = Some(format!(
-                            "Core Optimization Lock repaired legacy/unsafe settings.ini keys: {summary}"
+                            "Core Optimization Lock repaired hard-conflict/missing settings.ini keys: {summary}"
                         ));
                     }
                     Err(err) => {
                         eprintln!("launcher: could not enforce safe title settings: {err:#}");
                     }
                     _ => {}
+                }
+            }
+            if let Ok(saved) = settings::load(&config.paths.data_dir) {
+                let warns = settings::audit_title_settings_warnings(
+                    &saved,
+                    settings::detect_gpu().as_ref(),
+                    &config.launch.resolution,
+                    crate::hardware::primary_display(),
+                );
+                if !warns.is_empty() {
+                    let list = warns
+                        .iter()
+                        .map(|w| format!("{}={} (rec:{}, {})", w.key, w.current, w.recommended, w.code))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    eprintln!("[launcher] Active high-demand user overrides: {list}");
                 }
             }
         }
@@ -1709,6 +1777,8 @@ impl Runner {
         let mut details = false;
         let mut embed_dir: Option<PathBuf> = None;
         if kind == Kind::Play {
+            let session_id = crate::session::begin(&root);
+            first.env("RS_PLAY_SESSION", &session_id);
             let off = std::env::var("LARP_GPU_CRASH_DETAILS").is_ok_and(|v| v.trim() == "0");
             let chosen = std::env::var_os("LARP_D3D12_DRED").is_some()
                 || first.get_envs().any(|(key, _)| key == "LARP_D3D12_DRED");
@@ -1717,7 +1787,7 @@ impl Runner {
             apply_telemetry_env(&mut first, &config.launch.perf_telemetry, &logs);
             if native::chosen(&config) {
                 let inherited = std::env::var_os("LARP_LOG_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
-                first.envs(native::environment(&config, &logs, inherited));
+                append_native_env(&mut first,&config,&logs,inherited,kind);
                 let dir = logs.join("native-embed");
                 let _ = fs::create_dir_all(&dir);
                 clear_embed_files(&dir);
@@ -1740,7 +1810,7 @@ impl Runner {
                 .collect();
         } else if kind == Kind::Shaders && native::chosen(&config) {
             let inherited = std::env::var_os("LARP_LOG_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
-            first.envs(native::environment(&config, &logs, inherited));
+            append_native_env(&mut first,&config,&logs,inherited,kind);
             let dir = logs.join("native-embed");
             let _ = fs::create_dir_all(&dir);
             clear_embed_files(&dir);
@@ -2187,7 +2257,9 @@ fn read_recent_crash_tail(root: &Path, data_dir: &Path) -> String {
     lines[start..].join("\n")
 }
 
-const BAD_GAME_IMAGE_MSG: &str = "Invalid or corrupted game files (Unknown file magic / BLAKE3 mismatch): game_scarlett_master.exe is damaged, encrypted, or from an unsupported build. Verify your Xbox Series X|S build 1.0.2.1 game dump and point Game Directory to the right folder.";
+const BAD_GAME_IMAGE_MSG: &str = "Unknown file magic: game_scarlett_master.exe could not be recognized. Check the selected game folder and verify the complete installation for build 1.0.2.1.";
+const VERSION_MSG: &str = "Unsupported game version or BLAKE3 mismatch for game_scarlett_master.exe. Verify the full installation and select the folder for build 1.0.2.1.";
+const BOTH_MSG: &str = "Native rejected the game version. Classic also reported Unknown file magic for game_scarlett_master.exe. Check the selected folder and verify the complete installation for build 1.0.2.1.";
 const UNSUPPORTED_SM66_MSG: &str = "Unsupported GPU or outdated graphics driver (Shader Model 6.6 / 0x887A0004): Your graphics card or driver does not support Direct3D 12 Shader Model 6.6 / Enhanced Barriers. Update your GPU driver to the latest version (requires RTX 20-series, RX 6000-series, or Intel Arc or newer).";
 
 fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -> String {
@@ -2199,6 +2271,9 @@ fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -
             return "Out of VRAM (DXGI_ERROR_DEVICE_HUNG / DEVICE_REMOVED 0x887A0006): the GPU ran out of video memory while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.".into();
         }
         return "The graphics card stopped answering while the native version ran. Keep the latest log from Console → Open Logs Folder. Include the GPU, driver version, Frame Generation setting and scene in your report. Redact personal paths.".into();
+    }
+    if report.game_version_rejected {
+        return if report.unknown_format { BOTH_MSG } else { VERSION_MSG }.into();
     }
     if report.bad_game_image {
         return BAD_GAME_IMAGE_MSG.into();
@@ -2280,9 +2355,9 @@ fn removal_message(reason: u32, exit: Option<i32>, vram_exhausted: bool, foreign
         .map(|v| format!(" (process exit 0x{v:08X})")).unwrap_or_default();
     if reason == 0x887A_002B {
         if foreign_dxgi_mod {
-            return format!("{name} 0x{reason:08X}{wrapper}: a foreign mods\\dxgi.dll proxy conflicted with DXGI/Streamline swapchain access (read-only shared resource write). Remove or disable mods\\dxgi.dll and any conflicting overlay/mod menu, then click Play again.");
+            return format!("{name} 0x{reason:08X}{wrapper}: swapchain access denied. A dxgi mod was loaded. Try disabling mods\\dxgi.dll for comparison. The cause is unconfirmed.");
         }
-        return format!("{name} 0x{reason:08X}{wrapper}: a third-party DXGI proxy, overlay, or mod menu conflicted with swapchain access (read-only shared resource write). Disable conflicting overlays/mods (especially dxgi.dll proxies) and click Play again.");
+        return format!("{name} 0x{reason:08X}{wrapper}: DXGI swapchain access denied. Check the driver and compare a run without overlays. The cause is unconfirmed.");
     }
     if vram_exhausted {
         return format!("Out of VRAM ({name} 0x{reason:08X}{wrapper}): the GPU exceeded its DXGI video memory budget while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.");
@@ -2301,7 +2376,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, mfg_unloc
         || lower.contains("out of video memory")
         || lower.contains("e_outofmemory");
     if matches!(hex, 0x887A_0005..=0x887A_0007 | 0x887A_002B) {
-        return removal_message(hex, code, vram_exhausted, lower.contains("mod_name=dxgi") || lower.contains("\\mods\\dxgi.dll") || lower.contains("/mods/dxgi.dll"));
+        return removal_message(hex, code, vram_exhausted, lower.lines().any(loaded_dxgi));
     }
     if hex == 0x887A_0004 || lower.lines().any(line_indicates_unsupported_sm66) {
         return UNSUPPORTED_SM66_MSG.into();
@@ -3209,7 +3284,8 @@ mod tests {
         assert_eq!(guarded.rrb, Some("1"));
         assert_eq!(guarded.raw_shadows, "off");
         assert_eq!(guarded.rt_ultra, "off");
-        assert_eq!(guarded.dlss_int8, "off");
+        // RTX 30 (Ampere) 6 GB may keep SM86 INT8 enabled when requested.
+        assert_eq!(guarded.dlss_int8, "auto-performance");
         assert_eq!(guarded.dlss_preset, "K");
         assert!(!guarded.lazy_pipelines);
         assert_eq!(guarded.lighting_split, "on");
@@ -3314,6 +3390,40 @@ mod tests {
         assert!(roomy.rcas_tiled);
         assert!(roomy.aniso_all);
         assert!(roomy.keep_mod_job_hooks);
+    }
+
+    #[test]
+    fn native_env_cannot_restore_raw_budgets() {
+        let t=tempfile::tempdir().unwrap();
+        let mut cfg=Config::initial(t.path());
+        cfg.launch.stream_budget=Some(4096);
+        cfg.launch.card_budget=Some(9000);
+        cfg.launch.resolution="3440x1440".into();
+        let mut cmd=command("unused");
+        let eff=resolve_effective_launch(&cfg.launch,8<<30,true,false,false,false,None);
+        cmd.env("LARP_STREAM_BUDGET_MB",eff.stream_budget.unwrap().to_string());
+        append_native_env(&mut cmd,&cfg,t.path(),None,Kind::Play);
+        let get=|key:&str|cmd.get_envs().find_map(|(k,v)|if k==key {v} else {None});
+        assert_eq!(get("LARP_STREAM_BUDGET_MB").unwrap(),"2600");
+        assert!(get("LARP_CARD_BUDGET_MB").is_none());
+        let mut shader=command("unused");
+        append_native_env(&mut shader,&cfg,t.path(),None,Kind::Shaders);
+        assert!(shader.get_envs().any(|(k,v)|k=="LARP_STREAM_BUDGET_MB" && v.unwrap()=="4096"));
+    }
+
+    #[test]
+    fn rc1_dxgi_events_and_native_fallback() {
+        for line in ["mod skipped (disabled) mod_name=dxgi", "mod failed to load mod_name=dxgi", "mod loaded mod_name=dxgi-helper", "mod left to its plugin host mod_name=dxgi"] {
+            let mut result=Findings::default();
+            result.read_native(line);
+            assert!(!result.foreign_dxgi_mod);
+        }
+        let mut result=Findings::default();
+        result.read_native("mod loaded mod_name=dxgi path=mods/dxgi.dll");
+        assert!(result.foreign_dxgi_mod);
+        result.read_native("another version of the game than the native");
+        result.read_native("malformed image: Unknown file magic");
+        assert!(result.game_version_rejected && result.unknown_format);
     }
 
     #[test]

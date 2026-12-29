@@ -170,6 +170,13 @@ pub(super) fn asked() -> bool {
     ASKED.load(Relaxed)
 }
 
+/// Whether DLSS 5 Neural Rendering currently owns an active model in VRAM.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_active() -> bool {
+    ACTIVE.load(Relaxed)
+}
+
 pub(super) fn works() -> bool {
     asked() && held(&SESSION).last.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
 }
@@ -286,7 +293,9 @@ pub(super) fn ran(list: u64) {
 }
 
 fn written(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> Result<ID3D12Resource, String> {
-    texture(device, &plain(size, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))
+    let res = texture(device, &plain(size, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))?;
+    super::card::priority_tiered(device, &res, D3D12_RESIDENCY_PRIORITY_HIGH);
+    Ok(res)
 }
 
 // ---- Our passes around the model -------------------------------------------------------------------------------------------------------------
@@ -675,12 +684,43 @@ struct Pause {
 struct Room {
     frame: u64,
     strained: u32,
+    evicted_streak: u32,
+    slow_streak: u32,
     pause: Option<Pause>,
     back: Option<u64>,
 }
 
 impl Room {
-    const NEW: Room = Room { frame: 0, strained: 0, pause: None, back: None };
+    const NEW: Room = Room { frame: 0, strained: 0, evicted_streak: 0, slow_streak: 0, pause: None, back: None };
+
+    /// Protects DLSS 5 against WDDM eviction spirals: if Windows has evicted >= 256 MiB to RAM
+    /// for >= 15 consecutive frames, or frame times stall >= 200 ms near budget for >= 10 frames,
+    /// pause DLSS 5 immediately with slow recovery cooldown.
+    fn eviction_spiral(&mut self, there: bool, strayed_bytes: u64, frame_ms: f32, memory: Option<[u64; 2]>) -> bool {
+        if !there {
+            self.evicted_streak = 0;
+            self.slow_streak = 0;
+            return false;
+        }
+        if strayed_bytes >= (256 << 20) {
+            self.evicted_streak = self.evicted_streak.saturating_add(1);
+        } else {
+            self.evicted_streak = 0;
+        }
+        let tight = memory.is_some_and(|[used, room]| room != 0 && used.saturating_add(512 << 20) >= room);
+        if frame_ms >= 200.0 && tight {
+            self.slow_streak = self.slow_streak.saturating_add(1);
+        } else {
+            self.slow_streak = 0;
+        }
+        if self.evicted_streak >= 15 || self.slow_streak >= 10 {
+            self.evicted_streak = 0;
+            self.slow_streak = 0;
+            self.pause = Some(Pause { good: 0, roomy: 0, slow: true });
+            return true;
+        }
+        false
+    }
 
     /// On small cards (< 10 GiB DXGI budget) leave 384 MiB for the engine; on 12 GB+ cards
     /// (e.g. RTX 4070 SUPER ~10.9 GiB DXGI budget) leave 128 MiB so DLSS 5 is not dropped
@@ -692,7 +732,8 @@ impl Room {
             let reserve = if room < 10 << 30 { 384 << 20 } else { 128 << 20 };
             [used, room.saturating_sub(reserve).max(1)]
         });
-        let must_wait_roomy = !roomy && !large_card;
+        // A failed query must never authorize a fresh model allocation.
+        let must_wait_roomy = budget.is_none() || (!roomy && !large_card);
         if !there && (must_wait_roomy || budget.is_some_and(|[used, room]| room.saturating_sub(used) < need.saturating_add(SPARE))) {
             let slow = self.back.is_some_and(|at| self.frame - at <= JUST) || memory.is_some_and(|[used, room]| room != 0 && used.saturating_sub(room) > FAR_OVER);
             let pause = self.pause.get_or_insert(Pause { good: 0, roomy: 0, slow });
@@ -864,7 +905,12 @@ impl Told {
 impl Session {
     fn say(&mut self, state: &str, sure: bool) {
         if self.told.says(state, sure, Instant::now()) {
-            tracing::info!("neural rendering: {state}");
+            if super::card::transitions() {
+                tracing::info!(target:"nr_state", frame=super::card::frame_id(), asked=asked(), has_model=self.made.is_some(),
+                    slow_hold=self.room.pause.as_ref().is_some_and(|p| p.slow), reason=state, "NR transition");
+            } else {
+                tracing::info!("neural rendering: {state}");
+            }
         }
     }
 
@@ -958,6 +1004,7 @@ pub(super) unsafe fn over(
 ) -> Option<(ID3D12Resource, DXGI_FORMAT)> {
     let mut s = held(&SESSION);
     if !ASKED.load(Relaxed) {
+        ACTIVE.store(false, Relaxed);
         let old = s.made.take();
         if old.is_some() || !s.told.last.is_empty() {
             held(&WAY).let_go();
@@ -1002,14 +1049,35 @@ pub(super) unsafe fn over(
     if guarded() {
         let memory = super::card::memory_used();
         let roomy = !super::card::short();
-        let lacks = if pressure_guard() {
-            let there = s.ahead.busy || s.made.as_ref().is_some_and(|made| made.key == key);
-            s.room.pressure(there, memory, needs(&key), roomy)
+        let strayed_bytes = super::strayed::bytes();
+        let frame_ms = super::frames::usual().as_secs_f32() * 1000.0;
+        let there_now = s.ahead.busy || s.made.as_ref().is_some_and(|made| made.key == key);
+        let evicted = s.room.eviction_spiral(there_now, strayed_bytes, frame_ms, memory);
+        let lacks = if evicted {
+            if let Some([used, room]) = memory {
+                tracing::warn!(
+                    "neural rendering: auto-paused — Windows evicted {} MiB to RAM (used={}/{} MiB, frame={:.1}ms); rollback LARP_NR_GUARDRAILS=0",
+                    strayed_bytes >> 20,
+                    used >> 20,
+                    room >> 20,
+                    frame_ms
+                );
+            } else {
+                tracing::warn!(
+                    "neural rendering: auto-paused — Windows evicted {} MiB to RAM (frame={:.1}ms); rollback LARP_NR_GUARDRAILS=0",
+                    strayed_bytes >> 20,
+                    frame_ms
+                );
+            }
+            true
+        } else if pressure_guard() {
+            s.room.pressure(there_now, memory, needs(&key), roomy)
         } else {
-            let there = s.made.is_some();
-            s.room.lacks(there, memory, needs(&key), roomy)
+            let made = s.made.is_some();
+            s.room.lacks(made, memory, needs(&key), roomy)
         };
         if lacks {
+            ACTIVE.store(false, Relaxed);
             // Lists on their way keep their own Arc. Stop recording new copies
             // for the duration of the pause, including during a background build.
             if pressure_guard() && !NO_USE.swap(true, AcqRel) {
@@ -1017,7 +1085,16 @@ pub(super) unsafe fn over(
             }
             let old = s.made.take();
             s.last = None;
-            s.say("paused: the card's memory is full; it goes on by itself when there is room", true);
+            let reason = if evicted {
+                "paused: Windows evicted VRAM to RAM"
+            } else if memory.is_none_or(|[_,budget]|budget == 0) {
+                "waiting for a valid VRAM sample"
+            } else if s.room.pause.as_ref().is_some_and(|p|p.slow) {
+                "paused: extended VRAM protection after severe or repeated pressure"
+            } else {
+                "paused: waiting for stable VRAM headroom"
+            };
+            s.say(reason, true);
             drop(s);
             drop(old);
             return None;
@@ -1070,6 +1147,7 @@ pub(super) unsafe fn over(
     });
     match done {
         Ok(made) => {
+            ACTIVE.store(true, Relaxed);
             s.last = Some(Instant::now());
             #[cfg(test)]
             {
@@ -1201,6 +1279,34 @@ mod pressure_tests {
     use super::*;
 
     #[test]
+    fn invalid_budget_cannot_start_or_count_toward_nr_recovery() {
+        let mut room = Room::NEW;
+        let good=Some([7 << 30, 12 << 30]);
+        assert!(room.pressure(false,None,0,true));
+        for _ in 1..ROOMY_FRAMES {assert!(room.pressure(false,good,0,true));}
+        assert!(room.pressure(false,Some([0,0]),0,true));
+        for _ in 1..ROOMY_FRAMES {assert!(room.pressure(false,good,0,true));}
+        assert!(!room.pressure(false,good,0,true));
+    }
+
+    #[test]
+    fn sustained_eviction_spiral_pauses_nr_immediately() {
+        let mut room = Room::NEW;
+        let mem = Some([9 << 30, 10 << 30]);
+        assert!((0..14).all(|_| !room.eviction_spiral(true, 300 << 20, 45.0, mem)));
+        assert!(room.eviction_spiral(true, 300 << 20, 45.0, mem));
+        assert!(room.pause.as_ref().is_some_and(|p| p.slow));
+        // Slow frame while tight also triggers auto-pause after 10 frames.
+        let mut room2 = Room::NEW;
+        assert!((0..9).all(|_| !room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]))));
+        assert!(room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30])));
+        assert!(room2.pause.as_ref().is_some_and(|p| p.slow));
+        // When not active, never triggers.
+        let mut room3 = Room::NEW;
+        assert!((0..30).all(|_| !room3.eviction_spiral(false, 600 << 20, 500.0, mem)));
+    }
+
+    #[test]
     fn small_cards_ignore_a_blip_and_pause_on_sustained_pressure() {
         for room in [6 << 30, 8 << 30] {
             let mut state = Room::NEW;
@@ -1243,5 +1349,28 @@ mod pressure_tests {
         let enough = Some([room - (2 << 30), room]);
         assert!((1..ROOMY_FRAMES).all(|_| state.pressure(false, enough, need, true)));
         assert!(!state.pressure(false, enough, need, true));
+    }
+
+    #[test]
+    fn reserve_threshold_switches_at_10240_mib_and_waits_for_missing_inputs() {
+        let need = 512 << 20;
+        // 10239 MiB uses 384 MiB reserve (+512 need +256 spare = 1152 MiB).
+        let below = 10_239u64 << 20;
+        let mut r_below = Room::NEW;
+        assert!(r_below.pressure(false, Some([below - (1000 << 20), below]), need, true));
+
+        // 10240 MiB uses 128 MiB reserve (+512 need +256 spare = 896 MiB):
+        // 1000 MiB free fits immediately without entering pause.
+        let at_10g = 10_240u64 << 20;
+        let mut r_at = Room::NEW;
+        assert!(!r_at.pressure(false, Some([at_10g - (1000 << 20), at_10g]), need, true));
+
+        // Missing inputs (wait) stays silent before 2s, reports once at 2s/10s/65s.
+        let mut told = Told { last: String::new(), waits: None };
+        let t0 = Instant::now();
+        assert!(!told.says("waits", false, t0));
+        assert!(told.says("waits", false, t0 + Duration::from_secs(2)));
+        assert!(!told.says("waits", false, t0 + Duration::from_secs(10)));
+        assert!(!told.says("waits", false, t0 + Duration::from_secs(65)));
     }
 }

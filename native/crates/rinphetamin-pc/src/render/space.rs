@@ -96,7 +96,9 @@ impl Reserve {
         let immediate = enabled && trim_empty && prompt && !tune;
         match (enabled, pressure) {
             (true, Pressure::Tight) => Self { spare: (16 << 20) / HEAP as usize, low: 8 * tiles, immediate: true },
+            (true, Pressure::Small) if limit::four() => Self { spare: 8, low: 128, immediate: true },
             (true, Pressure::Small) => Self { spare: (24 << 20) / HEAP as usize, low: 16 * tiles, immediate },
+            _ if limit::four() => Self { spare: 8, low: 128, immediate: true },
             _ => Self { spare: SPARE, low: LOW, immediate },
         }
     }
@@ -360,7 +362,7 @@ impl Backing {
     }
 
     /// Return a dealt tile. Whole heaps (including the frame arena) are never part of the free list.
-    fn return_tile(&mut self, g: u64, now: u64) -> bool {
+    fn return_tile(&mut self, device: &ID3D12Device, g: u64, now: u64) -> bool {
         let Some(&tile) = self.places.get(&g) else { return false };
         let spill = match self.heap(tile.0) {
             Ok(heap) => heap.spill,
@@ -380,6 +382,9 @@ impl Backing {
         self.copied.remove(&g);
         heap.used -= 1;
         if heap.used == 0 {
+            if let Some(h) = &heap.heap && h.local {
+                card::idle(device, &h.heap);
+            }
             self.empty.push_back((now, tile.0, Instant::now()));
         }
         self.free_in(spill).insert(tile);
@@ -808,6 +813,7 @@ fn low_addresses() -> Option<Second> {
 impl Drop for Space {
     fn drop(&mut self) {
         self.mapper.settle();
+        super::reaper::Reaper::flush_shared();
     }
 }
 
@@ -1640,7 +1646,7 @@ impl Space {
                 continue;
             }
             b.held.remove(&g);
-            if !b.meant.contains_key(&g) && b.return_tile(g, now) {
+            if !b.meant.contains_key(&g) && b.return_tile(&self.device, g, now) {
                 self.copied_granules.store(b.copied.len(), Release);
                 // Its old place in the window still shows the tile until the address is used again: nothing reads there.
                 self.set_granule(g, Tile(0));
@@ -1742,7 +1748,7 @@ impl Space {
             self.let_heaps_go(vec![heap]);
             return false;
         }
-        let n = Self::deal(&mut b, heap);
+        let n = self.deal(&mut b, heap);
         // A heap the engine never touches must still go back by the ordinary rules.
         b.empty.push_back((self.frames(), n, Instant::now()));
         self.counts.ahead.fetch_add(1, Relaxed);
@@ -1811,9 +1817,10 @@ impl Space {
     }
 
     /// The granules of a heap are there for whoever needs some.
-    fn deal(b: &mut Backing, heap: Heap) -> u32 {
+    fn deal(&self, b: &mut Backing, heap: Heap) -> u32 {
         let spill = heap.spill;
         if heap.local {
+            card::idle(&self.device, &heap.heap);
             b.local += HEAP;
         }
         let n = b.vacant.pop_first().unwrap_or(b.heaps.len() as u32);
@@ -1823,6 +1830,68 @@ impl Space {
         }
         b.free_in(spill).extend((0..(HEAP / GRANULE) as u32).map(|t| (n, t)));
         n
+    }
+
+    /// Immediately drains empty heaps above `SPARE_MIN` regardless of `KEPT` age
+    /// (used by resize/eviction recovery so stale heaps do not linger over budget).
+    pub(crate) fn purge_idle_now(&self) -> usize {
+        const SPARE_MIN: usize = 4;
+        let mut going = Vec::new();
+        let after = {
+            let mut b = self.lock();
+            let idle = |t: &Tiles| t.used == 0 && t.heap.is_some() && !t.shows.is_empty();
+            let mut remaining = b.heaps.iter().filter(|t| idle(t)).count();
+            let mut kept = Vec::new();
+            while let Some((since, n, at)) = b.empty.pop_front() {
+                if !idle(&b.heaps[n as usize]) || b.empty.iter().any(|e| e.1 == n) {
+                    continue;
+                }
+                if remaining <= SPARE_MIN {
+                    kept.push((since, n, at));
+                    continue;
+                }
+                remaining -= 1;
+                if let Some(h) = self.nothing_leads_to(&mut b, n) {
+                    going.push(h);
+                }
+            }
+            b.empty.extend(kept);
+            if going.is_empty() {
+                return 0;
+            }
+            self.mapper.sent()
+        };
+        let count = going.len();
+        let mut b = self.lock();
+        b.gone.extend(going.into_iter().map(|h| (after, h)));
+        count
+    }
+
+    /// Calls `MakeResident` on active local `ID3D12Heap`s to pull evicted buffer memory back to VRAM.
+    pub(crate) fn reclaim_resident(&self) -> (usize, u64) {
+        let mut objs = Vec::new();
+        {
+            let b = self.lock();
+            for t in &b.heaps {
+                if objs.len() >= 512 {
+                    break;
+                }
+                if t.used > 0
+                    && let Some(h) = &t.heap
+                    && h.local
+                {
+                    objs.push(h.heap.clone());
+                }
+            }
+        }
+        let bytes = objs.len() as u64 * HEAP;
+        match card::make_resident(&self.device, &objs) {
+            Ok(n) => (n, bytes),
+            Err(why) => {
+                tracing::debug!(%why, "PC renderer: space MakeResident skipped");
+                (0, 0)
+            }
+        }
     }
 
     /// Only empty, individually dealt heaps are candidates. The mapper still has to finish unmapping every alias before release.
@@ -1911,7 +1980,7 @@ impl Space {
         let undo = |b: &mut Backing, fresh: &[u64], why: String| {
             let now = self.frames();
             for &g in fresh {
-                b.return_tile(g, now);
+                b.return_tile(&self.device, g, now);
             }
             why
         };
@@ -1929,13 +1998,17 @@ impl Space {
                         let hurry = std::time::Instant::now();
                         let heap = make(spill).map_err(|why| undo(b, &fresh, why))?;
                         spill = heap.spill;
-                        Self::deal(b, heap);
+                        self.deal(b, heap);
                         self.counts.at_once.fetch_add(1, Relaxed);
                         slow::spent(On::Heaps, hurry.elapsed());
                     }
                     // (The first ones first: the heaps behind them run empty.)
                     let tile = b.free_in(spill).pop_first().ok_or_else(|| undo(b, &fresh, "no tile".into()))?;
-                    b.heaps[tile.0 as usize].used += 1;
+                    let slot = &mut b.heaps[tile.0 as usize];
+                    slot.used += 1;
+                    if slot.used == 1 && let Some(h) = &slot.heap && h.local {
+                        card::stays(&self.device, &h.heap, false);
+                    }
                     b.places.insert(g, tile);
                 }
                 runs.add(g / PER, 0, (g % PER) as u32, b.places[&g]);
@@ -4208,6 +4281,38 @@ mod tests {
         assert_eq!(gpu.read_buffer(window, at, 2048), marker[..2048]);
         let (next_window, next_at) = space.place(STEP).expect("placed on next window");
         assert_eq!(gpu.read_buffer(next_window, next_at, 2048), marker[2048..]);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn dealt_local_heaps_start_low_raise_on_first_use_and_drop_when_empty() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Space::new(&gpu.device).expect("the space");
+        card::clear_priorities();
+        let heap = space.heap_to_deal(UPLOAD).expect("upload heap");
+        let local = heap.local;
+        let raw_heap = heap.heap.clone();
+        let mut b = space.lock();
+        let n = space.deal(&mut b, heap);
+        if local {
+            assert_eq!(card::heap_priority(&raw_heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_LOW));
+        }
+        let tile = (n, 0);
+        b.free_in(false).remove(&tile);
+        b.heaps[n as usize].used = 1;
+        let slot = &b.heaps[n as usize];
+        if let Some(h) = &slot.heap && h.local {
+            card::stays(&space.device, &h.heap, false);
+        }
+        b.places.insert(1, tile);
+        if local {
+            assert_eq!(card::heap_priority(&raw_heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_HIGH));
+        }
+        assert!(b.return_tile(&space.device, 1, 0));
+        if local {
+            assert_eq!(card::heap_priority(&raw_heap).map(|(p, _)| p), Some(D3D12_RESIDENCY_PRIORITY_LOW));
+        }
+        drop(b);
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 }

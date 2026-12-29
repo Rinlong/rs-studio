@@ -805,7 +805,11 @@ fn sixteen(device: &ID3D12Device) -> Result<ID3D12Resource, String> {
     // SAFETY: a plain creation.
     unsafe { device.CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_UNDEFINED, None, None, None, &mut made) }
         .map_err(err("memory for it"))?;
-    made.ok_or_else(|| "no memory for it".into())
+    let resource = made.ok_or("no memory for it")?;
+    if let Some(how) = super::card::texture_priority(desc.Flags.0 as u32) {
+        super::card::priority_tiered(&device, &resource, how);
+    }
+    Ok(resource)
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,7 +1099,11 @@ fn like(device: &ID3D12Device, other: &Tex) -> Result<ID3D12Resource, String> {
         device
             .CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_COMMON, None, None, casts, &mut made)
             .map_err(err("a copy of a texture"))?;
-        made.ok_or_else(|| "no copy of a texture".into())
+        let resource = made.ok_or("no copy of a texture")?;
+        if let Some(how) = super::card::texture_priority(desc.Flags.0 as u32) {
+            super::card::priority_tiered(&device, &resource, how);
+        }
+        Ok(resource)
     }
 }
 

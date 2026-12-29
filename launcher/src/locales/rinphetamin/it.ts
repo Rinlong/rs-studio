@@ -465,4 +465,9 @@ export default {
   "R&S Studio stopped unexpectedly (0xC0000409). Check Console → Open Logs Folder for the final error before restarting.": "R&S Studio si è arrestato in modo imprevisto (0xC0000409). Controlla Console → Apri cartella log per l’ultimo errore.",
   "Balanced requires a newer R&S Studio core. Update or choose Fast or Full.": "Balanced richiede un core R&S Studio più recente. Aggiorna o scegli Fast o Full.",
   "Out of VRAM (DXGI_ERROR_DEVICE_HUNG / DEVICE_REMOVED 0x887A0006): the GPU ran out of video memory while allocating textures or render targets. Disable heavy vehicle/texture mods (e.g. VODKA-CarPacks), lower resolution or Texture Quality, and keep Core Optimization Lock ON.": "VRAM esaurita (DXGI_ERROR_DEVICE_HUNG / DEVICE_REMOVED 0x887A0006): la GPU ha terminato la memoria video. Disattiva mod pesanti (es. VODKA-CarPacks), riduci risoluzione o qualità texture e mantieni attivo il Blocco ottimizzazione core.",
+  "Collapse sidebar": "Collapse sidebar",
+  "DEFAULTS + GUARDS ON": "DEFAULTS + GUARDS ON",
+  "Applies hardware-tuned startup defaults, blocks only hard-crash mismatches (e.g. DLSS on non-RTX, Frame Warp + FG), and shows live non-blocking warnings when you raise quality above your GPU tier. RTX 30 SM86 INT8 FG is allowed.": "Applies hardware-tuned startup defaults, blocks only hard-crash mismatches (e.g. DLSS on non-RTX, Frame Warp + FG), and shows live non-blocking warnings when you raise quality above your GPU tier. RTX 30 SM86 INT8 FG is allowed.",
+  "High VRAM demand (12 GB+ recommended) — allowed with live warning.": "High VRAM demand (12 GB+ recommended) — allowed with live warning.",
+  "R&S Studio navigation": "R&S Studio navigation",
 }

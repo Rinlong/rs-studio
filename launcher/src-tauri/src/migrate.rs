@@ -53,11 +53,13 @@ pub struct VodkaImportReport {
     pub config: Config,
 }
 
-/// Default `%APPDATA%\app.skuza.vodka` profile folder (or `F:\UserData\vodka-launcher` if present).
+/// Default `%APPDATA%\app.skuza.vodka` / VODKA Continued profile folder candidates.
 pub fn default_vodka_dir() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
         candidates.push(appdata.join("app.skuza.vodka"));
+        candidates.push(appdata.join("app.vodka.continued"));
+        candidates.push(appdata.join("vodka-continued"));
     }
     candidates.push(PathBuf::from("F:/UserData/vodka-launcher"));
     if let Some(found) = candidates.iter().find(|p| p.is_dir()) {
@@ -66,24 +68,68 @@ pub fn default_vodka_dir() -> Option<PathBuf> {
     candidates.into_iter().next()
 }
 
+/// Leniently extracted path hints from an external port's `launcher-config.json`.
+/// Succeeds even when unrelated fields differ from R&S Studio's `Config` schema.
+#[derive(Clone, Debug, Default)]
+struct ExternalConfigHints {
+    game_dir: Option<PathBuf>,
+    larp_exe: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+    cache_dir: Option<PathBuf>,
+    bindings: Option<PathBuf>,
+    mods_dir: Option<PathBuf>,
+}
+
+impl ExternalConfigHints {
+    fn from_json_bytes(bytes: &[u8]) -> Option<Self> {
+        let val: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        let paths = val.get("paths")?.as_object()?;
+        let get_path = |keys: &[&str]| -> Option<PathBuf> {
+            for k in keys {
+                if let Some(s) = paths.get(*k).and_then(|v| v.as_str()) {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() {
+                        return Some(PathBuf::from(trimmed));
+                    }
+                }
+            }
+            None
+        };
+        Some(Self {
+            game_dir: get_path(&["gameDir", "game_dir"]),
+            larp_exe: get_path(&["larpExe", "larp_exe", "coreExe", "core_exe"]),
+            data_dir: get_path(&["dataDir", "data_dir"]),
+            cache_dir: get_path(&["cacheDir", "cache_dir"]),
+            bindings: get_path(&["bindings"]),
+            mods_dir: get_path(&["modsDir", "mods_dir"]),
+        })
+    }
+}
+
 fn canonical_or_owned(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
-/// Resolves the VODKA profile root and its `data` folder from either a profile root
-/// (containing `launcher-config.json` / `data\`) or a direct `data\` folder.
-fn resolve_vodka_layout(input: &Path) -> (PathBuf, PathBuf, Option<Config>) {
+/// Resolves the external port's profile root, `data` folder, optional strict `Config`,
+/// and lenient `ExternalConfigHints` (never losing `larpExe` / `modsDir` on schema mismatch).
+fn resolve_vodka_layout(input: &Path) -> (PathBuf, PathBuf, Option<Config>, ExternalConfigHints) {
     let cfg_path = input.join("launcher-config.json");
-    let loaded_cfg = fs::read(&cfg_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Config>(&bytes).ok());
+    let raw_bytes = fs::read(&cfg_path).ok();
+    let loaded_cfg = raw_bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<Config>(bytes).ok());
+    let hints = raw_bytes
+        .as_deref()
+        .and_then(ExternalConfigHints::from_json_bytes)
+        .unwrap_or_default();
 
-    let data_dir = if let Some(ref cfg) = loaded_cfg {
-        if !cfg.paths.data_dir.as_os_str().is_empty() && cfg.paths.data_dir.is_dir() {
-            cfg.paths.data_dir.clone()
-        } else {
-            input.join("data")
-        }
+    let data_dir = if let Some(ref d) = hints.data_dir && d.is_dir() {
+        d.clone()
+    } else if let Some(ref cfg) = loaded_cfg
+        && !cfg.paths.data_dir.as_os_str().is_empty()
+        && cfg.paths.data_dir.is_dir()
+    {
+        cfg.paths.data_dir.clone()
     } else if input.join("data").is_dir() {
         input.join("data")
     } else if input.join(DEFAULT_TITLE).is_dir() {
@@ -92,7 +138,7 @@ fn resolve_vodka_layout(input: &Path) -> (PathBuf, PathBuf, Option<Config>) {
         input.join("data")
     };
 
-    (input.to_owned(), data_dir, loaded_cfg)
+    (input.to_owned(), data_dir, loaded_cfg, hints)
 }
 
 fn title_dirs(data_dir: &Path) -> Vec<String> {
@@ -144,7 +190,17 @@ fn locate_bindings_ini(
     source_dir: &Path,
     data_dir: &Path,
     vodka_cfg: Option<&Config>,
+    hints: &ExternalConfigHints,
 ) -> Option<PathBuf> {
+    if let Some(ref b) = hints.bindings && b.is_file() {
+        return Some(b.clone());
+    }
+    if let Some(ref g) = hints.game_dir {
+        let in_game = g.join("bindings.ini");
+        if in_game.is_file() {
+            return Some(in_game);
+        }
+    }
     if let Some(cfg) = vodka_cfg {
         if !cfg.paths.bindings.as_os_str().is_empty() && cfg.paths.bindings.is_file() {
             return Some(cfg.paths.bindings.clone());
@@ -218,43 +274,162 @@ pub fn default_lmb_dir() -> Option<PathBuf> {
 
 fn is_core_mod_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.starts_with("rsstudio")
+    if lower.starts_with("rsstudio")
         || lower.starts_with("rs-studio")
-        || lower.starts_with("vodka")
         || lower.starts_with("rinphetamin")
-        || lower.starts_with("vise-")
-        || lower == "vise_core.dll"
-        || lower == "xinput1_4.dll"
-        || lower == "sdl3.dll"
         || lower.ends_with(".bak_orig")
         || lower.ends_with(".bak_v071")
+    {
+        return true;
+    }
+    matches!(
+        lower.as_str(),
+        "vodka.exe"
+            | "vodka-launcher.exe"
+            | "vodka-continued.exe"
+            | "tequila.exe"
+            | "tequila-launcher.exe"
+            | "darner.exe"
+            | "hustler.exe"
+            | "larp.exe"
+            | "vise_core.dll"
+            | "vise-luau.asi"
+            | "vise-textures.asi"
+            | "vise-vfs.asi"
+            | "xinput1_4.dll"
+            | "sdl3.dll"
+    )
 }
 
-fn detect_external_runtime_dir(source_dir: &Path, cfg: Option<&Config>) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(c) = cfg
+fn is_ignored_mod_subdir(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "disabled" | "removed" | "backup" | "backups"
+    )
+}
+
+fn is_companion_config_file(ext: &str) -> bool {
+    matches!(
+        ext,
+        "ini" | "json" | "toml" | "cfg" | "txt" | "dat" | "dgtex" | "xml"
+    )
+}
+
+#[derive(Clone, Debug)]
+struct ExternalModRoots {
+    /// Canonicalized `(sub_kind, source_folder)` pairs (`sub_kind` in `"mods"|"plugins"|"scripts"`).
+    folders: Vec<(&'static str, PathBuf)>,
+    /// Runtime roots that may contain root-level `mods.ini`.
+    runtime_roots: Vec<PathBuf>,
+}
+
+fn has_mod_subdirs(dir: &Path) -> bool {
+    dir.join("mods").is_dir()
+        || dir.join("plugins").is_dir()
+        || dir.join("scripts").is_dir()
+        || dir.join("native").join("mods").is_dir()
+        || dir.join("native").join("plugins").is_dir()
+        || dir.join("native").join("scripts").is_dir()
+}
+
+fn detect_external_mod_roots(
+    source_dir: &Path,
+    cfg: Option<&Config>,
+    hints: &ExternalConfigHints,
+) -> ExternalModRoots {
+    use std::collections::HashSet;
+    let mut seen_folders: HashSet<PathBuf> = HashSet::new();
+    let mut seen_runtimes: HashSet<PathBuf> = HashSet::new();
+    let mut folders = Vec::new();
+    let mut runtime_roots = Vec::new();
+
+    let push_folder = |seen: &mut HashSet<PathBuf>, out: &mut Vec<(&'static str, PathBuf)>, sub: &'static str, dir: PathBuf| {
+        if dir.is_dir() {
+            let key = canonical_or_owned(&dir);
+            if seen.insert(key) {
+                out.push((sub, dir));
+            }
+        }
+    };
+    // 1. Explicit VODKA Continued `paths.modsDir` (`LARP_MODS_DIR`).
+    if let Some(ref mods_dir) = hints.mods_dir && mods_dir.is_dir() {
+        push_folder(&mut seen_folders, &mut folders, "mods", mods_dir.clone());
+    }
+    let mut push_runtime = |rt: PathBuf| {
+        if !rt.as_os_str().is_empty() && rt.is_dir() {
+            let key = canonical_or_owned(&rt);
+            if seen_runtimes.insert(key) {
+                runtime_roots.push(rt.clone());
+                for sub in ["mods", "plugins", "scripts"] {
+                    push_folder(&mut seen_folders, &mut folders, sub, rt.join(sub));
+                    push_folder(&mut seen_folders, &mut folders, sub, rt.join("native").join(sub));
+                }
+            }
+        }
+    };
+    // 2. Runtime root beside `paths.larpExe` (from lenient hints or strict Config).
+    if let Some(ref exe) = hints.larp_exe
+        && let Some(parent) = exe.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        push_runtime(parent.to_owned());
+    } else if let Some(c) = cfg
         && !c.paths.larp_exe.as_os_str().is_empty()
         && let Some(parent) = c.paths.larp_exe.parent()
+        && !parent.as_os_str().is_empty()
     {
-        candidates.push(parent.to_owned());
+        push_runtime(parent.to_owned());
     }
-    candidates.push(source_dir.to_owned());
-    candidates.into_iter().find(|dir| {
-        dir.join("mods").is_dir() || dir.join("plugins").is_dir() || dir.join("scripts").is_dir()
-    })
+    // 3. `source_dir` itself: either a runtime root, or a direct `mods`/`plugins`/`scripts` folder.
+    if has_mod_subdirs(source_dir) {
+        push_runtime(source_dir.to_owned());
+    } else if let Some(name) = source_dir.file_name().and_then(|n| n.to_str()) {
+        match name.to_ascii_lowercase().as_str() {
+            "mods" => push_folder(&mut seen_folders, &mut folders, "mods", source_dir.to_owned()),
+            "plugins" => push_folder(&mut seen_folders, &mut folders, "plugins", source_dir.to_owned()),
+            "scripts" => push_folder(&mut seen_folders, &mut folders, "scripts", source_dir.to_owned()),
+            _ => {}
+        }
+    }
+
+    ExternalModRoots {
+        folders,
+        runtime_roots,
+    }
 }
 
-fn count_external_mods(runtime_dir: &Path) -> usize {
+fn detect_external_runtime_dir(
+    source_dir: &Path,
+    cfg: Option<&Config>,
+    hints: &ExternalConfigHints,
+) -> Option<PathBuf> {
+    let roots = detect_external_mod_roots(source_dir, cfg, hints);
+    roots
+        .runtime_roots
+        .into_iter()
+        .next()
+        .or_else(|| roots.folders.into_iter().next().map(|(_, p)| p))
+}
+
+fn count_external_mods(roots: &ExternalModRoots) -> usize {
     let mut count = 0usize;
-    for (sub, exts) in [
-        ("mods", &["dll", "asi"][..]),
-        ("plugins", &["asi", "dll"][..]),
-        ("scripts", &["lua", "luau"][..]),
-    ] {
-        let dir = runtime_dir.join(sub);
+    for (sub, dir) in &roots.folders {
+        let exts: &[&str] = match *sub {
+            "mods" => &["dll", "asi"],
+            "plugins" => &["asi", "dll"],
+            "scripts" => &["lua", "luau"],
+            _ => continue,
+        };
         let Ok(entries) = fs::read_dir(dir) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
+            if path.is_dir() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !is_ignored_mod_subdir(&name) && (*sub == "scripts" || *sub == "plugins") {
+                    count += 1;
+                }
+                continue;
+            }
             if !path.is_file() {
                 continue;
             }
@@ -274,44 +449,116 @@ fn count_external_mods(runtime_dir: &Path) -> usize {
     count
 }
 
-fn copy_external_mods(src_runtime: &Path, dst_runtime: &Path) -> Result<(u64, usize)> {
+fn merge_load_order_file(src: &Path, dst: &Path) -> Result<bool> {
+    if !src.is_file() {
+        return Ok(false);
+    }
+    let incoming = fs::read_to_string(src).unwrap_or_default();
+    let existing = fs::read_to_string(dst).unwrap_or_default();
+    let mut seen: std::collections::HashSet<String> = existing
+        .lines()
+        .map(|l| l.trim().to_ascii_lowercase())
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with(';'))
+        .collect();
+    let mut added = Vec::new();
+    for line in incoming.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        if seen.insert(trimmed.to_ascii_lowercase()) {
+            added.push(trimmed);
+        }
+    }
+    if added.is_empty() && dst.is_file() {
+        return Ok(false);
+    }
+    let nl = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = existing;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    out.push_str(&added.join(nl));
+    if !added.is_empty() {
+        out.push_str(nl);
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(dst, out.as_bytes())?;
+    Ok(true)
+}
+
+fn merge_mods_ini_file(src: &Path, dst: &Path) -> Result<()> {
+    let incoming = fs::read_to_string(src).unwrap_or_default();
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if dst.is_file() {
+        let existing = fs::read_to_string(dst).unwrap_or_default();
+        let merged = crate::mods::merge_ini_preserving_existing(&existing, &incoming);
+        fs::write(dst, merged.as_bytes())?;
+    } else {
+        fs::write(dst, incoming.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn copy_external_mods(
+    roots: &ExternalModRoots,
+    dst_runtime: &Path,
+    dst_config: &Config,
+) -> Result<(u64, usize)> {
     let mut copied = 0u64;
     let mut patched = 0usize;
+    let native = crate::mods::native_mode(dst_config);
     let backup_dir = dst_runtime.join("mods").join("removed");
-    for (sub, exts) in [
-        ("mods", &["dll", "asi"][..]),
-        ("plugins", &["asi", "dll"][..]),
-        ("scripts", &["lua", "luau"][..]),
-    ] {
-        let src_sub = src_runtime.join(sub);
+
+    for (sub, src_sub) in &roots.folders {
         if !src_sub.is_dir() {
             continue;
         }
-        let dst_sub = dst_runtime.join(sub);
-        let Ok(entries) = fs::read_dir(&src_sub) else { continue };
+        let exts: &[&str] = match *sub {
+            "mods" => &["dll", "asi"],
+            "plugins" => &["asi", "dll"],
+            "scripts" => &["lua", "luau"],
+            _ => continue,
+        };
+        let dst_sub = if *sub == "mods" {
+            dst_runtime.join("mods")
+        } else {
+            crate::mods::host_folder(dst_runtime, sub, native)
+                .unwrap_or_else(|_| dst_runtime.join(sub))
+        };
+        let Ok(entries) = fs::read_dir(src_sub) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
             if path.is_dir() {
-                if sub == "mods" {
-                    let lower = name_str.to_ascii_lowercase();
-                    if lower == "disabled" || lower == "removed" || lower == "backup" {
-                        continue;
-                    }
-                    // Copy mod asset subdirectories (e.g. localization packs) without overwriting existing core files
-                    copied += copy_tree_clean(&path, &dst_sub.join(&name))?;
+                if is_ignored_mod_subdir(&name_str) {
+                    continue;
                 }
+                copied += copy_tree_clean(&path, &dst_sub.join(&name))?;
                 continue;
             }
             if !path.is_file() || is_core_mod_file(&name_str) {
                 continue;
             }
-            let ext_ok = path
+            if name_str.eq_ignore_ascii_case("load-order.txt") && *sub == "mods" {
+                if merge_load_order_file(&path, &dst_sub.join(&name))? {
+                    copied += 1;
+                }
+                continue;
+            }
+            let ext_lower = path
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| exts.iter().any(|want| e.eq_ignore_ascii_case(want)));
-            if !ext_ok {
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            let ok_code = exts.iter().any(|want| *want == ext_lower);
+            let ok_companion = is_companion_config_file(&ext_lower);
+            if !ok_code && !ok_companion {
                 continue;
             }
             fs::create_dir_all(&dst_sub)?;
@@ -326,22 +573,20 @@ fn copy_external_mods(src_runtime: &Path, dst_runtime: &Path) -> Result<(u64, us
             }
         }
     }
-    let src_mods_ini = src_runtime.join("mods.ini");
-    if src_mods_ini.is_file() {
-        let dst_mods_ini = dst_runtime.join("mods.ini");
-        let incoming = fs::read_to_string(&src_mods_ini).unwrap_or_default();
-        if dst_mods_ini.is_file() {
-            let existing = fs::read_to_string(&dst_mods_ini).unwrap_or_default();
-            let merged = crate::mods::merge_ini_preserving_existing(&existing, &incoming);
-            fs::write(&dst_mods_ini, merged.as_bytes())?;
-        } else {
-            fs::create_dir_all(dst_runtime)?;
-            fs::write(&dst_mods_ini, incoming.as_bytes())?;
-        }
-        copied += 1;
-        let native_dir = dst_runtime.join(crate::native::FOLDER);
-        if native_dir.is_dir() {
-            let _ = fs::copy(&dst_mods_ini, native_dir.join("mods.ini"));
+
+    for src_rt in &roots.runtime_roots {
+        for rel in ["mods.ini", "native/mods.ini"] {
+            let src_mods_ini = src_rt.join(rel);
+            if !src_mods_ini.is_file() {
+                continue;
+            }
+            let root_ini = dst_runtime.join("mods.ini");
+            merge_mods_ini_file(&src_mods_ini, &root_ini)?;
+            copied += 1;
+            let native_dir = dst_runtime.join(crate::native::FOLDER);
+            if native_dir.is_dir() {
+                merge_mods_ini_file(&root_ini, &native_dir.join("mods.ini"))?;
+            }
         }
     }
     Ok((copied, patched))
@@ -402,7 +647,7 @@ fn inspect_external_profile(
         };
     }
 
-    let (source_dir, data_dir, vodka_cfg) = resolve_vodka_layout(&candidate);
+    let (source_dir, data_dir, vodka_cfg, hints) = resolve_vodka_layout(&candidate);
     let current_base_c = canonical_or_owned(rs_base);
     let current_data_c = canonical_or_owned(rs_data_dir);
     let src_c = canonical_or_owned(&source_dir);
@@ -430,24 +675,27 @@ fn inspect_external_profile(
         }
     }
 
-    let bindings_path = locate_bindings_ini(&source_dir, &data_dir, vodka_cfg.as_ref());
+    let bindings_path = locate_bindings_ini(&source_dir, &data_dir, vodka_cfg.as_ref(), &hints);
     let has_bindings_ini = bindings_path.is_some();
-    let has_launcher_config = vodka_cfg.is_some();
-    let detected_game_dir = vodka_cfg
+    let has_launcher_config = vodka_cfg.is_some() || hints.game_dir.is_some() || hints.larp_exe.is_some() || hints.mods_dir.is_some();
+    let detected_game_dir = hints
+        .game_dir
         .as_ref()
-        .filter(|c| !c.paths.game_dir.as_os_str().is_empty())
-        .map(|c| c.paths.game_dir.to_string_lossy().into_owned());
-    let detected_cache_dir = vodka_cfg
+        .or_else(|| vodka_cfg.as_ref().map(|c| &c.paths.game_dir).filter(|p| !p.as_os_str().is_empty()))
+        .map(|p| p.to_string_lossy().into_owned());
+    let detected_cache_dir = hints
+        .cache_dir
         .as_ref()
-        .filter(|c| !c.paths.cache_dir.as_os_str().is_empty())
-        .map(|c| c.paths.cache_dir.to_string_lossy().into_owned());
+        .or_else(|| vodka_cfg.as_ref().map(|c| &c.paths.cache_dir).filter(|p| !p.as_os_str().is_empty()))
+        .map(|p| p.to_string_lossy().into_owned());
     let detected_options_summary = vodka_cfg
         .as_ref()
         .map(summarize_launch_options)
         .unwrap_or_default();
 
-    let runtime_dir = detect_external_runtime_dir(&source_dir, vodka_cfg.as_ref());
-    let mods_count = runtime_dir.as_deref().map_or(0, count_external_mods);
+    let mod_roots = detect_external_mod_roots(&source_dir, vodka_cfg.as_ref(), &hints);
+    let runtime_dir = detect_external_runtime_dir(&source_dir, vodka_cfg.as_ref(), &hints);
+    let mods_count = count_external_mods(&mod_roots);
 
     let found = !same_as_current
         && (save_files > 0 || has_settings_ini || has_bindings_ini || has_launcher_config || mods_count > 0);
@@ -624,7 +872,7 @@ fn import_from_external(
         current_config.paths.data_dir.clone()
     };
 
-    let (resolved_root, vodka_data_dir, vodka_cfg) = resolve_vodka_layout(source_dir);
+    let (resolved_root, vodka_data_dir, vodka_cfg, hints) = resolve_vodka_layout(source_dir);
     let current_base_c = canonical_or_owned(rs_base);
     let current_data_c = canonical_or_owned(&current_data_dir);
     let src_root_c = canonical_or_owned(&resolved_root);
@@ -683,7 +931,7 @@ fn import_from_external(
     // 3. Controls / keybinds (`bindings.ini`) — copied into R&S STUDIO's own profile folder
     // so R&S STUDIO never mutates VODKA's original bindings file.
     if options.bindings
-        && let Some(src_bindings) = locate_bindings_ini(&resolved_root, &vodka_data_dir, vodka_cfg.as_ref())
+        && let Some(src_bindings) = locate_bindings_ini(&resolved_root, &vodka_data_dir, vodka_cfg.as_ref(), &hints)
     {
         fs::create_dir_all(rs_base)?;
         let dst_bindings = rs_base.join("bindings.ini");
@@ -737,19 +985,23 @@ fn import_from_external(
     }
 
     // 5. External mods / plugins / scripts (excluding core engine binaries)
-    if options.mods
-        && let Some(src_runtime) = detect_external_runtime_dir(&resolved_root, vodka_cfg.as_ref())
-        && let Some(dst_runtime) = current_config.paths.larp_exe.parent()
-    {
-        let (mod_copied, mod_patched) = copy_external_mods(&src_runtime, dst_runtime)?;
-        if mod_copied > 0 {
-            files_copied += mod_copied;
-            let suffix = if mod_patched > 0 {
-                format!(" ({mod_copied} files, {mod_patched} ASI auto-patched)")
-            } else {
-                format!(" ({mod_copied} files)")
-            };
-            imported_sections.push(format!("Mods & scripts{suffix}"));
+    if options.mods {
+        let mod_roots = detect_external_mod_roots(&resolved_root, vodka_cfg.as_ref(), &hints);
+        let dst_runtime = crate::process::runtime_dir(&current_config.paths.larp_exe)
+            .ok()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| rs_base.to_owned());
+        if !mod_roots.folders.is_empty() || !mod_roots.runtime_roots.is_empty() {
+            let (mod_copied, mod_patched) = copy_external_mods(&mod_roots, &dst_runtime, &current_config)?;
+            if mod_copied > 0 {
+                files_copied += mod_copied;
+                let suffix = if mod_patched > 0 {
+                    format!(" ({mod_copied} files, {mod_patched} ASI auto-patched)")
+                } else {
+                    format!(" ({mod_copied} files)")
+                };
+                imported_sections.push(format!("Mods & scripts{suffix}"));
+            }
         }
     }
 
@@ -1149,5 +1401,73 @@ mod tests {
         let merged = fs::read_to_string(rs_base.join("mods.ini")).unwrap();
         assert!(merged.contains("other.mod = 1") && merged.contains("intimacy.enabled = 1"));
         assert_eq!(merged, fs::read_to_string(rs_base.join("native/mods.ini")).unwrap());
+    }
+
+    #[test]
+    fn vodka_transfer_keeps_vodka_carpacks_reads_mods_dir_and_copies_native_and_script_subdirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src_profile = tmp.path().join("app.skuza.vodka");
+        let src_runtime = tmp.path().join("vodka-continued");
+        let extra_mods = tmp.path().join("extra-mods");
+        fs::create_dir_all(src_runtime.join("mods")).unwrap();
+        fs::create_dir_all(src_runtime.join("native/plugins")).unwrap();
+        fs::create_dir_all(src_runtime.join("scripts/ExtendedShops")).unwrap();
+        fs::create_dir_all(&extra_mods).unwrap();
+        fs::write(src_runtime.join("mods/VODKA-CarPacks.dll"), b"MZcar").unwrap();
+        fs::write(src_runtime.join("mods/vodka.exe"), b"MZcore").unwrap();
+        fs::write(src_runtime.join("native/plugins/Custom.asi"), b"MZasi").unwrap();
+        fs::write(src_runtime.join("scripts/ExtendedShops/init.luau"), b"return {}").unwrap();
+        fs::write(src_runtime.join("scripts/ExtendedShops/config.json"), b"{\"ok\":true}").unwrap();
+        fs::write(src_runtime.join("mods.ini"), "car.pack = 1\n").unwrap();
+        fs::write(extra_mods.join("ExtraMod.dll"), b"MZextra").unwrap();
+        fs::create_dir_all(&src_profile).unwrap();
+        // Incompatible `launch.vsync` type forces strict Config deserialization to fail; hints must still succeed!
+        let foreign_json = serde_json::json!({
+            "paths": {
+                "larpExe": src_runtime.join("vodka-continued.exe"),
+                "modsDir": extra_mods
+            },
+            "launch": { "vsync": "incompatible-string" }
+        });
+        fs::write(src_profile.join("launcher-config.json"), serde_json::to_vec(&foreign_json).unwrap()).unwrap();
+
+        let rs_base = tmp.path().join("rs-target");
+        let rs_data = rs_base.join("data");
+        fs::create_dir_all(rs_base.join("native/plugins")).unwrap();
+        fs::create_dir_all(rs_base.join("native/scripts")).unwrap();
+        fs::create_dir_all(&rs_data).unwrap();
+        fs::write(rs_base.join("native/mods.ini"), "rs.custom = 1\n").unwrap();
+        let mut rs_cfg = Config::initial(&rs_base);
+        rs_cfg.paths.larp_exe = rs_base.join("rinphetamin.exe");
+        rs_cfg.paths.data_dir = rs_data.clone();
+        rs_cfg.launch.engine = crate::config::ENGINE_NATIVE.into();
+        rs_cfg.save(&rs_base).unwrap();
+
+        let preview = inspect_vodka_profile(&rs_base, &rs_data, Some(&src_profile));
+        assert!(preview.found);
+        assert_eq!(preview.mods_count, 4); // VODKA-CarPacks.dll + ExtraMod.dll + Custom.asi + ExtendedShops/
+
+        let report = import_from_vodka(
+            &rs_base,
+            rs_cfg,
+            &src_profile,
+            &VodkaImportOptions {
+                saves: false,
+                settings: false,
+                bindings: false,
+                launcher_options: false,
+                mods: true,
+            },
+        )
+        .unwrap();
+        assert!(report.files_copied >= 5);
+        assert!(rs_base.join("mods/VODKA-CarPacks.dll").is_file());
+        assert!(!rs_base.join("mods/vodka.exe").exists());
+        assert!(rs_base.join("mods/ExtraMod.dll").is_file());
+        assert!(rs_base.join("native/plugins/Custom.asi").is_file());
+        assert!(rs_base.join("native/scripts/ExtendedShops/init.luau").is_file());
+        assert!(rs_base.join("native/scripts/ExtendedShops/config.json").is_file());
+        let native_ini = fs::read_to_string(rs_base.join("native/mods.ini")).unwrap();
+        assert!(native_ini.contains("rs.custom = 1") && native_ini.contains("car.pack = 1"));
     }
 }

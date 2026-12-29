@@ -1916,6 +1916,30 @@ fn paint_advisor_card(
         y += line_h;
     }
 
+    // Concise non-blocking note when heavy user overrides are active in-game.
+    let mut active_notes: Vec<&str> = Vec::new();
+    if model.telemetry.rt_badge.as_deref() == Some("RR ON") {
+        active_notes.push("RR");
+    }
+    if let Some(fg) = model.telemetry.fg_badge.as_deref() {
+        if fg.contains("DLSS") && (fg.contains("3x") || fg.contains("4x")) {
+            active_notes.push("MFG");
+        }
+    }
+    if !active_notes.is_empty() && card.bottom() - 34.0 * s > y {
+        let note = draw_text!("Active: {} (no hard locks)", active_notes.join(" · "));
+        canvas.draw_text(
+            card.x + pad_x,
+            y + 2.0 * s,
+            FontStyle::Numeric,
+            9.5 * s,
+            rgba(p.warn, 220),
+            TextAlign::Left,
+            &note,
+        );
+        y += 14.0 * s;
+    }
+
     // Subtle GPU load meter bar along the bottom of the Advisor card when available.
     if let Some(busy) = model.telemetry.gpu_busy {
         let bar_y = card.bottom() - 18.0 * s;

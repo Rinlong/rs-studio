@@ -318,7 +318,7 @@ pub(crate) fn needs_reset() -> bool {
     }
     if state & WAITING != 0 {
         return match last_error() {
-            Some(NEED_RR) => rr_ready(),
+            Some(NEED_RR) => rr_ready() && crate::render::dlss::rr_confirmed(),
             Some(NEED_UPSCALER) => upscaler::who() != upscaler::Who::Own,
             _ => false,
         };

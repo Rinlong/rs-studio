@@ -743,6 +743,18 @@ fn prepare(
         Lane::Indirect if frame.params.bounces() => 3,
         Lane::Indirect => 1,
     };
+    let steady = {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = !std::env::var("LARP_PC_PT_STEADY_SAMPLES")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+            tracing::info!(steady = on, "PC renderer: PT steady samples (H3) configured (LARP_PC_PT_STEADY_SAMPLES=0 disables)");
+            on
+        })
+    };
+    if steady && shader < 4 {
+        words[23] |= camera::STEADY_SAMPLES;
+    }
     if matches!(shader, 0 | 3 | 7 | 8) {
         let meta = pool.slots.snapshot(v).unwrap_or_default();
         let hit = scene::select_hit_scene(hit).filter(|h| h.tlas_roots == s.roots && h.is_valid_for_probe());

@@ -1112,6 +1112,20 @@ unsafe fn try_arm_entry_gate(base: usize) -> bool {
     true
 }
 
+fn format_entry_log(base: usize, dll_dir: Option<&Path>, session: Option<&str>) -> String {
+    let dir_str = dll_dir
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "<unknown>".into());
+    match session.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => format!(
+            "R&S Studio VietHoa Loader by rinphetamin v1.0.0 entered at title base {base:#x} (session={id}, dll_dir={dir_str})"
+        ),
+        None => format!(
+            "R&S Studio VietHoa Loader by rinphetamin v1.0.0 entered at title base {base:#x} (dll_dir={dir_str})"
+        ),
+    }
+}
+
 unsafe fn install_viethoa_hooks(base: usize) -> Result<(), String> {
     if HOOKS_INSTALLED
         .compare_exchange(false, true, AcqRel, Acquire)
@@ -1122,13 +1136,8 @@ unsafe fn install_viethoa_hooks(base: usize) -> Result<(), String> {
 
     let dll_dir = dll_directory();
     init_logger(dll_dir.as_deref());
-    log_line(&format!(
-        "R&S Studio VietHoa Loader by rinphetamin v1.0.0 entered at title base {base:#x} (dll_dir={})",
-        dll_dir
-            .as_deref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "<unknown>".into())
-    ));
+    let session = std::env::var("RS_PLAY_SESSION").ok();
+    log_line(&format_entry_log(base, dll_dir.as_deref(), session.as_deref()));
 
     if std::env::var("LARP_VIETHOA")
         .is_ok_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
@@ -1550,5 +1559,13 @@ mod tests {
             let f: unsafe extern "system" fn(u32, u32) -> u32 = std::mem::transmute(page);
             assert_eq!(f(17, 25), 1042);
         }
+    }
+
+    #[test]
+    fn formats_entry_log_with_optional_session_tag() {
+        let with_id = format_entry_log(0x140000000, None, Some("deadbeef"));
+        assert!(with_id.contains("session=deadbeef"), "{with_id}");
+        let without_id = format_entry_log(0x140000000, None, Some("   "));
+        assert!(!without_id.contains("session="), "{without_id}");
     }
 }

@@ -73,10 +73,15 @@ import type {
   LiveTelemetry,
   LogFilter,
   LogLine,
+  LogReportPreview,
   MfgStatus,
   ModCoreRepairReport,
   ModList,
+  GameFolderConflictInfo,
+  AutoFixConflictReport,
+  ModPackagePreview,
   ModRow,
+  ProxyActionReport,
   NativeProgress,
   NativeState,
   Package,
@@ -90,6 +95,7 @@ import type {
   RuntimeProgress,
   SaveSource,
   SendLogReportResult,
+  SettingWarning,
   SetupCheck,
   SettingsTab,
   ShaderStats,
@@ -232,6 +238,7 @@ let logReportModalOpen = false
 let logReportSession: PlaySessionEnded | null = null
 let logReportSending = false
 let logReportResult: SendLogReportResult | null = null
+let logReportPreview: LogReportPreview | null = null
 let logReportRating = ''
 let logReportNote = ''
 
@@ -266,6 +273,20 @@ let modsBusy = false
 let modsRequest = 0
 /** A picked file that would replace an installed mod, waiting for confirmation. */
 let modReplace: string | undefined
+let pendingModPreview: { source: string; preview: ModPackagePreview } | undefined
+let lastModInstallUndoId: string | undefined
+let gameFolderConflict: GameFolderConflictInfo | null = null
+let autoFixConflictBusy = false
+
+function renderGameConflictBanner(): string {
+  if (!gameFolderConflict) return ''
+  return renderModsCallout(
+    'Phát hiện xung đột thư mục game (game_scarlett_master.exe).',
+    `${esc(gameFolderConflict.summary)} Đích xử lý: <code>${esc(gameFolderConflict.suggestedTarget)}</code>.`,
+    `<button type="button" class="btn sm primary" data-action="auto-fix-game-conflict" ${autoFixConflictBusy ? 'disabled' : ''}>${autoFixConflictBusy ? 'Đang tự động sửa…' : 'Tự động sửa ngay (1 bấm)'}</button>`,
+  )
+}
+let lastProxyUndoId: string | undefined
 let vietHoaStatus: VietHoaStatus | undefined
 let vietHoaBusy = false
 let activeProfileId: string | undefined
@@ -2316,10 +2337,58 @@ function syncAppHomeMode(): void {
   }
 }
 
+let settingWarnings: SettingWarning[] = []
+let settingsWarnReq = 0
+
+function renderSettingsWarningsBannerHtml(list: SettingWarning[] = settingWarnings): string {
+  if (!list.length) return ''
+  const hasDanger = list.some(w => w.severity === 'danger')
+  return `
+    <div class="rs-setting-warn-banner${hasDanger ? ' has-danger' : ''}" id="rs-setting-warn-banner" role="status">
+      <div class="rs-setting-warn-banner-title">Advisory · ${list.length} active override${list.length === 1 ? '' : 's'} (not locked)</div>
+      ${list
+        .map(w => {
+          const cls = w.severity === 'danger' ? ' is-danger' : w.severity === 'info' ? ' is-info' : ''
+          return `<div class="rs-setting-warn-item"><span class="rs-setting-warn-badge${cls}" data-no-i18n>${esc(w.key)}</span><span>${esc(w.message)}</span></div>`
+        })
+        .join('')}
+    </div>`
+}
+
+function syncSettingsWarningsDom(): void {
+  const html = renderSettingsWarningsBannerHtml()
+  for (const id of ['easy-warnings-slot', 'settings-warnings-slot']) {
+    const slot = el(id)
+    if (slot) slot.innerHTML = html
+  }
+}
+
+async function refreshSettingsWarnings(): Promise<void> {
+  if (!config?.paths?.dataDir) return
+  const req = ++settingsWarnReq
+  try {
+    const list = await invoke<SettingWarning[]>('audit_settings_warnings', {
+      dataDir: config.paths.dataDir,
+      resolution: config.launch.resolution || '1920x1080',
+    })
+    if (req !== settingsWarnReq) return
+    const prevCodes = new Set(settingWarnings.map(w => w.code))
+    settingWarnings = Array.isArray(list) ? list : []
+    syncSettingsWarningsDom()
+    const fresh = settingWarnings.find(w => !prevCodes.has(w.code) && w.severity !== 'info')
+    if (fresh) {
+      setNotice(`⚠ ${fresh.key}: ${fresh.message}`)
+    }
+  } catch {
+    // Non-fatal: keep previous warnings.
+  }
+}
+
 let vramEstimateReq = 0
 async function refreshEstimatedVram(): Promise<void> {
   if (!hardware || !config?.paths) return
   const req = ++vramEstimateReq
+  void refreshSettingsWarnings()
   try {
     const est = await invoke<number>('estimate_vram', { config, values })
     if (req !== vramEstimateReq || !hardware) return
@@ -2408,6 +2477,13 @@ function renderHardwareProfilesCard(): string {
       </section>`
 }
 
+function vietHoaLabel(vh?: VietHoaStatus): string {
+  if (vh?.repair) return 'VietHoa · Repair'
+  if (!vh?.installed) return 'Install VietHoa'
+  if (!vh.enabled) return 'VietHoa: Off'
+  return 'VietHoa · Enabled'
+}
+
 function renderVietHoaCard(): string {
   const vh = vietHoaStatus
   const countText = (vh?.stringCount ?? 579495).toLocaleString('en-US')
@@ -2415,17 +2491,21 @@ function renderVietHoaCard(): string {
   let sub = `Community Vietnamese pack · ${countText} lines with unified Jason & Lucia pronouns.`
   let actions = ''
   if (vh) {
-    if (vh.installed && vh.enabled) {
-      pill = '<span class="readiness-pill"><span class="dot ok"></span><span>Installed · Active</span></span>'
-      sub = `${vh.versionLabel} · ${countText} strings · ${vh.dtxCount} .dtx${vh.hasFont ? ' + Font' : ''}`
+    if (vh.repair) {
+      pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Repair needed</span></span>'
+      sub = vh.reason
+      actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>Repair VietHoa</button>`
+    } else if (vh.installed && vh.enabled) {
+      pill = '<span class="readiness-pill"><span class="dot ok"></span><span>Enabled for launch</span></span>'
+      sub = `${vh.versionLabel} · ${vh.dtxCount} DTX + font`
       actions = `
         <button type="button" class="btn sm" data-action="viethoa-toggle"${vietHoaBusy ? ' disabled' : ''}>Disable</button>
         <button type="button" class="btn sm ghost" data-action="viethoa-remove"${vietHoaBusy ? ' disabled' : ''}>Remove</button>`
     } else if (vh.installed && !vh.enabled) {
       pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Installed · Off</span></span>'
-      sub = `${vh.versionLabel} · Disabled for next launch.`
+      sub = `${vh.versionLabel} · ${vh.reason}`
       actions = `
-        <button type="button" class="btn sm primary" data-action="viethoa-toggle"${vietHoaBusy ? ' disabled' : ''}>Enable</button>
+        <button type="button" class="btn sm primary" data-action="viethoa-toggle"${vietHoaBusy || vh.dllEnabled ? ' disabled' : ''}>Enable</button>
         <button type="button" class="btn sm ghost" data-action="viethoa-remove"${vietHoaBusy ? ' disabled' : ''}>Remove</button>`
     } else if (vh.packageAvailable) {
       pill = '<span class="readiness-pill"><span class="dot live"></span><span>Ready · 1-Click</span></span>'
@@ -2437,7 +2517,13 @@ function renderVietHoaCard(): string {
       actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Downloading…' : 'Download & Install'}</span></button>`
     }
   }
+  if (vh?.enabled) {
+    const result = { confirmed: 'Text & font confirmed', unknown: 'Not confirmed', error: 'Load failed', partial: 'Partial evidence', ambiguous: 'Multiple loaders', missing: 'Data missing', disabled: 'Disabled' }
+    sub += ` · Last session: ${result[vh.sessionState] ?? result.unknown}`
+  }
+  if (vh?.alternate) sub += ' · CNF VietHoa detected. Enable only one translation in Mods.'
   return `
+      ${renderGameConflictBanner()}
       <section class="rs-viethoa-card ps5-vn-spotlight" aria-label="Vietnamese Localization">
         <div class="rs-viethoa-left">
           <div class="rs-viethoa-flag ps5-vn-flag-xl" aria-hidden="true">${VN_STAR_SVG}</div>
@@ -2460,7 +2546,7 @@ function updateTopVietHoaPill(): void {
   const active = Boolean(vh?.installed && vh?.enabled)
   const off = Boolean(vh?.installed && !vh?.enabled)
   pill.classList.toggle('is-active', active)
-  const full = active ? 'VietHoa: Active' : off ? 'VietHoa: Off' : 'VietHoa: Install'
+  const full = vietHoaLabel(vh)
   pill.title = full
   pill.setAttribute('aria-label', full)
   const dot = pill.querySelector<HTMLElement>('.ps5-vn-dot')
@@ -2476,7 +2562,8 @@ async function refreshVietHoa(): Promise<void> {
     updateTopVietHoaPill()
     if (tab === 'Play' || tab === 'Mods') renderPane()
   } catch {
-    // non-fatal before rinphetamin.exe is chosen
+    vietHoaStatus = undefined
+    updateTopVietHoaPill()
   }
 }
 
@@ -2488,7 +2575,7 @@ async function installVietHoa(): Promise<void> {
     vietHoaStatus = await invoke<VietHoaStatus>('install_viethoa', { config })
     updateTopVietHoaPill()
     await refreshMods()
-    setNotice('RSStudio-VietHoa installed and set to load first! Restart the game to enjoy.')
+    setNotice(vietHoaStatus.enabled ? 'VietHoa installed. Restart to verify text and font.' : vietHoaStatus.reason, !vietHoaStatus.enabled)
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -2502,11 +2589,11 @@ async function toggleVietHoa(): Promise<void> {
   vietHoaBusy = true
   renderPane()
   try {
-    const next = !vietHoaStatus.enabled
+    const next = !vietHoaStatus.dllEnabled
     vietHoaStatus = await invoke<VietHoaStatus>('toggle_viethoa', { config, enabled: next })
     updateTopVietHoaPill()
     await refreshMods()
-    setNotice(next ? 'VietHoa enabled for next launch.' : 'VietHoa disabled for next launch.')
+    setNotice(vietHoaStatus.enabled ? 'VietHoa enabled for next launch.' : vietHoaStatus.reason, next && !vietHoaStatus.enabled)
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -2652,15 +2739,30 @@ function renderNrLockCallout(): string {
 
 function renderModConflictCallout(): string {
   const conflicts = modList && !modList.allOff && !modList.envOff ? (modList.conflictingMods ?? []) : []
-  if (!conflicts.length) return ''
+  const proxies = modList?.proxyLocations ?? []
+  if (!conflicts.length && !proxies.length && !lastProxyUndoId) return ''
+  if (!conflicts.length && !proxies.length && lastProxyUndoId) {
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text"><strong>Graphics proxy DLLs disabled.</strong> Files were moved safely to <code>mods\\disabled-proxies</code>.</p>
+        </div>
+        <div class="callout-actions">
+          <button type="button" class="btn sm" data-action="restore-proxy-files"${modsBusy ? ' disabled' : ''}>Undo proxy disable</button>
+        </div>
+      </div>`
+  }
+  const items = Array.from(new Set([...proxies, ...conflicts]))
   return `
     <div class="callout" role="note">
       <div class="callout-body">
         <span class="callout-icon">${icons.info}</span>
-        <p class="callout-text"><strong>Conflicting graphics proxy mod detected:</strong> <code>${esc(conflicts.join(', '))}</code> conflicts with built-in Streamline, DLSS 5 (openNR), and DXGI hooks, causing frame stalls or crashes.</p>
+        <p class="callout-text"><strong>Possible graphics proxy conflict:</strong> <code>${esc(items.join(', '))}</code> may interfere with Streamline, DLSS 5 or DXGI. Move safely aside to compare (1-click Undo).</p>
       </div>
       <div class="callout-actions">
-        <button type="button" class="btn sm primary" data-action="disable-conflicting-mods"${modsBusy ? ' disabled' : ''}>Disable conflicting mods</button>
+        <button type="button" class="btn sm primary" data-action="disable-conflicting-mods"${modsBusy ? ' disabled' : ''}>Disable proxy DLLs</button>
+        ${lastProxyUndoId ? `<button type="button" class="btn sm" data-action="restore-proxy-files"${modsBusy ? ' disabled' : ''}>Undo proxy disable</button>` : ''}
       </div>
     </div>`
 }
@@ -2786,8 +2888,9 @@ function renderEasyHome(): string {
     {
       value: 'native',
       label: 'Native',
-      disabled: nativeBlocked,
-      title: nativeBlocked ? 'Requires 12 GB+ VRAM (Series X profile).' : 'Full native resolution (DLAA / Native AA).',
+      title: nativeBlocked
+        ? 'High VRAM demand (12 GB+ recommended) — allowed with live warning.'
+        : 'Full native resolution (DLAA / Native AA).',
     },
   ]
   const qualityPills = qualityChoices
@@ -2832,15 +2935,12 @@ function renderEasyHome(): string {
         : `${enabledMods} active mod${enabledMods === 1 ? '' : 's'}`
   const vh = vietHoaStatus
   const vhActive = Boolean(vh?.installed && vh?.enabled)
-  const vhBtnLabel = vh?.installed
-    ? vhActive
-      ? 'VietHoa: Active'
-      : 'VietHoa: Off'
-    : 'Install VietHoa'
+  const vhBtnLabel = vietHoaLabel(vh)
   const vhAction = vh?.installed ? 'viethoa-toggle' : 'viethoa-install'
   const locked = config.launch.coreLock !== false
 
   return `
+    <div id="easy-warnings-slot">${renderSettingsWarningsBannerHtml()}</div>
     <div class="easy-dashboard">
       <div class="easy-grid-top">
         <article class="easy-card easy-card-pc">
@@ -2919,14 +3019,14 @@ function renderEasyHome(): string {
           <span class="easy-mod-icon">${icons.mods}</span>
           <div class="easy-mod-copy">
             <strong>Mods &amp; VietHoa</strong>
-            <span>${esc(modLabel)} · ${vhActive ? 'Vietnamese active' : vh?.installed ? 'Vietnamese installed (off)' : 'Supports .zip, .dll, .asi, .lua'}</span>
+            <span>${esc(modLabel)} · ${vhActive ? 'Vietnamese enabled' : vh?.installed ? 'Vietnamese installed (off)' : 'Supports .zip, .dll, .asi, .lua'}</span>
           </div>
         </div>
         <div class="easy-mod-actions">
           <button type="button" class="btn sm" data-action="open-migrate-modal">
             ${icons.download}<span>Transfer Data &amp; Mods</span>
           </button>
-          <button type="button" class="btn sm" data-action="${vhAction}"${vietHoaBusy ? ' disabled' : ''}>
+          <button type="button" class="btn sm" data-action="${vhAction}"${vietHoaBusy || (vh?.installed && vh.dllEnabled && !vh.enabled) ? ' disabled' : ''}>
             <span>${esc(vhBtnLabel)}</span>
           </button>
           <button type="button" class="btn sm primary" data-action="mods-add">
@@ -4339,9 +4439,9 @@ function renderCoreLockSection(): string {
         <div class="setting-info">
           <div class="setting-label-row">
             <span class="setting-label">Core Optimization Lock</span>
-            <span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'LOCKED · ON' : 'UNLOCKED'}</span>
+            <span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'DEFAULTS + GUARDS ON' : 'UNLOCKED'}</span>
           </div>
-          <p class="setting-desc">Protects pre-launch VRAM budgets (especially 6–8 GB laptops), auto-heals legacy/unsafe settings.ini keys, and prevents 0x887A0006 GPU hangs.</p>
+          <p class="setting-desc">Applies hardware-tuned startup defaults, blocks only hard-crash mismatches (e.g. DLSS on non-RTX, Frame Warp + FG), and shows live non-blocking warnings when you raise quality above your GPU tier. RTX 30 SM86 INT8 FG is allowed.</p>
         </div>
         <div class="setting-control-cell">
           ${
@@ -4375,6 +4475,7 @@ function renderSettings(): string {
         ${renderShareSettings()}
       </aside>
       <div class="ps5-settings-panel">
+        <div id="settings-warnings-slot">${renderSettingsWarningsBannerHtml()}</div>
         <div class="ps5-settings-head">
           <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>Auto-saved</span></span>
           <button type="button" class="link-btn quiet" id="reset-tab-btn" data-action="reset-tab">
@@ -5089,8 +5190,30 @@ function renderMods(): string {
         'Mods are native code with full access to your PC.',
         'Supports .dll, .asi, .lua/.luau, .dgtex & VODKA .zip packs with automatic Classic+Native ASI compatibility patching.',
       )}
+      ${list?.hostLocations?.length ? renderModsCallout('Mod folders', list.hostLocations.map((path,n) =>
+        `<button type="button" class="btn sm ghost" data-action="open-host-${n}">${esc(path)}</button>`).join(' ')) : ''}
+      ${lastModInstallUndoId ? renderModsCallout(
+        'Last mod install can be undone.',
+        'Restores backed-up files and removes newly added files from that package.',
+        `<button type="button" class="btn sm" data-action="mods-undo-install" ${locked ? 'disabled' : ''}>Undo last install</button>`,
+      ) : ''}
       ${list?.envOff ? renderModsCallout('LARP_NO_MODS=1 is set.', 'No mod loads until you remove that environment variable and restart the launcher.') : ''}
-      ${list?.gameFolder ? renderModsCallout('Read only.', 'rinphetamin.exe is inside the game folder, where R&S Studio never writes. Move rinphetamin.exe out of it to manage mods here.') : ''}
+      ${list?.gameFolder ? (gameFolderConflict ? renderGameConflictBanner() : renderModsCallout('Read only.', 'rinphetamin.exe is inside the game folder, where R&S Studio never writes. Move the entire launcher folder outside the game directory.')) : ''}
+      ${pendingModPreview ? (() => {
+        const pv = pendingModPreview.preview
+        const deps = pv.dependencies.length ? ` · Requires: ${esc(pv.dependencies.join(', '))}` : ''
+        const skip = pv.skipped.length ? ` · Skipped: ${pv.skipped.length}` : ''
+        const conflict = pv.conflicts.length ? ` · Duplicates: ${esc(pv.conflicts.slice(0, 4).join(', '))}` : ''
+        const dests = pv.items.slice(0, 8).map(i => `<code>${esc(i.destination)}</code> (${esc(i.action)})`).join(', ')
+        const more = pv.items.length > 8 ? ` (+${pv.items.length - 8} more)` : ''
+        return renderModsCallout(
+          `Preview install: ${esc(pv.sourceName)} (${esc(pv.targetMode)})`,
+          `${pv.items.length} file(s): ${dests}${more}${deps}${skip}${conflict}`,
+          `<button type="button" class="btn sm primary" data-action="mods-preview-install" ${locked ? 'disabled' : ''}>Install (keep existing)</button>
+           ${pv.conflicts.length ? `<button type="button" class="btn sm" data-action="mods-preview-replace" ${locked ? 'disabled' : ''}>Install &amp; replace</button>` : ''}
+           <button type="button" class="btn sm ghost" data-action="mods-preview-cancel">Cancel</button>`,
+        )
+      })() : ''}
       ${modReplace ? renderModsCallout(
         `${esc(baseName(modReplace))} is already installed.`,
         'Replace it? The old copy is moved to mods\\removed.',
@@ -5113,6 +5236,7 @@ async function refreshMods(): Promise<void> {
     if (request !== modsRequest) return
     modList = next
     modsError = undefined
+    gameFolderConflict = await invoke<GameFolderConflictInfo | null>('diagnose_game_folder_conflict', { config }).catch(() => null)
   } catch (error) {
     if (request !== modsRequest) return
     modList = undefined
@@ -5149,6 +5273,7 @@ async function changeMods(command: string, args: Record<string, unknown>): Promi
 
 async function addMod(source: string, overwrite: boolean): Promise<void> {
   modReplace = undefined
+  pendingModPreview = undefined
   if (modsBusy) return
   modsBusy = true
   const request = ++modsRequest
@@ -5157,16 +5282,29 @@ async function addMod(source: string, overwrite: boolean): Promise<void> {
     if (request === modsRequest) {
       modList = report.list
       modsError = undefined
+      lastModInstallUndoId = report.undoId ?? undefined
     }
     const patchNote = report.patchedAsi.length
       ? ` · Auto-patched ${report.patchedAsi.length} ASI (${report.patchedAsi.join(', ')})`
       : ''
-    setNotice(`Installed ${report.installedFiles.length} file(s) from ${baseName(source)}${patchNote}.`)
+    const skipped = report.skipped.length ? ` · Skipped ${report.skipped.length}: ${report.skipped.slice(0, 3).join(', ')}` : ''
+    setNotice(`Installed ${report.installedFiles.length} file(s) from ${baseName(source)}${patchNote}.${skipped}`)
   } catch (error) {
     setNotice(error, true)
   } finally {
     modsBusy = false
     if (tab === 'Mods') renderPane()
+  }
+}
+
+async function previewAndStageMod(source: string): Promise<void> {
+  try {
+    const preview = await invoke<ModPackagePreview>('preview_mod_package', { config, source })
+    pendingModPreview = { source, preview }
+    modReplace = undefined
+    if (tab === 'Mods') renderPane()
+  } catch (error) {
+    setNotice(error, true)
   }
 }
 
@@ -5208,13 +5346,7 @@ async function pickMod(): Promise<void> {
     filters: [{ name: 'Mods & Packs', extensions: ['dll', 'asi', 'zip', 'lua', 'luau', 'dgtex'] }],
   })
   if (typeof chosen !== 'string') return
-  const name = baseName(chosen).toLowerCase()
-  if ((name.endsWith('.dll') || name.endsWith('.asi')) && modList?.mods.some(mod => mod.name.toLowerCase() === name)) {
-    modReplace = chosen
-    renderPane()
-    return
-  }
-  await addMod(chosen, true)
+  await previewAndStageMod(chosen)
 }
 
 /* ============================================================================
@@ -6641,6 +6773,52 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       modReplace = undefined
       renderPane()
       break
+    case 'mods-preview-install':
+      if (pendingModPreview) await addMod(pendingModPreview.source, false)
+      break
+    case 'mods-preview-replace':
+      if (pendingModPreview) await addMod(pendingModPreview.source, true)
+      break
+    case 'mods-preview-cancel':
+      pendingModPreview = undefined
+      renderPane()
+      break
+    case 'auto-fix-game-conflict': {
+      if (autoFixConflictBusy) break
+      autoFixConflictBusy = true
+      renderPane()
+      try {
+        const report = await invoke<AutoFixConflictReport>('auto_fix_game_folder_conflict', { config })
+        setNotice(report.summary)
+        if (!report.relaunchRequired) {
+          gameFolderConflict = null
+          await Promise.all([refreshMods(), refreshVietHoa(), refreshReady()])
+        }
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        autoFixConflictBusy = false
+        renderPane()
+      }
+      break
+    }
+    case 'mods-undo-install': {
+      const undoId = lastModInstallUndoId
+      if (!undoId || modsBusy) break
+      modsBusy = true
+      try {
+        const next = await invoke<ModList>('undo_mod_install', { config, undoId })
+        modList = next
+        lastModInstallUndoId = undefined
+        setNotice('Undid last mod install and restored backups.')
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        modsBusy = false
+        if (tab === 'Mods') renderPane()
+      }
+      break
+    }
     case 'mods-folder':
       await invoke('open_mods_folder', { config })
       break
@@ -7036,33 +7214,53 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
+    case 'open-host-0':
+    case 'open-host-1':
+    case 'open-host-2':
+      await invoke('open_mods_folder', { config, category: ['plugins', 'scripts', 'profiles'][Number(name.slice(-1))] })
+      break
     case 'disable-conflicting-mods': {
-      const names = [...(modList?.conflictingMods ?? [])]
-      if (!names.length || modsBusy) break
+      if (modsBusy) break
       modsBusy = true
       const request = ++modsRequest
-      const disabled: string[] = []
-      let failed = false
       if (tab === 'Play' || tab === 'Mods') renderPane()
       try {
-        for (const modName of names) {
-          const next = await invoke<ModList>('set_mod_enabled', { config, name: modName, enabled: false })
-          disabled.push(modName)
-          if (request === modsRequest) {
-            modList = next
-            modsError = undefined
-          }
+        const report = await invoke<ProxyActionReport>('disable_proxy_files', { config })
+        if (request === modsRequest) {
+          modList = report.list
+          modsError = undefined
+        }
+        if (report.moved.length) {
+          lastProxyUndoId = report.undoId
+          setNotice(`Disabled proxy DLL(s): ${report.moved.join(', ')}. Use Undo to restore.`)
+        } else {
+          setNotice('No proxy DLL files found on disk.')
         }
       } catch (error) {
-        failed = true
         setNotice(error, true)
+        await refreshMods()
       } finally {
         modsBusy = false
+        if (tab === 'Play' || tab === 'Mods') renderPane()
       }
-      if (failed) await refreshMods()
+      break
+    }
+    case 'restore-proxy-files': {
+      const undoId = lastProxyUndoId
+      if (!undoId || modsBusy) break
+      modsBusy = true
       if (tab === 'Play' || tab === 'Mods') renderPane()
-      if (!failed && disabled.length) {
-        setNotice(`Disabled conflicting graphics mod(s): ${disabled.join(', ')}`)
+      try {
+        const report = await invoke<ProxyActionReport>('restore_proxy_files', { config, undoId })
+        modList = report.list
+        lastProxyUndoId = undefined
+        setNotice(`Restored proxy DLL(s): ${report.moved.join(', ')}`)
+      } catch (error) {
+        setNotice(error, true)
+        await refreshMods()
+      } finally {
+        modsBusy = false
+        if (tab === 'Play' || tab === 'Mods') renderPane()
       }
       break
     }
@@ -7237,6 +7435,20 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       } finally {
         vodkaImporting = false
         syncMigrateViews()
+      }
+      break
+    }
+    case 'toggle-sidebar': {
+      const frame = el('app-frame')
+      if (!frame) break
+      const next = frame.dataset.sidebarCollapsed !== 'true'
+      frame.dataset.sidebarCollapsed = String(next)
+      const btn = el('collapse-btn')
+      btn?.setAttribute('aria-expanded', String(!next))
+      try {
+        window.localStorage.setItem('rs-sidebar-collapsed', next ? '1' : '0')
+      } catch {
+        // ignore storage errors
       }
       break
     }
@@ -7877,10 +8089,22 @@ function openLogReportModal(session: PlaySessionEnded): void {
   logReportSession = session
   logReportSending = false
   logReportResult = null
+  logReportPreview = null
   logReportRating = session.failed ? 'crash' : ''
   logReportNote = ''
   logReportModalOpen = true
   drawLogReportModal()
+  void invoke<LogReportPreview>('preview_dev_logs', {
+    failed: session.failed,
+    exitMessage: session.message || '',
+  })
+    .then(preview => {
+      if (logReportModalOpen && logReportSession === session) {
+        logReportPreview = preview
+        drawLogReportModal()
+      }
+    })
+    .catch(() => {})
 }
 
 function drawLogReportModal(): void {
@@ -7972,6 +8196,15 @@ function drawLogReportModal(): void {
       ${shieldCheckSvg}
       <span>100% Private · Zero personal information is ever exposed</span>
     </div>
+    ${logReportPreview ? `<details class="rs-log-preview">
+      <summary>Preview report contents before sending (${esc(logReportPreview.archiveName)})</summary>
+      <div class="rs-log-preview-body" data-no-i18n>
+        <div>Session: <code>${esc(logReportPreview.sessionId)}</code> · Engine: <code>${esc(logReportPreview.engine)}</code></div>
+        <div>FPS: ${esc(logReportPreview.perfSummary)}</div>
+        <div>Files: ${esc(logReportPreview.files.join(', '))}</div>
+        <pre>${esc(logReportPreview.sessionStatus.trim())}</pre>
+      </div>
+    </details>` : ''}
     ${bodyHtml}`
 
   translateDom(modal)
@@ -8745,6 +8978,12 @@ function setDonateQrOpen(openState: boolean): void {
 
 function mountShell(): void {
   const verShort = shortVer(boot?.appVersion || packageVersion)
+  let sidebarCollapsed = false
+  try {
+    sidebarCollapsed = window.localStorage.getItem('rs-sidebar-collapsed') === '1'
+  } catch {
+    sidebarCollapsed = false
+  }
   const tileMeta: { id: Tab; shortLabel: string; icon: string }[] = [
     { id: 'Setup', shortLabel: 'Optimize', icon: icons.setup },
     { id: 'Settings', shortLabel: 'Settings', icon: icons.settings },
@@ -8753,177 +8992,203 @@ function mountShell(): void {
     { id: 'Console', shortLabel: 'Log', icon: icons.console },
   ]
   app.innerHTML = `
-    <div class="app-frame studio-shell rs-ps5e-shell" id="app-frame" data-tab="${tab}" data-home-mode="${currentHomeMode()}">
-      <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
-      <div class="ps5-ambient-stage" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
-
-      <!-- Top PS5 Pro System Bar -->
-      <header class="ps5-sysbar" data-tauri-drag-region>
-        <div class="ps5-sys-tabs" data-tauri-drag-region>
-          <button type="button" class="ps5-sys-tab" id="ps5-sys-games" data-tab="Play" aria-pressed="${tab === 'Play'}">Games</button>
-          <button type="button" class="ps5-sys-tab" id="ps5-sys-tools" data-tab="Setup" aria-pressed="${tab !== 'Play'}">Tools</button>
-          <div class="ps5-mode-switch ps5-sys-mode-switch" role="tablist" aria-label="Interface mode">
-            <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'easy' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'easy'}" data-home-mode="easy"><span>Simple</span></button>
-            <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'advanced' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'advanced'}" data-home-mode="advanced"><span>Advanced</span></button>
+    <div class="app-frame studio-shell rs-ps5e-shell rs-graphite-shell" id="app-frame" data-tab="${tab}" data-home-mode="${currentHomeMode()}" data-sidebar-collapsed="${sidebarCollapsed}">
+      <!-- Collapsible Left Sidebar (Neo-Graphite v1.0) -->
+      <aside class="rs-sidebar" aria-label="R&S Studio navigation">
+        <div class="rs-brand-lockup">
+          <div class="rs-brand-mark-wrap">
+            <img src="${rsMarkUrl}" alt="R&amp;S Studio" draggable="false" />
+          </div>
+          <div class="rs-brand-text">
+            <span class="rs-brand-name" data-no-i18n>R&amp;S Studio</span>
+            <span class="rs-brand-meta" data-no-i18n>v${esc(verShort)} · NATIVE PC</span>
           </div>
         </div>
 
-        <div class="ps5-sys-right">
-          <div class="rs-top-lang-wrap" id="rs-top-lang-wrap" title="Language">
-            <button type="button" class="rs-top-lang-badge" data-action="open-language-picker" title="Language" aria-label="Language">
-              <svg class="rs-top-lang-globe" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-              <span class="rs-top-lang-tag">Language</span>
-            </button>
-            <select class="rs-top-lang-select" id="rs-top-lang-select" data-language aria-label="Language">
-              ${LAUNCHER_LANGUAGES.map(([value, name]) => `<option value="${value}"${value === getLanguagePreference() ? ' selected' : ''}${value === 'auto' ? '' : ' data-no-i18n'}>${esc(name)}</option>`).join('')}
-            </select>
-            <span class="rs-top-lang-chevron" aria-hidden="true">
-              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4 4 4-4"/></svg>
+        <nav class="ps5-squircle-bar rs-side-nav" role="tablist" aria-orientation="vertical" aria-label="Primary views">
+          <button type="button" class="ps5-tile is-game" id="tab-Play" role="tab" data-tab="Play" aria-controls="pane" aria-selected="${tab === 'Play'}" title="Grand Theft Auto VI">
+            <span class="ps5-tile-inner">
+              <img id="ps5-tile-game-img" src="${rsMarkUrl}" class="is-fallback" alt="GTA VI" draggable="false" />
+              <span class="ps5-tile-lbl">Play</span>
             </span>
-          </div>
-          <button type="button" class="rs-top-icon-btn rs-discord-btn" id="rs-discord-pill" data-action="open-link" data-link="discord-invite" title="Discord Community" aria-label="Discord Community">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-            <span class="dot warn"></span>
           </button>
-          <button type="button" class="rs-top-icon-btn" data-action="open-palette" title="Palette Studio" aria-label="Palette Studio">
-            ${icons.palette}
+
+          <button type="button" class="ps5-tile is-vn" id="top-viethoa-pill" data-action="viethoa-jump" title="VietHoa: Install" aria-label="VietHoa: Install">
+            <span class="ps5-tile-inner">
+              <span class="ps5-vn-dot" hidden></span>
+              <span class="ps5-vn-star-box">${VN_STAR_SM_SVG}</span>
+              <span class="ps5-tile-lbl">VietHoa</span>
+            </span>
           </button>
-          <button type="button" class="ps5-donate-btn" id="ps5-donate-btn" data-action="open-donate" title="Support R&S Studio" aria-label="Support R&S Studio">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-            <span>Support</span>
-          </button>
-          <span class="ps5-clock" id="ps5-clock" data-no-i18n>--:--</span>
-          <div class="win-controls" aria-label="Window controls">
-            <button type="button" class="win-btn" data-action="win-min" title="Minimize" aria-label="Minimize window">${icons.winMin}</button>
-            <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="Maximize" aria-label="Maximize window">${icons.winMax}</button>
-            <button type="button" class="win-btn close" data-action="win-close" title="Close" aria-label="Close window">${icons.winClose}</button>
-          </div>
-        </div>
-      </header>
 
-      <!-- PS5 Squircle Tile Carousel -->
-      <nav class="ps5-squircle-bar" role="tablist" aria-orientation="horizontal" aria-label="Primary views">
-        <button type="button" class="ps5-tile is-game" id="tab-Play" role="tab" data-tab="Play" aria-controls="pane" aria-selected="${tab === 'Play'}" title="Grand Theft Auto VI">
-          <span class="ps5-tile-inner">
-            <img id="ps5-tile-game-img" src="${rsMarkUrl}" class="is-fallback" alt="GTA VI" draggable="false" />
-          </span>
-        </button>
+          ${tileMeta
+            .map(
+              item => `
+              <button type="button" class="ps5-tile" id="tab-${item.id}" role="tab" data-tab="${item.id}" aria-controls="pane" aria-selected="${tab === item.id}">
+                <span class="ps5-tile-inner">
+                  ${item.icon}
+                  <span class="ps5-tile-lbl">${item.shortLabel}</span>
+                  ${item.id === 'Setup' ? '<span class="ps5-badge is-blue" id="nav-badge-setup" hidden>0</span>' : ''}
+                  ${item.id === 'Runtimes' ? '<span class="ps5-badge" id="nav-badge-runtimes" hidden>0</span>' : ''}
+                  ${item.id === 'Mods' ? '<span class="ps5-badge" id="nav-badge-mods" hidden>0</span>' : ''}
+                  ${item.id === 'Console' ? '<span class="dot live ps5-console-dot" id="nav-dot-console" hidden></span>' : ''}
+                </span>
+              </button>`,
+            )
+            .join('')}
+        </nav>
 
-        <button type="button" class="ps5-tile is-vn" id="top-viethoa-pill" data-action="viethoa-jump" title="VietHoa: Install" aria-label="VietHoa: Install">
-          <span class="ps5-tile-inner">
-            <span class="ps5-vn-dot" hidden></span>
-            <span class="ps5-vn-star-box">${VN_STAR_SM_SVG}</span>
-            <span class="ps5-tile-lbl">VietHoa</span>
-          </span>
-        </button>
-
-        ${tileMeta
-          .map(
-            item => `
-            <button type="button" class="ps5-tile" id="tab-${item.id}" role="tab" data-tab="${item.id}" aria-controls="pane" aria-selected="${tab === item.id}">
-              <span class="ps5-tile-inner">
-                ${item.id === 'Setup' ? '<span class="ps5-badge is-blue" id="nav-badge-setup" hidden>0</span>' : ''}
-                ${item.id === 'Runtimes' ? '<span class="ps5-badge" id="nav-badge-runtimes" hidden>0</span>' : ''}
-                ${item.id === 'Mods' ? '<span class="ps5-badge" id="nav-badge-mods" hidden>0</span>' : ''}
-                ${item.id === 'Console' ? '<span class="dot live ps5-console-dot" id="nav-dot-console" hidden></span>' : ''}
-                ${item.icon}
-                <span class="ps5-tile-lbl">${item.shortLabel}</span>
-              </span>
-            </button>`,
-          )
-          .join('')}
-
-        <div class="ps5-squircle-right">
+        <div class="rs-sidebar-foot">
           <button type="button" class="ps5-quick-play" id="ps5-quick-play" data-action="topbar-launch">
-            ${icons.play}<span>Play game</span>
+            ${icons.play}<span class="rs-quick-play-label">Play game</span>
           </button>
-          <button type="button" class="ps5-brand-pill" id="rail-update-btn" data-action="check-update" title="R&S Studio by rinphetamin">
-            <img src="${rsMarkUrl}" alt="RS" draggable="false" />
-            <strong data-no-i18n>R&amp;S STUDIO</strong>
-            <span class="rail-update-ver" data-no-i18n>v${esc(verShort)}</span>
-          </button>
+          <div class="rs-sidebar-foot-row">
+            <button type="button" class="rs-collapse-btn" id="collapse-btn" data-action="toggle-sidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="${!sidebarCollapsed}">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/><line x1="6" y1="6" x2="6" y2="18"/></svg>
+            </button>
+            <button type="button" class="rs-replay-btn rs-side-foot-extra" id="replay-intro-btn" data-action="replay-intro" title="Replay 3D Intro" aria-label="Replay 3D Intro">▶</button>
+            <button type="button" class="ps5-brand-pill rs-side-foot-extra" id="rail-update-btn" data-action="check-update" title="R&S Studio by rinphetamin">
+              <strong data-no-i18n>R&amp;S</strong>
+              <span class="rail-update-ver" data-no-i18n>v${esc(verShort)}</span>
+            </button>
+          </div>
         </div>
-      </nav>
+      </aside>
 
-      <div class="workspace">
-        <main class="canvas" id="canvas">
-          <div class="canvas-inner">
-            <!-- Play Hub Hero (Visible on Play Tab) -->
-            <section class="ps5-hub-hero" id="ps5-hub-hero" aria-label="R&S Studio Game Hub">
-              <div class="ps5-art-window" aria-hidden="true"></div>
-              <div class="ps5-hub-row">
-                <div class="ps5-hub-left">
-                  <div class="ps5-hub-badges">
-                    <span class="ps5pro-badge" data-no-i18n><span class="p1">PS5 PRO</span><span class="p2">ENHANCED</span></span>
-                    <span class="ps5-ver-chip" data-no-i18n>R&amp;S STUDIO v${esc(verShort)} · by rinphetamin</span>
-                    <button type="button" class="ps5-status-inline" data-action="rail-status" title="Open Console / Show details">
-                      <span class="dot" id="rail-status-dot"></span>
-                      <span class="rail-status-text" id="rail-status-text" aria-live="polite">Initializing…</span>
-                      <span class="live-chip" id="topbar-live-chip" hidden>
-                        <span class="dot live"></span>
-                        <span class="live-chip-label" id="topbar-live-label"></span>
-                      </span>
-                    </button>
-                  </div>
-                  <h1 class="ps5-hub-title" id="topbar-title" data-no-i18n>Grand Theft Auto VI</h1>
-                  <div class="ps5-cta-row">
-                    <div class="ps5-play-ring">
-                      <button type="button" class="btn primary btn-launch ps5-play-pill" id="topbar-launch" data-action="topbar-launch">
-                        ${icons.play}<span>Play game</span>
+      <!-- Right Full-Bleed Stage -->
+      <div class="rs-stage">
+        <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
+        <div class="ps5-ambient-stage" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
+        <div class="rs-stage-scrim" aria-hidden="true"></div>
+        <span class="reticle tl" aria-hidden="true"></span>
+        <span class="reticle tr" aria-hidden="true"></span>
+        <span class="reticle bl" aria-hidden="true"></span>
+        <span class="reticle br" aria-hidden="true"></span>
+
+        <!-- Floating Topbar -->
+        <header class="ps5-sysbar" data-tauri-drag-region>
+          <div class="ps5-sys-tabs" data-tauri-drag-region>
+            <button type="button" class="ps5-sys-tab" id="ps5-sys-games" data-tab="Play" aria-pressed="${tab === 'Play'}">Games</button>
+            <button type="button" class="ps5-sys-tab" id="ps5-sys-tools" data-tab="Setup" aria-pressed="${tab !== 'Play'}">Tools</button>
+            <div class="ps5-mode-switch ps5-sys-mode-switch" role="tablist" aria-label="Interface mode">
+              <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'easy' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'easy'}" data-home-mode="easy"><span>Simple</span></button>
+              <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'advanced' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'advanced'}" data-home-mode="advanced"><span>Advanced</span></button>
+            </div>
+          </div>
+
+          <div class="ps5-sys-right">
+            <div class="rs-top-lang-wrap" id="rs-top-lang-wrap" title="Language">
+              <button type="button" class="rs-top-lang-badge" data-action="open-language-picker" title="Language" aria-label="Language">
+                <svg class="rs-top-lang-globe" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span class="rs-top-lang-tag">Language</span>
+              </button>
+              <select class="rs-top-lang-select" id="rs-top-lang-select" data-language aria-label="Language">
+                ${LAUNCHER_LANGUAGES.map(([value, name]) => `<option value="${value}"${value === getLanguagePreference() ? ' selected' : ''}${value === 'auto' ? '' : ' data-no-i18n'}>${esc(name)}</option>`).join('')}
+              </select>
+              <span class="rs-top-lang-chevron" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4 4 4-4"/></svg>
+              </span>
+            </div>
+            <button type="button" class="rs-top-icon-btn rs-discord-btn" id="rs-discord-pill" data-action="open-link" data-link="discord-invite" title="Discord Community" aria-label="Discord Community">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+              <span class="dot warn"></span>
+            </button>
+            <button type="button" class="rs-top-icon-btn" data-action="open-palette" title="Palette Studio" aria-label="Palette Studio">
+              ${icons.palette}
+            </button>
+            <button type="button" class="ps5-donate-btn" id="ps5-donate-btn" data-action="open-donate" title="Support R&S Studio" aria-label="Support R&S Studio">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+              <span>Support</span>
+            </button>
+            <span class="ps5-clock" id="ps5-clock" data-no-i18n>--:--</span>
+            <div class="win-controls" aria-label="Window controls">
+              <button type="button" class="win-btn" data-action="win-min" title="Minimize" aria-label="Minimize window">${icons.winMin}</button>
+              <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="Maximize" aria-label="Maximize window">${icons.winMax}</button>
+              <button type="button" class="win-btn close" data-action="win-close" title="Close" aria-label="Close window">${icons.winClose}</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="workspace">
+          <main class="canvas" id="canvas">
+            <div class="canvas-inner">
+              <!-- Play Hub Hero (Visible on Play Tab) -->
+              <section class="ps5-hub-hero" id="ps5-hub-hero" aria-label="R&S Studio Game Hub">
+                <div class="ps5-art-window" aria-hidden="true"></div>
+                <div class="ps5-hub-row">
+                  <div class="ps5-hub-left">
+                    <div class="ps5-hub-badges">
+                      <span class="ps5pro-badge" data-no-i18n><span class="p1">NEO</span><span class="p2">GRAPHITE</span></span>
+                      <span class="ps5-ver-chip" data-no-i18n>R&amp;S STUDIO v${esc(verShort)} · by rinphetamin</span>
+                      <button type="button" class="ps5-status-inline" data-action="rail-status" title="Open Console / Show details">
+                        <span class="dot" id="rail-status-dot"></span>
+                        <span class="rail-status-text" id="rail-status-text" aria-live="polite">Initializing…</span>
+                        <span class="live-chip" id="topbar-live-chip" hidden>
+                          <span class="dot live"></span>
+                          <span class="live-chip-label" id="topbar-live-label"></span>
+                        </span>
                       </button>
                     </div>
-                    <button type="button" class="btn ps5-sec-pill" id="home-migrate-btn" data-action="open-migrate-modal">
-                      ${icons.download}<span>Transfer Data &amp; Mods</span>
-                    </button>
-                    <div class="ps5-more-wrap">
-                      <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
-                      <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="oneclick-optimize-install">${icons.shieldCheck}<span>1-Click Optimize &amp; Core</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-process="shaders">${icons.shaders}<span>Prepare Shaders</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
-                        <button type="button" class="ps5-pro-only" role="menuitem" data-tab="Setup">${icons.setup}<span>Import saves &amp; settings</span></button>
-                        <button type="button" role="menuitem" data-action="open-palette">${icons.palette}<span>Palette Studio</span></button>
-                        <button type="button" role="menuitem" data-action="replay-intro">${icons.play}<span>Replay 3D Intro</span></button>
-                        <button type="button" role="menuitem" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
+                    <h1 class="ps5-hub-title" id="topbar-title" data-no-i18n>Grand Theft Auto VI</h1>
+                    <div class="ps5-cta-row">
+                      <div class="ps5-play-ring">
+                        <button type="button" class="btn primary btn-launch ps5-play-pill" id="topbar-launch" data-action="topbar-launch">
+                          ${icons.play}<span>Play game</span>
+                        </button>
+                      </div>
+                      <button type="button" class="btn ps5-sec-pill" id="home-migrate-btn" data-action="open-migrate-modal">
+                        ${icons.download}<span>Transfer Data &amp; Mods</span>
+                      </button>
+                      <div class="ps5-more-wrap">
+                        <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
+                        <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-action="oneclick-optimize-install">${icons.shieldCheck}<span>1-Click Optimize &amp; Core</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-process="shaders">${icons.shaders}<span>Prepare Shaders</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-fix">${icons.setup}<span>Fix Shaders</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-zip">${icons.download}<span>Overwrite Shaders (ZIP)…</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-overwrite-dir">${icons.folder}<span>Overwrite Shaders (Folder)…</span></button>
+                          <button type="button" class="ps5-pro-only" role="menuitem" data-tab="Setup">${icons.setup}<span>Import saves &amp; settings</span></button>
+                          <button type="button" role="menuitem" data-action="open-palette">${icons.palette}<span>Palette Studio</span></button>
+                          <button type="button" role="menuitem" data-action="replay-intro">${icons.play}<span>Replay 3D Intro</span></button>
+                          <button type="button" role="menuitem" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
+                        </div>
                       </div>
                     </div>
                   </div>
+                  <div class="ps5-hub-telemetry" id="play-facts"></div>
                 </div>
-                <div class="ps5-hub-telemetry" id="play-facts"></div>
-              </div>
-            </section>
+              </section>
 
-            <!-- Compact Header (Visible on Utility Tabs) -->
-            <section class="ps5-sub-header" id="ps5-sub-header" aria-label="Page header">
-              <h1 class="ps5-sub-title" id="ps5-sub-title">PC Setup</h1>
-              <p class="page-meta" id="topbar-meta"></p>
-            </section>
+              <!-- Compact Header (Visible on Utility Tabs) -->
+              <section class="ps5-sub-header" id="ps5-sub-header" aria-label="Page header">
+                <h1 class="ps5-sub-title" id="ps5-sub-title">PC Setup</h1>
+                <p class="page-meta" id="topbar-meta"></p>
+              </section>
 
-            <div class="update-banner" id="update-banner" role="region" aria-label="R&S Studio update" hidden></div>
-            <div class="rs-stage-banner" id="oneclick-progress-panel" aria-label="1-Click Optimization & Core Runtimes" hidden>
-              <div class="rs-stage-top">
-                <div class="rs-stage-left">
-                  <span class="rs-stage-spinner" aria-hidden="true"></span>
-                  <div class="rs-stage-titles">
-                    <strong>1-Click Optimization &amp; Core Runtimes</strong>
-                    <span id="oneclick-stage-msg">Step 1/3: Checking &amp; installing missing core runtimes…</span>
+              <div class="update-banner" id="update-banner" role="region" aria-label="R&S Studio update" hidden></div>
+              <div class="rs-stage-banner" id="oneclick-progress-panel" aria-label="1-Click Optimization & Core Runtimes" hidden>
+                <div class="rs-stage-top">
+                  <div class="rs-stage-left">
+                    <span class="rs-stage-spinner" aria-hidden="true"></span>
+                    <div class="rs-stage-titles">
+                      <strong>1-Click Optimization &amp; Core Runtimes</strong>
+                      <span id="oneclick-stage-msg">Step 1/3: Checking &amp; installing missing core runtimes…</span>
+                    </div>
+                  </div>
+                  <div class="rs-stage-right">
+                    <span class="rs-stage-timer" id="oneclick-pct">…</span>
                   </div>
                 </div>
-                <div class="rs-stage-right">
-                  <span class="rs-stage-timer" id="oneclick-pct">…</span>
+                <div class="rs-stage-track indeterminate" id="oneclick-track" role="progressbar" aria-label="1-Click setup progress">
+                  <div class="rs-stage-fill" id="oneclick-fill"></div>
                 </div>
               </div>
-              <div class="rs-stage-track indeterminate" id="oneclick-track" role="progressbar" aria-label="1-Click setup progress">
-                <div class="rs-stage-fill" id="oneclick-fill"></div>
-              </div>
+              <div class="notice" id="notice" role="status" hidden></div>
+              <div id="pane" role="tabpanel"></div>
             </div>
-            <div class="notice" id="notice" role="status" hidden></div>
-            <div id="pane" role="tabpanel"></div>
-          </div>
-        </main>
+          </main>
+        </div>
       </div>
     </div>
 
@@ -9173,6 +9438,7 @@ async function main(): Promise<void> {
       drawUpdateUi()
     }),
     listen<PlaySessionEnded>('play-session-ended', ({ payload }) => {
+      void refreshVietHoa()
       // Always prompt on crash/failure, and after every normal play session
       // (skip only an immediate manual cancel before the game even launched).
       if (payload.failed || !payload.cancelled || payload.durationSecs >= 8) {
@@ -9203,11 +9469,7 @@ async function main(): Promise<void> {
           setNotice('Unsupported file type. Drop a .zip, .dll, .asi, .lua, .luau, or .dgtex file.', true)
           return
         }
-        void (async () => {
-          for (const filePath of supported) {
-            await addMod(filePath, false)
-          }
-        })()
+        void previewAndStageMod(supported[0])
       }
     })
     .catch(() => {})

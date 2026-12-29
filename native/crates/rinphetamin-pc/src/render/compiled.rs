@@ -33,7 +33,68 @@ use crate::system::{Patience, roomy};
 
 pub(super) const CODE: &str = "pipelines.bin";
 pub(super) const LIST: &str = "pipelines.list";
+const QUARANTINE: &str = "render.pipelines.quarantine";
 const TAG: &[u8; 8] = b"HPCPIPE1";
+
+static W6_HITS: AtomicU64 = AtomicU64::new(0);
+static W6_MISSES: AtomicU64 = AtomicU64::new(0);
+static W6_INCOMPATIBLE: AtomicU64 = AtomicU64::new(0);
+static W6_QUARANTINED: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn w6_stats() -> [u64; 4] {
+    [
+        W6_HITS.load(Relaxed),
+        W6_MISSES.load(Relaxed),
+        W6_INCOMPATIBLE.load(Relaxed),
+        W6_QUARANTINED.load(Relaxed),
+    ]
+}
+
+pub(crate) fn w6_line() -> String {
+    let [h, m, i, q] = w6_stats();
+    format!("hit={h} miss={m} incompat={i} quar={q}")
+}
+
+fn quarantine_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_PC_PIPELINE_QUARANTINE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    })
+}
+
+fn is_incompatible_pso_err(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("0x887e0002") || lower.contains("0x887e0001") || lower.contains("0x80070057")
+}
+
+fn load_quarantine(path: &Path, head: &[u8; HEAD]) -> std::collections::HashSet<Name> {
+    let mut set = std::collections::HashSet::new();
+    let Ok(bytes) = std::fs::read(path) else { return set };
+    if bytes.len() < HEAD || &bytes[..HEAD] != head {
+        return set;
+    }
+    for chunk in bytes[HEAD..].chunks_exact(16) {
+        let mut raw = [0u8; 16];
+        raw.copy_from_slice(chunk);
+        set.insert(Name::from_le_bytes(raw));
+    }
+    set
+}
+
+fn append_quarantine(path: &Path, head: &[u8; HEAD], name: Name) {
+    let needs_head = std::fs::metadata(path).map_or(true, |m| m.len() < HEAD as u64);
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).read(true);
+    let Ok(f) = opts.open(path) else { return };
+    if needs_head {
+        let _ = f.set_len(0);
+        let _ = write_all(&f, head, 0);
+    }
+    if let Ok(len) = f.metadata().map(|m| m.len()) {
+        let _ = write_all(&f, &name.to_le_bytes(), len);
+    }
+}
 /// The bytes in front, in both files.
 pub(super) const HEAD: usize = 64;
 /// An entry: the blob's name (16), its place in the file and its length (8 each), its sum, and the sum of all that (8 each).
@@ -108,6 +169,9 @@ pub(crate) struct Compiled {
     prefix: Option<Prefix>,
     code: Arc<File>,
     known: Arc<RwLock<Map<Name, Place>>>,
+    quarantine_path: std::path::PathBuf,
+    head: [u8; HEAD],
+    quarantined: Mutex<std::collections::HashSet<Name>>,
     shared_reads: bool,
     /// Names of blobs that wait to be written.
     coming: Arc<Coming>,
@@ -482,7 +546,26 @@ impl Compiled {
         };
         let writer = writer.map_err(|e| format!("a thread for pipelines: {e}"))?;
         let shared_reads = super::dlss_inputs::says("LARP_PC_PSO_SHARED_READS");
-        Ok(Compiled { prefix, code, known, shared_reads, coming, to_write: Some(to_write), writer: Some(writer), counts })
+        let quarantine_path = folder.join(QUARANTINE);
+        let quarantined = if quarantine_enabled() {
+            load_quarantine(&quarantine_path, &head)
+        } else {
+            std::collections::HashSet::new()
+        };
+        W6_QUARANTINED.store(quarantined.len() as u64, Relaxed);
+        Ok(Compiled {
+            prefix,
+            code,
+            known,
+            quarantine_path,
+            head,
+            quarantined: Mutex::new(quarantined),
+            shared_reads,
+            coming,
+            to_write: Some(to_write),
+            writer: Some(writer),
+            counts,
+        })
     }
 
     // Keep the index locked only for the lookup. File reads and checksums can run concurrently in both modes.
@@ -501,10 +584,18 @@ impl Compiled {
 
     /// What was made under a name.
     pub(super) fn get(&self, name: Name) -> Option<Vec<u8>> {
-        let place = self.lookup(|known| known.get(&name).copied())?;
+        if quarantine_enabled() && lock(&self.quarantined).contains(&name) {
+            W6_MISSES.fetch_add(1, Relaxed);
+            return None;
+        }
+        let Some(place) = self.lookup(|known| known.get(&name).copied()) else {
+            W6_MISSES.fetch_add(1, Relaxed);
+            return None;
+        };
         let mut blob = Vec::new();
         if let Err(why) = blob.try_reserve_exact(place.len as usize) {
             tracing::warn!("PC renderer: cannot read {} bytes of a kept pipeline: {why}", place.len);
+            W6_MISSES.fetch_add(1, Relaxed);
             return None;
         }
         let read = if let Some(bytes) = self.prefix.as_ref().and_then(|p| p.get(place)) {
@@ -516,15 +607,31 @@ impl Compiled {
         };
         if !read || sum(&blob) != place.sum {
             self.counts.damaged.fetch_add(1, Relaxed);
+            W6_MISSES.fetch_add(1, Relaxed);
             return None;
         }
         self.counts.found.fetch_add(1, Relaxed);
+        W6_HITS.fetch_add(1, Relaxed);
         Some(blob)
     }
 
     /// The driver did not take what was kept: it is made anew, and that is kept in its place.
     pub(super) fn refused(&self) {
         self.counts.refused.fetch_add(1, Relaxed);
+    }
+
+    pub(super) fn refused_for(&self, name: Name, why: &str) {
+        self.counts.refused.fetch_add(1, Relaxed);
+        if is_incompatible_pso_err(why) {
+            W6_INCOMPATIBLE.fetch_add(1, Relaxed);
+            if quarantine_enabled() {
+                let mut q = lock(&self.quarantined);
+                if q.insert(name) {
+                    W6_QUARANTINED.store(q.len() as u64, Relaxed);
+                    append_quarantine(&self.quarantine_path, &self.head, name);
+                }
+            }
+        }
     }
 
     /// Keeps what was made. It is written soon.
