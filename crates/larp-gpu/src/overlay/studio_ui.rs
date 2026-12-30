@@ -1054,7 +1054,7 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
         if active {
             let line_h = (2.0 * s).max(2.0);
             let line = Rect::new(rect.x + (rect.w - tw) * 0.5, rect.bottom() - line_h, tw, line_h);
-            canvas.fill_rounded_rect_stops_h(line, line_h * 0.5, &theme.horizon_stops);
+            canvas.fill_rounded_rect_stops_h(line, 0.0, &theme.horizon_stops);
         }
     }
 
@@ -1336,15 +1336,15 @@ fn paint_settings_card(
     for (i, (row, &rect)) in model.rows.iter().zip(&layout.row_rects).enumerate() {
         let row_r = metrics::RADIUS_TILE * s;
         if row.selected {
-            canvas.fill_rounded_rect(rect, row_r, rgba(theme.accent_primary, if theme.is_light { 18 } else { 24 }));
-            // Left vertical Sunset pink->amber active bar.
-            let bar_w = 3.5 * s;
-            let bar_h = rect.h - 10.0 * s;
+            canvas.fill_rounded_rect(rect, 0.0, theme.row_sel_left);
+            // Sharp vertical Neo-Graphite active indicator bar.
+            let bar_w = 2.5 * s;
+            let bar_h = rect.h - 8.0 * s;
             canvas.fill_rounded_rect_grad_v(
                 Rect::new(rect.x + 2.0 * s, rect.center_y() - bar_h * 0.5, bar_w, bar_h),
-                bar_w * 0.5,
-                rgba(theme.accent_primary, 255),
-                rgba(theme.accent_warm, 255),
+                0.0,
+                theme.horizon_stops[0].1,
+                theme.horizon_stops[4].1,
             );
         } else if row.hovered {
             canvas.fill_rounded_rect(rect, row_r, theme.row_hover);
@@ -1437,12 +1437,18 @@ fn paint_settings_card(
                     // Tactile rounded slider
                     canvas.draw_slider(sl.track_rect, *fraction, row.selected, theme);
 
-                    // Clickable [Reset] pill
+                    // Clickable [Reset] button (sharp matte box)
                     let rr = sl.reset_rect;
                     canvas.fill_rounded_rect(
                         rr,
-                        rr.h * 0.5,
-                        super::studio_perf::faded(if *reset_enabled { theme.border_card } else { theme.divider }, 0.6),
+                        0.0,
+                        super::studio_perf::faded(if *reset_enabled { theme.card_nested } else { theme.divider }, 0.9),
+                    );
+                    canvas.stroke_rounded_rect(
+                        rr,
+                        0.0,
+                        1.0,
+                        if *reset_enabled { theme.border_focus } else { theme.border_card },
                     );
                     let reset_lbl = super::i18n_vi::tr_ui("Reset");
                     let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, reset_lbl);
@@ -1463,20 +1469,26 @@ fn paint_settings_card(
                 let (vw, vh) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
                 let pill_w = (vw + 54.0 * s).clamp(112.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect_grad_h(
+                canvas.fill_rounded_rect(
                     pill,
-                    pill_h * 0.5,
-                    rgba(theme.accent_primary, if theme.is_light { 30 } else { 54 }),
-                    rgba(theme.accent_warm, if theme.is_light { 24 } else { 44 }),
+                    0.0,
+                    if theme.is_light { rgba(p.surface, 245) } else { rgba(p.surface, 245) },
+                );
+                canvas.stroke_rounded_rect(
+                    pill,
+                    0.0,
+                    1.0,
+                    if row.selected { theme.border_focus } else { theme.border_card },
                 );
                 let chev_size = 7.5 * s;
+                let chev_color = if row.selected { p.fg } else { p.fg_muted };
                 canvas.draw_chevron(
                     pill.x + 14.0 * s,
                     pill.center_y(),
                     chev_size,
                     false,
                     1.6 * s,
-                    rgba(theme.accent_warm, 255),
+                    rgba(chev_color, 255),
                 );
                 canvas.draw_chevron(
                     pill.right() - 14.0 * s,
@@ -1484,7 +1496,7 @@ fn paint_settings_card(
                     chev_size,
                     true,
                     1.6 * s,
-                    rgba(theme.accent_warm, 255),
+                    rgba(chev_color, 255),
                 );
                 let inner_max = (pill.w - 42.0 * s).max(16.0);
                 let (tw, _) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
@@ -1514,7 +1526,8 @@ fn paint_settings_card(
                 let pill_h = 24.0 * s;
                 let pill_w = (ctrl_x1 - ctrl_x0).min(196.0 * s);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect(pill, pill_h * 0.5, rgba(p.warn, 38));
+                canvas.fill_rounded_rect(pill, 0.0, rgba(p.warn, 38));
+                canvas.stroke_rounded_rect(pill, 0.0, 1.0, rgba(p.warn, 140));
                 let (_, vh) = Canvas::measure_text(FontStyle::UiSemi, 12.0 * s, prompt);
                 canvas.draw_text(
                     pill.x + pill.w * 0.5,

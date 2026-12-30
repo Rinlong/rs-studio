@@ -46,6 +46,7 @@ pub struct Sources {
     pub optiscaler_dll: PathBuf,
     pub plugin_dll: PathBuf,
     pub xess_dir: PathBuf,
+    pub dlss_dir: Option<PathBuf>,
 }
 
 fn find_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -72,50 +73,100 @@ pub fn find_sources(root: &Path, game_dir: &Path) -> Option<Sources> {
     let xess_dir = [root.join("xess"), game_dir.join("bin").join("xess")]
         .into_iter()
         .find(|dir| has_xess_pair(dir))?;
+    let dlss_dir = [root.join("dlss"), game_dir.join("bin").join("dlss")]
+        .into_iter()
+        .find(|dir| dir.join("nvngx_dlss.dll").is_file());
     Some(Sources {
         optiscaler_dll,
         plugin_dll,
         xess_dir,
+        dlss_dir,
     })
 }
 
 /// Generates `OptiScaler.ini` for OptiScaler v10 + `dlssg-to-xefg` at the requested multiplier (2x–6x).
 pub fn render_ini(multiplier: u32) -> String {
+    render_ini_with_paths(multiplier, None, None)
+}
+
+/// Generates `OptiScaler.ini` with explicit library paths so OptiScaler never loses DLSS/DLSSD/XeSS
+/// and falls back to built-in FSR 2.1.2 (which breaks Ray Reconstruction, Max RT, and Path Tracing).
+pub fn render_ini_with_paths(
+    multiplier: u32,
+    dlss_dir: Option<&Path>,
+    xess_dir: Option<&Path>,
+) -> String {
     let clamped = multiplier.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
     let interp = clamped - 1;
-    [
-        "; Written by R&S Studio for OptiScaler + dlssg-to-xefg Multi-Frame Generation (RTX 20/30).",
-        "; Turning this mode off in the launcher removes these files and restores the folder.",
-        "[FrameGen]",
-        "Enabled=true",
-        "FGInput=nvngxfg",
-        "FGOutput=auto",
-        "FGNvngxReplacement=dlssg-to-xefg",
-        "",
-        "[DLSSG]",
-        &format!("InterpolationCount={interp}"),
-        &format!("OverrideInterpolationCount={interp}"),
-        "",
-        "[XeFG]",
-        &format!("InterpolationCount={interp}"),
-        &format!("OverrideInterpolationCount={interp}"),
-        "",
-        "[Spoofing]",
-        "Dxgi=false",
-        "SpoofHAGS=true",
-        "",
-        "[Libraries]",
-        "OptiDllPath=.\\OptiScaler",
-        "XeFGPath=.\\OptiScaler\\libxess_fg.dll",
-        "XeLLPath=.\\OptiScaler\\libxell.dll",
-        "",
-        "[Log]",
-        "LogToFile=true",
-        "LogLevel=2",
-        "SingleFile=true",
-        "",
-    ]
-    .join("\r\n")
+    let rr_upscaler = if dlss_dir.is_some_and(|dir| dir.join("nvngx_dlssd.dll").is_file()) {
+        "dlssd"
+    } else {
+        "auto"
+    };
+    let mut lines = vec![
+        "; Written by R&S Studio for OptiScaler + dlssg-to-xefg Multi-Frame Generation (RTX 20/30).".to_owned(),
+        "; Turning this mode off in the launcher removes these files and restores the folder.".to_owned(),
+        "[Upscalers]".to_owned(),
+        "Dx12Upscaler=dlss".to_owned(),
+        format!("RRUpscaler={rr_upscaler}"),
+        String::new(),
+        "[FrameGen]".to_owned(),
+        "Enabled=true".to_owned(),
+        "FGInput=nvngxfg".to_owned(),
+        "FGOutput=auto".to_owned(),
+        "FGNvngxReplacement=dlssg-to-xefg".to_owned(),
+        String::new(),
+        "[DLSSG]".to_owned(),
+        format!("InterpolationCount={interp}"),
+        format!("OverrideInterpolationCount={interp}"),
+        String::new(),
+        "[XeFG]".to_owned(),
+        format!("InterpolationCount={interp}"),
+        format!("OverrideInterpolationCount={interp}"),
+        String::new(),
+        "[Spoofing]".to_owned(),
+        "Dxgi=false".to_owned(),
+        "SpoofHAGS=true".to_owned(),
+        String::new(),
+        "[Menu]".to_owned(),
+        "DisableSplash=true".to_owned(),
+        "ShowFps=false".to_owned(),
+        String::new(),
+        "[Libraries]".to_owned(),
+        "OptiDllPath=.\\OptiScaler".to_owned(),
+    ];
+    if let Some(dir) = dlss_dir {
+        lines.push(format!("NvngxFeaturePath={}", dir.display()));
+        let dlss_dll = dir.join("nvngx_dlss.dll");
+        if dlss_dll.is_file() {
+            lines.push(format!("NvngxDlssPath={}", dlss_dll.display()));
+        }
+    }
+    if let Some(dir) = xess_dir {
+        let xess_dll = dir.join("libxess.dll");
+        if xess_dll.is_file() {
+            lines.push(format!("XeSSPath={}", xess_dll.display()));
+        }
+    }
+    lines.extend([
+        "XeFGPath=.\\OptiScaler\\libxess_fg.dll".to_owned(),
+        "XeLLPath=.\\OptiScaler\\libxell.dll".to_owned(),
+        String::new(),
+        "[Log]".to_owned(),
+        "LogToFile=true".to_owned(),
+        "LogLevel=2".to_owned(),
+        "SingleFile=true".to_owned(),
+        String::new(),
+    ]);
+    lines.join("\r\n")
+}
+
+/// Returns `true` when `filename` inside `dir` is explicitly owned by R&S Studio's OptiScaler marker.
+pub fn is_managed_proxy(dir: &Path, filename: &str) -> bool {
+    matches!(
+        read_marker(dir),
+        Ok(Some(owned)) if owned.iter().any(|entry| entry.eq_ignore_ascii_case(filename))
+    )
 }
 
 fn marker_path(target_dir: &Path) -> PathBuf {
@@ -256,7 +307,11 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         }
     }
 
-    let ini = render_ini(multiplier);
+    let ini = render_ini_with_paths(
+        multiplier,
+        sources.dlss_dir.as_deref(),
+        Some(sources.xess_dir.as_path()),
+    );
     let ini_path = target_dir.join(CONFIG_FILE);
     let current = fs::read_to_string(&ini_path).ok();
     if current.as_deref() != Some(ini.as_str()) {
@@ -334,6 +389,7 @@ mod tests {
                     optiscaler_dll,
                     plugin_dll,
                     xess_dir,
+                    dlss_dir: None,
                 },
             }
         }
@@ -344,10 +400,12 @@ mod tests {
         for mult in 2..=6u32 {
             let interp = mult - 1;
             let ini = render_ini(mult);
+            assert!(ini.contains("[Upscalers]\r\nDx12Upscaler=dlss\r\nRRUpscaler=auto\r\n"), "{ini}");
             assert!(ini.contains("[FrameGen]\r\nEnabled=true\r\nFGInput=nvngxfg\r\nFGOutput=auto\r\nFGNvngxReplacement=dlssg-to-xefg\r\n"), "{ini}");
             assert!(ini.contains(&format!("[DLSSG]\r\nInterpolationCount={interp}\r\nOverrideInterpolationCount={interp}\r\n")), "{ini}");
             assert!(ini.contains(&format!("[XeFG]\r\nInterpolationCount={interp}\r\nOverrideInterpolationCount={interp}\r\n")), "{ini}");
             assert!(ini.contains("[Spoofing]\r\nDxgi=false\r\nSpoofHAGS=true\r\n"), "{ini}");
+            assert!(ini.contains("[Menu]\r\nDisableSplash=true\r\nShowFps=false\r\n"), "{ini}");
             assert!(ini.contains("OptiDllPath=.\\OptiScaler\r\n"), "{ini}");
             assert!(ini.contains("XeFGPath=.\\OptiScaler\\libxess_fg.dll\r\n"), "{ini}");
             assert!(ini.contains("XeLLPath=.\\OptiScaler\\libxell.dll\r\n"), "{ini}");
@@ -355,6 +413,41 @@ mod tests {
         // Out-of-range inputs clamp cleanly.
         assert!(render_ini(1).contains("InterpolationCount=1\r\n"));
         assert!(render_ini(9).contains("InterpolationCount=5\r\n"));
+    }
+
+    #[test]
+    fn render_ini_with_paths_wires_dlss_dlssd_and_xess_libraries() {
+        let fx = Fixture::new();
+        let dlss_dir = fx.root.join("dlss");
+        fs::create_dir_all(&dlss_dir).unwrap();
+        fs::write(dlss_dir.join("nvngx_dlss.dll"), b"dlss").unwrap();
+        fs::write(dlss_dir.join("nvngx_dlssd.dll"), b"dlssd").unwrap();
+        fs::write(fx.sources.xess_dir.join("libxess.dll"), b"xess-sr").unwrap();
+
+        let ini = render_ini_with_paths(4, Some(&dlss_dir), Some(&fx.sources.xess_dir));
+        assert!(ini.contains("Dx12Upscaler=dlss\r\n"), "{ini}");
+        assert!(ini.contains("RRUpscaler=dlssd\r\n"), "{ini}");
+        assert!(ini.contains("DisableSplash=true\r\nShowFps=false\r\n"), "{ini}");
+        assert!(ini.contains(&format!("NvngxFeaturePath={}\r\n", dlss_dir.display())), "{ini}");
+        assert!(ini.contains(&format!("NvngxDlssPath={}\r\n", dlss_dir.join("nvngx_dlss.dll").display())), "{ini}");
+        assert!(ini.contains(&format!("XeSSPath={}\r\n", fx.sources.xess_dir.join("libxess.dll").display())), "{ini}");
+    }
+
+    #[test]
+    fn is_managed_proxy_tracks_only_marker_owned_files() {
+        let fx = Fixture::new();
+        assert!(!is_managed_proxy(&fx.target, PROXY_DLL));
+        fs::write(fx.target.join(PROXY_DLL), b"foreign").unwrap();
+        assert!(!is_managed_proxy(&fx.target, PROXY_DLL));
+        fs::remove_file(fx.target.join(PROXY_DLL)).unwrap();
+
+        install(&fx.target, &fx.sources, 3).unwrap();
+        assert!(is_managed_proxy(&fx.target, PROXY_DLL));
+        assert!(is_managed_proxy(&fx.target, "DXGI.DLL"));
+        assert!(!is_managed_proxy(&fx.target, "d3d12.dll"));
+
+        cleanup(&fx.target).unwrap();
+        assert!(!is_managed_proxy(&fx.target, PROXY_DLL));
     }
 
     #[test]

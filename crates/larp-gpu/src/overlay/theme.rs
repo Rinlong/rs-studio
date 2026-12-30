@@ -99,23 +99,8 @@ impl OverlayPalette {
     /// R&S Studio Neo-Graphite palette alias ("ps5pro").
     pub(crate) const PS5PRO: Self = Self::STUDIO;
 
-    /// The launcher's Sunset palette ("sunset").
-    pub(crate) const SUNSET: Self = Self {
-        name: "SUNSET",
-        bg: [0x07, 0x14, 0x2b],
-        bg_elevated: [0x0b, 0x1d, 0x3d],
-        surface: [0x11, 0x29, 0x54],
-        surface_hover: [0x17, 0x37, 0x6e],
-        border: [0x1e, 0x3e, 0x78],
-        border_strong: [0x39, 0x68, 0xb8],
-        fg: [0xf3, 0xf7, 0xff],
-        fg_muted: [0xa9, 0xc2, 0xe8],
-        fg_subtle: [0x6d, 0x8c, 0xc0],
-        accent: [0xff, 0x74, 0xbe],
-        ok: [0x5e, 0xea, 0xd4],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xfb, 0x71, 0x85],
-    };
+    /// Legacy "sunset" preset alias — unified to Neo-Graphite Matte STUDIO.
+    pub(crate) const SUNSET: Self = Self::STUDIO;
 
     pub(crate) const EMBER: Self = Self {
         name: "EMBER",
@@ -221,8 +206,7 @@ impl OverlayPalette {
 
     pub(crate) fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "studio" | "ps5pro" | "rsstudio" => Some(Self::STUDIO),
-            "sunset" => Some(Self::SUNSET),
+            "studio" | "ps5pro" | "rsstudio" | "sunset" => Some(Self::STUDIO),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
@@ -275,8 +259,9 @@ impl OverlayPalette {
         blend(self.fg, self.fg_muted, 0.12)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn is_sunset(&self) -> bool {
-        self.name == "SUNSET" && self.bg == Self::SUNSET.bg && self.accent == Self::SUNSET.accent
+        false
     }
 
     pub(crate) fn is_light(&self) -> bool {
@@ -361,71 +346,6 @@ pub(crate) struct GlassTheme {
 impl GlassTheme {
     pub(crate) fn from_palette(p: OverlayPalette) -> Self {
         let is_light = p.is_light();
-        let is_sunset = p.is_sunset();
-
-        if is_sunset {
-            // Signature R&S Studio Sunset: deep midnight navy glass, Vice pink/coral,
-            // R&S Studio warm amber, Cobalt-Sky depth, and soft ice-blue glass borders.
-            let pink = [0xff, 0x74, 0xbe];
-            let amber = [0xff, 0xb3, 0x47];
-            let cobalt = [0x25, 0x63, 0xeb];
-            let sky = [0x60, 0xa5, 0xfa];
-            return Self {
-                palette: p,
-                is_light: false,
-                shell_top: [0x07, 0x12, 0x2b, 214],
-                shell_bottom: [0x05, 0x0c, 0x1f, 222],
-                header_top: [0x06, 0x0f, 0x24, 120],
-                header_bottom: [0x0b, 0x1c, 0x42, 96],
-                footer_bg: [0x05, 0x0d, 0x20, 110],
-                card_top: [0x1f, 0x17, 0x4a, 150],
-                card_bottom: [0x17, 0x10, 0x38, 170],
-                card_nested: [0x26, 0x1b, 0x56, 170],
-                pill_rail_bg: [0x0e, 0x0a, 0x26, 200],
-                pill_bg: [0x24, 0x19, 0x4e, 190],
-                border_outer: [0xb4, 0xd6, 0xff, 54],
-                border_card: [0xb4, 0xd6, 0xff, 40],
-                border_focus: [0xff, 0x8a, 0xca, 148],
-                top_sheen: [0xd8, 0xea, 0xff, 56],
-                divider: [0xa0, 0xc8, 0xff, 34],
-                accent_primary: pink,
-                accent_warm: amber,
-                accent_cool: sky,
-                active_tab_start: pink,
-                active_tab_end: cobalt,
-                active_tab_fg: [0xff, 0xff, 0xff],
-                horizon_stops: [
-                    (0.00, [0x1d, 0x4e, 0xd8, 220]),
-                    (0.24, [0x60, 0xa5, 0xfa, 245]),
-                    (0.50, [0xff, 0xff, 0xff, 255]),
-                    (0.76, [0xff, 0x74, 0xbe, 255]),
-                    (1.00, [0xff, 0xb3, 0x47, 235]),
-                ],
-                glow_tl: [0xff, 0x74, 0xbe, 36],
-                glow_tr: [0xff, 0xb3, 0x47, 22],
-                glow_br: [0x3b, 0x82, 0xf6, 30],
-                row_alt: [0x22, 0x18, 0x4c, 48],
-                row_hover: [0x38, 0x82, 0xf6, 46],
-                row_sel_left: [0xff, 0x74, 0xbe, 52],
-                row_sel_right: [0x25, 0x63, 0xeb, 38],
-                row_sel_border: [0xff, 0x94, 0xd0, 118],
-                toggle_on_start: pink,
-                toggle_on_end: amber,
-                toggle_off_bg: [0x26, 0x1c, 0x52, 220],
-                toggle_thumb: [0xff, 0xff, 0xff],
-                slider_track: [0x2a, 0x1e, 0x58, 230],
-                slider_fill_start: pink,
-                slider_fill_end: amber,
-                keycap_bg: [0x24, 0x19, 0x4e, 215],
-                keycap_border: [0xb4, 0xd6, 0xff, 64],
-                shadow_rgb: [0x02, 0x05, 0x12],
-                shadow_alpha: 0.62,
-                metric: p.fg,
-                meter_track: rgba(p.surface_hover, 240),
-                shell_vice: None,
-                graph_stops: None,
-            };
-        }
 
         if is_light {
             let accent_fg = [0xfd, 0xfd, 0xfc];

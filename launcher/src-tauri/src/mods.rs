@@ -354,9 +354,12 @@ fn snapshot_for(dir: PathBuf, native:bool) -> Result<ModList> {
     };
     let mut proxy_locations=Vec::new();
     for folder in ["","native","mods","native/mods"] {
+        let dir_path = if folder.is_empty() { root.clone() } else { root.join(folder) };
         for name in CONFLICTING_GRAPHICS_MODS {
             let path=Path::new(folder).join(name);
-            if root.join(&path).is_file() { proxy_locations.push(path.display().to_string()); }
+            if root.join(&path).is_file() && !crate::optiscaler_xefg::is_managed_proxy(&dir_path, name) {
+                proxy_locations.push(path.display().to_string());
+            }
         }
     }
     let host_locations=["plugins","scripts","profiles"].iter()
@@ -1802,8 +1805,11 @@ pub fn disable_proxy_files(config: Config) -> Reply<ProxyActionReport> {
         let mut moved = Vec::new();
 
         for folder in ["", "native", "mods", "native/mods"] {
+            let dir_path = if folder.is_empty() { root.clone() } else { root.join(folder) };
             for name in CONFLICTING_GRAPHICS_MODS {
-                if name.eq_ignore_ascii_case(crate::viethoa::DLL_NAME) {
+                if name.eq_ignore_ascii_case(crate::viethoa::DLL_NAME)
+                    || crate::optiscaler_xefg::is_managed_proxy(&dir_path, name)
+                {
                     continue;
                 }
                 let rel = if folder.is_empty() {
@@ -2543,6 +2549,31 @@ pub(crate) mod tests {
         assert_eq!(fs::read(root.path().join("native/d3d12.dll")).unwrap(), b"native-d3d12");
         assert_eq!(fs::read(root.path().join("mods/sl.interposer.dll")).unwrap(), b"mods-sl");
         assert_eq!(fs::read(root.path().join("native/mods/nvngx_dlss.dll")).unwrap(), b"nmods-dlss");
+    }
+
+    #[test]
+    fn managed_optiscaler_dxgi_is_excluded_from_proxy_conflicts_and_disable() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, _) = setup(root.path());
+        let native_dir = root.path().join("native");
+        let opti_dir = native_dir.join(crate::optiscaler_xefg::OPTI_FOLDER);
+        fs::create_dir_all(&opti_dir).unwrap();
+        fs::create_dir_all(root.path().join("mods")).unwrap();
+        fs::write(native_dir.join("dxgi.dll"), b"managed-optiscaler").unwrap();
+        fs::write(
+            opti_dir.join(crate::optiscaler_xefg::MARKER_NAME),
+            format!("{}\r\ndxgi.dll\r\n", crate::optiscaler_xefg::MARKER_HEADER),
+        )
+        .unwrap();
+        fs::write(root.path().join("mods/dxgi.dll"), b"foreign-proxy").unwrap();
+
+        let listed = snapshot_for(root.path().join("mods"), true).unwrap();
+        assert_eq!(listed.proxy_locations, vec!["mods\\dxgi.dll".to_owned()]);
+
+        let off = disable_proxy_files(config).unwrap();
+        assert_eq!(off.moved, vec!["mods/dxgi.dll".to_owned()]);
+        assert_eq!(fs::read(native_dir.join("dxgi.dll")).unwrap(), b"managed-optiscaler");
+        assert!(!root.path().join("mods/dxgi.dll").exists());
     }
 
     #[test]

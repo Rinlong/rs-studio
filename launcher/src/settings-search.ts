@@ -241,7 +241,7 @@ export function createSettingsSearch(host: Host) {
         <input type="text" class="input" id="settings-search" role="combobox" aria-label="Search settings"
           aria-expanded="false" aria-controls="settings-search-list" aria-autocomplete="list" aria-keyshortcuts="Control+K"
           placeholder="Search settings" autocomplete="off" spellcheck="false">
-        <kbd class="search-key" aria-hidden="true">Ctrl K</kbd>
+        <kbd class="search-key" aria-hidden="true">Ctrl+K</kbd>
         <button type="button" class="search-clear" data-search-clear aria-label="Clear search">${icons.close}</button>
         <div class="search-hits" id="settings-search-list" role="listbox" data-no-i18n hidden></div>
       </div>`,

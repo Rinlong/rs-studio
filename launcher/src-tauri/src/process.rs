@@ -496,7 +496,7 @@ fn mfg_menu_marked_seen(text: &str) -> Option<String> {
 
 fn overlay_theme_env(theme: &config::Theme) -> String {
     let mut parts = Vec::with_capacity(16 + theme.colors.len());
-    if matches!(theme.preset.as_str(), "ps5pro" | "studio" | "rsstudio") {
+    if matches!(theme.preset.as_str(), "ps5pro" | "studio" | "rsstudio" | "sunset") {
         parts.push("preset=studio".to_owned());
         for (key, value) in [
             ("bg", "#0a0a0b"),
@@ -513,31 +513,6 @@ fn overlay_theme_env(theme: &config::Theme) -> String {
             ("ok", "#2fb67c"),
             ("warn", "#f59e0b"),
             ("danger", "#ef4444"),
-        ] {
-            if !theme.colors.contains_key(key) {
-                parts.push(format!("{key}={value}"));
-            }
-        }
-    } else if theme.preset == "sunset" {
-        // Name the preset itself: the overlay only paints its Sunset/Vice
-        // surfaces when the palette is SUNSET. The explicit colours below keep
-        // runtimes that predate the preset on the same palette.
-        parts.push("sunset".to_owned());
-        for (key, value) in [
-            ("bg", "#07142b"),
-            ("bg-elevated", "#0b1d3d"),
-            ("surface", "#112954"),
-            ("surface-hover", "#17376e"),
-            ("border", "#1e3e78"),
-            ("border-strong", "#3968b8"),
-            ("fg", "#f3f7ff"),
-            ("fg-muted", "#a9c2e8"),
-            ("fg-subtle", "#6d8cc0"),
-            ("accent", "#ff74be"),
-            ("accent-fg", "#07142b"),
-            ("ok", "#5eead4"),
-            ("warn", "#fbbf24"),
-            ("danger", "#fb7185"),
         ] {
             if !theme.colors.contains_key(key) {
                 parts.push(format!("{key}={value}"));
@@ -2742,10 +2717,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sunset_theme_reaches_the_overlay_as_the_sunset_preset() {
+    fn sunset_theme_reaches_the_overlay_as_the_studio_preset() {
         let env = overlay_theme_env(&config::Theme::default());
         assert!(env.starts_with("preset=studio;"), "{env}");
         assert!(env.contains("bg=#0a0a0b") && env.contains("accent=#f4f4f2"), "{env}");
+        let legacy_sunset = overlay_theme_env(&config::Theme {
+            preset: "sunset".to_owned(),
+            colors: Default::default(),
+        });
+        assert!(legacy_sunset.starts_with("preset=studio;"), "{legacy_sunset}");
+        assert!(!legacy_sunset.contains("#ff74be") && !legacy_sunset.contains("#07142b"), "{legacy_sunset}");
     }
 
     #[test]

@@ -318,7 +318,7 @@ pub(crate) fn pool_color(pool: Pool) -> [u8; 3] {
         Pool::Geometry => [0xc0, 0x84, 0xfc],          // Soft Violet
         Pool::RayTracing => [0xfb, 0x71, 0x85],        // Coral Rose
         Pool::Bind => [0x2d, 0xd4, 0xbf],              // Deep Teal
-        Pool::FrameGen => [0xff, 0x74, 0xbe],          // Vice Sunset Pink
+        Pool::FrameGen => [0xff, 0x7a, 0x59],          // Sunset Coral
         Pool::Sharpen => [0x86, 0xef, 0xac],           // Pastel Mint
         Pool::RayReconstruction => [0x81, 0x8c, 0xf8], // Periwinkle
         Pool::Upload => [0xa3, 0xe6, 0x35],            // Crisp Lime
@@ -957,7 +957,7 @@ pub(super) fn faded([r, g, b, a]: [u8; 4], factor: f32) -> [u8; 4] {
 /// The shared R&S Studio shell: soft shadow, translucent midnight glass, a faint
 /// warm glow and the signature horizon beam on top. No outline.
 pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &GlassTheme, opacity: f32) {
-    let radius = 12.0 * s;
+    let radius = 0.0;
     canvas.drop_shadow_rounded_rect(
         shell,
         radius,
@@ -978,20 +978,9 @@ pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &Glas
             faded(theme.shell_bottom, opacity),
         ),
     }
-    canvas.fill_radial_glow(
-        shell.x + 40.0 * s,
-        shell.y + 10.0 * s,
-        180.0 * s,
-        90.0 * s,
-        faded(theme.glow_tl, 0.6),
-        shell,
-        radius,
-    );
-    let beam_h = (1.6 * s).max(1.5);
-    let beam = Rect::new(shell.x + radius, shell.y, shell.w - 2.0 * radius, beam_h);
-    canvas.push_clip(beam);
-    canvas.fill_rounded_rect_stops_h(beam, beam_h * 0.5, &theme.horizon_stops);
-    canvas.pop_clip();
+    let beam_h = (2.0 * s).max(2.0);
+    let beam = Rect::new(shell.x, shell.y, shell.w, beam_h);
+    canvas.fill_rounded_rect_stops_h(beam, 0.0, &theme.horizon_stops);
 }
 
 fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
@@ -1903,7 +1892,7 @@ pub(crate) fn render_pipeline_progress_for_output(
     // 3. Slim bar: the R&S Studio horizon gradient over a quiet track.
     let bar_h = s(4.0).max(3.0);
     let bar = Rect::new(x, shell.y + s(11.0 + 16.0 + 8.0), w, bar_h);
-    let bar_r = bar_h * 0.5;
+    let bar_r = 0.0;
     canvas.fill_rounded_rect(bar, bar_r, theme.meter_track);
     let fill_w = (w * prog.fraction).round();
     if fill_w >= 1.0 {

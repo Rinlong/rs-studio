@@ -1109,4 +1109,11 @@ export default {
   "2 default sources added.": "Đã thêm 2 nguồn mặc định.",
   "1 default source added.": "Đã thêm 1 nguồn mặc định.",
   "Default sources are already added.": "Đã thêm sẵn các nguồn mặc định.",
+  "Click anywhere or press any key to skip": "Bấm bất kỳ đâu hoặc nhấn phím để bỏ qua",
+  "The game exited unexpectedly. Join our Discord for fast troubleshooting or send anonymous crash logs below.": "Game vừa thoát đột ngột. Tham gia Discord để được hỗ trợ ngay hoặc gửi log sự cố ẩn danh bên dưới.",
+  "How did your session feel? Join Discord for live support & bug reports, or send anonymous logs to help optimize FPS.": "Phiên chơi vừa rồi thế nào? Tham gia Discord để được hỗ trợ & báo lỗi, hoặc gửi log ẩn danh giúp tối ưu FPS.",
+  "100% Private · Personal paths & usernames are automatically stripped": "Bảo mật 100% · Tự động ẩn đường dẫn & tên tài khoản cá nhân",
+  "Join Discord for Support & Bug Reports": "Tham gia Discord hỗ trợ & báo lỗi",
+  "Get live help, report issues & grab hotfixes": "Hỗ trợ trực tiếp · Báo lỗi nhanh · Nhận bản vá mới nhất",
+  "System": "Hệ thống",
 }

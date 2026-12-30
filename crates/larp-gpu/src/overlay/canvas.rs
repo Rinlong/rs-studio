@@ -1018,7 +1018,7 @@ impl Canvas {
             } else {
                 [theme.accent_warm[0], theme.accent_warm[1], theme.accent_warm[2], alpha]
             };
-            self.fill_rounded_rect(Rect::new(bx, by, bw, bar_h), bar_h * 0.5, c);
+            self.fill_rounded_rect(Rect::new(bx, by, bw, bar_h), 0.0, c);
         }
     }
 
@@ -1121,7 +1121,7 @@ impl Canvas {
         if rect.w <= 1.0 || rect.h <= 1.0 {
             return;
         }
-        let r = (rect.h * 0.5).min(rect.w * 0.5);
+        let r = 0.0;
         self.fill_rounded_rect(rect, r, track_bg);
 
         if !segments.is_empty()
@@ -1199,7 +1199,7 @@ impl Canvas {
                 let mx = (rect.x + rect.w * frac).clamp(rect.x + 1.5, rect.right() - 1.5);
                 let tick_w = 1.8f32;
                 let tick_rect = Rect::new(mx - tick_w * 0.5, rect.y - 1.5, tick_w, rect.h + 3.0);
-                self.fill_rounded_rect(tick_rect, tick_w * 0.5, color);
+                self.fill_rounded_rect(tick_rect, 0.0, color);
             }
         }
     }
