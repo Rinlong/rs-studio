@@ -642,8 +642,13 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     let mask = if typing { !(PREV_PAGE | NEXT_PAGE | RESET | RESET_ALL | BACK) } else { !0 };
     let pressed = held & mask & !s.menu.held;
     s.menu.held = held;
-    // The live card beside the values (fps, the card's memory) is read again every second.
+    // The live card beside the values (fps, the card's memory) is read again every second,
+    // and external settings.ini edits from the Launcher are pulled into the open menu.
     if s.menu.open && s.menu.look.live_at.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1)) {
+        let _ = crate::settings::poll_external_settings();
+        if crate::settings::external_revision() != s.seen_ext_rev {
+            super::renew(s);
+        }
         super::look::studio::tick(s);
         s.menu.look.live_at = Some(now);
         show(s);
@@ -661,6 +666,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         if s.menu.open {
             close(s);
         } else {
+            super::renew(s);
             if s.menu.values.is_none(){ s.menu.values=Some(super::menu_values(&s.path)); }
             super::look::studio::opened(s);
             s.menu.open = true;
@@ -727,6 +733,7 @@ pub(super) fn open_now(s: &mut State) {
     if s.menu.open {
         return;
     }
+    super::renew(s);
     if s.menu.values.is_none() {
         s.menu.values = Some(super::menu_values(&s.path));
     }

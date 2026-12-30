@@ -272,10 +272,14 @@ interface OptGuardWarning {
   fromLabel: string
   toLabel: string
   reason: string
+  title?: string
+  kicker?: string
   revert: () => void
   keep?: () => void
+  resolve?: () => void
   revertLabel?: string
   keepLabel?: string
+  resolveLabel?: string
 }
 let optGuardWarning: OptGuardWarning | null = null
 let optGuardSilent = false
@@ -740,7 +744,7 @@ function syncGameRunning(): void {
     () => {
       if (!document.hidden && (tab === 'Settings' || tab === 'Play')) void refreshSettings()
     },
-    2000,
+    500,
   )
   keepTimer('ps5-clock', !running, updatePs5Clock, 30000)
   keepTimer('outside-game', outsideGame, () => void lookForGame(), 5000)
@@ -1496,6 +1500,10 @@ function formatChoiceLabel(value: string): string {
   if (TITLE_CASE[value]) return TITLE_CASE[value]
   if (/^\d+x\d+$/.test(value)) return value.replace('x', '×')
   return value.charAt(0).toUpperCase() + value.slice(1)
+}
+
+function isWideSeg(options: SegmentedOption[]): boolean {
+  return options.length >= 5 || options.reduce((sum, opt) => sum + opt.label.length, 0) >= 26
 }
 
 function renderSegmentedHtml(
@@ -3504,6 +3512,7 @@ function renderTitleSettingRow(def: Definition): string {
 
   let controlHtml = ''
   let cellClass = 'setting-control-cell'
+  let stacked = false
 
   if (!isRes && (def.key === 'upscaler_sharpening' || def.key === 'gamma')) {
     const sl = formatSliderReadout(def.key, current)
@@ -3516,6 +3525,7 @@ function renderTitleSettingRow(def: Definition): string {
       </div>`
   } else if (!isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions() : segmentedTitleControls[def.key]
+    stacked = isWideSeg(segOptions)
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
   } else if (!isRes && isBinarySwitchDef(def)) {
     controlHtml = renderSegmentedHtml(
@@ -3552,7 +3562,7 @@ function renderTitleSettingRow(def: Definition): string {
   }
 
   return `
-    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}" data-row-key="${esc(def.key)}"${dimTitle(dim)}>
+    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}${stacked ? ' is-stacked' : ''}" data-row-key="${esc(def.key)}"${dimTitle(dim)}>
       <div class="setting-info">
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(def.label)}</label>${def.key === 'path_tracing' ? ' <span class="badge warn" style="font-size:10px;padding:1px 6px">Experimental Path Tracing</span>' : ''}
@@ -3650,13 +3660,16 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
 
   let controlHtml = ''
   let cellClass = 'setting-control-cell'
+  let stacked = false
 
   if (field.control === 'segmented' && field.choices) {
+    const segOpts = field.choices.map(([v, l]) => ({ value: v, label: l }))
+    stacked = field.key !== 'console' && isWideSeg(segOpts)
     controlHtml = renderSegmentedHtml(
       'option',
       field.key,
       String(val),
-      field.choices.map(([v, l]) => ({ value: v, label: l })),
+      segOpts,
       dim.disabled,
     )
     if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPill()}</div>`
@@ -3698,7 +3711,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
 
   const engine = field.key === 'engine'
   return `
-    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}${engine ? ' native-switch' : ''}" data-row-key="${esc(field.key)}"${engine ? ` data-engine="${esc(val)}"` : ''}${dimTitle(dim)}>
+    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}${stacked ? ' is-stacked' : ''}${engine ? ' native-switch' : ''}" data-row-key="${esc(field.key)}"${engine ? ` data-engine="${esc(val)}"` : ''}${dimTitle(dim)}>
       <div class="setting-info">
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(field.label)}</label>
@@ -6055,6 +6068,11 @@ async function refreshSettings(report = false): Promise<void> {
   if (changed || (backupChanged && tab === 'Settings' && settingsTab === 'graphics')) {
     refreshSettingsViewPreservingFocus()
   }
+  if (changed) {
+    updateEasyHome()
+    void refreshEstimatedVram()
+    void refreshSettingsWarnings()
+  }
   void maybeAutoInitializeProfile()
   if (report) {
     if (snapshot.status === 'rejected') setNotice(snapshot.reason, true)
@@ -8180,13 +8198,23 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         drawLogReportModal()
       }
       break
+    case 'opt-guard-resolve': {
+      const active = optGuardWarning
+      optGuardWarning = null
+      drawOptGuardModal()
+      if (active?.resolve) {
+        withOptGuardSilent(() => active.resolve!())
+        setNotice('Đã áp dụng cài đặt mới và tắt mục xung đột.')
+      }
+      break
+    }
     case 'opt-guard-revert': {
       const active = optGuardWarning
       optGuardWarning = null
       drawOptGuardModal()
       if (active) {
         withOptGuardSilent(() => active.revert())
-        setNotice('Reverted to optimal setting.')
+        setNotice('Đã hoàn tác về cài đặt tối ưu.')
       }
       break
     }
@@ -8408,6 +8436,61 @@ function evaluateLaunchDowngrade(
   })
   const vram = gpuVramGb()
 
+  if (key === 'optiscalerXefg' && nextValue === true && prevValue !== true) {
+    const conflicts: string[] = []
+    if (config.launch.xemfgStandalone) conflicts.push('XeMFG (Độc lập)')
+    if (config.launch.useMfgUnlocker) conflicts.push('MFG-Unlocker tích hợp')
+    if (conflicts.length > 0) {
+      return {
+        settingLabel: label,
+        fromLabel: formatLaunchDisplayVal(key, prevValue),
+        toLabel: formatLaunchDisplayVal(key, nextValue),
+        kicker: 'Xung đột trình tạo khung hình · Cần xử lý',
+        title: `OptiScaler + dlssg-to-xefg xung đột với ${conflicts.join(' & ')}`,
+        reason: `Không nên bật đồng thời OptiScaler + dlssg-to-xefg với ${conflicts.join(' / ')} vì cả hai đều chiếm đường dẫn Frame Generation và dễ gây crash hoặc mất khung hình.`,
+        resolveLabel: `Giữ OptiScaler và tắt ${conflicts.join(' & ')}`,
+        revertLabel: 'Hủy, giữ nguyên cài đặt cũ',
+        keepLabel: 'Chấp nhận rủi ro, vẫn bật cả hai',
+        resolve: () => {
+          if (config.launch.xemfgStandalone) setLaunchOptionValue('xemfgStandalone', false)
+          if (config.launch.useMfgUnlocker) setLaunchOptionValue('useMfgUnlocker', false)
+        },
+        revert: () => setLaunchOptionValue(key, false),
+      }
+    }
+  }
+  if (
+    (key === 'xemfgStandalone' || key === 'useMfgUnlocker') &&
+    nextValue === true &&
+    prevValue !== true &&
+    config.launch.optiscalerXefg
+  ) {
+    return {
+      settingLabel: label,
+      fromLabel: formatLaunchDisplayVal(key, prevValue),
+      toLabel: formatLaunchDisplayVal(key, nextValue),
+      kicker: 'Xung đột trình tạo khung hình · Cần xử lý',
+      title: `${label} xung đột với OptiScaler + dlssg-to-xefg`,
+      reason: 'Cả hai đều thay thế cơ chế Frame Generation. Bật cùng lúc có thể khiến game văng, treo hoặc không kích hoạt đúng hệ số nhân.',
+      resolveLabel: `Giữ ${label} và tắt OptiScaler + dlssg-to-xefg`,
+      revertLabel: 'Hủy, giữ OptiScaler + dlssg-to-xefg',
+      keepLabel: 'Chấp nhận rủi ro, vẫn bật cả hai',
+      resolve: () => setLaunchOptionValue('optiscalerXefg', false),
+      revert: () => setLaunchOptionValue(key, false),
+    }
+  }
+  if (
+    key === 'optiscalerXefgMultiplier' &&
+    config.launch.optiscalerXefg &&
+    Number(nextValue) >= 3 &&
+    Number(nextValue) > Number(prevValue ?? 2)
+  ) {
+    return make(
+      `Hệ số nhân OptiScaler ${nextValue}× chèn thêm ${Number(nextValue) - 1} khung hình ảo giữa mỗi khung thật. Nếu FPS gốc dưới 45 sẽ tăng rõ rệt độ trễ thao tác và bóng mờ (ghosting). Khuyên dùng 2× hoặc hạ Path Tracing trước.`,
+      Math.max(2, Number(prevValue ?? 2)),
+    )
+  }
+
   if (key === 'engine' && nextValue === 'classic' && prevValue !== 'classic') {
     return make(
       'Switching away from Native PC falls back to the Classic engine, which hits severe CPU render-thread bottlenecks (~25–35 real FPS), heavier mod stuttering, and loses native shader pre-hydration.',
@@ -8584,6 +8667,177 @@ function evaluateTitleDowngrade(
     },
   })
   const vram = gpuVramGb()
+  const ramGb = hardware?.ramBytes ? hardware.ramBytes / 1024 ** 3 : 0
+  const activeRes =
+    config.launch.resolution && config.launch.resolution !== 'default'
+      ? config.launch.resolution
+      : hardware?.displayWidth && hardware?.displayHeight
+        ? `${hardware.displayWidth}x${hardware.displayHeight}`
+        : ''
+  const activeWH = activeRes ? parseResWH(activeRes) : null
+  const isNon16by9 = activeWH ? Math.abs(activeWH[0] / activeWH[1] - 16 / 9) > 0.04 : false
+
+  // 3-choice conflict: Path Tracing <-> Standalone RTAO
+  if (key === 'path_tracing' && (nextValue === 'lite' || nextValue === 'full') && settingValue('standalone_rtao') === 'on') {
+    return {
+      settingLabel: label,
+      fromLabel: formatTitleDisplayVal(prevValue),
+      toLabel: formatTitleDisplayVal(nextValue),
+      kicker: 'Xung đột Ray Tracing · Tác động nặng FPS',
+      title: 'Path Tracing đang xung đột với Standalone RTAO',
+      reason: 'Path Tracing đã tự tính ánh sáng và bóng đổ tia. Bật thêm Standalone RTAO sẽ chồng lớp ambient occlusion, gây tốn GPU/VRAM gấp đôi và có thể tối/nhiễu hình.',
+      resolveLabel: `Giữ Path Tracing (${formatTitleDisplayVal(nextValue)}) và tắt RTAO`,
+      revertLabel: 'Hủy, giữ nguyên RTAO',
+      keepLabel: 'Chấp nhận lag, bật cả hai',
+      resolve: () => {
+        saveTitleSetting('standalone_rtao', 'off', definitions.get('standalone_rtao')?.label ?? 'Standalone RTAO')
+        refreshSettingsViewPreservingFocus()
+      },
+      revert: () => {
+        saveTitleSetting(key, prevValue, label)
+        refreshSettingsViewPreservingFocus()
+      },
+    }
+  }
+  if (key === 'standalone_rtao' && nextValue === 'on' && ['lite', 'full'].includes(settingValue('path_tracing'))) {
+    const ptMode = settingValue('path_tracing')
+    return {
+      settingLabel: label,
+      fromLabel: formatTitleDisplayVal(prevValue),
+      toLabel: formatTitleDisplayVal(nextValue),
+      kicker: 'Xung đột Ray Tracing · Tác động nặng FPS',
+      title: 'Standalone RTAO đang xung đột với Path Tracing',
+      reason: `Bạn đang bật Path Tracing (${formatTitleDisplayVal(ptMode)}). Standalone RTAO chỉ thiết kế để chạy khi Path Tracing tắt; bật cả hai gây trùng lặp truy vết tia và tụt FPS mạnh.`,
+      resolveLabel: 'Giữ Standalone RTAO và tắt Path Tracing',
+      revertLabel: `Hủy, giữ Path Tracing (${formatTitleDisplayVal(ptMode)})`,
+      keepLabel: 'Chấp nhận lag, bật cả hai',
+      resolve: () => {
+        saveTitleSetting('path_tracing', 'off', definitions.get('path_tracing')?.label ?? 'Path Tracing')
+        refreshSettingsViewPreservingFocus()
+      },
+      revert: () => {
+        saveTitleSetting(key, prevValue, label)
+        refreshSettingsViewPreservingFocus()
+      },
+    }
+  }
+
+  // 3-choice conflict: DLSS 5 Neural Rendering <-> Path Tracing (all GPUs)
+  if (key === 'neural_rendering' && nextValue === 'on' && prevValue !== 'on' && ['lite', 'full'].includes(settingValue('path_tracing'))) {
+    const ptMode = settingValue('path_tracing')
+    return {
+      settingLabel: label,
+      fromLabel: formatTitleDisplayVal(prevValue),
+      toLabel: formatTitleDisplayVal(nextValue),
+      kicker: 'Xung đột GPU nặng · Nguy cơ tràn VRAM',
+      title: 'DLSS 5 Neural Rendering xung đột với Path Tracing',
+      reason: `Kết hợp Neural Rendering (DLSS 5) với Path Tracing (${formatTitleDisplayVal(ptMode)}) tạo tải GPU/VRAM cực nặng và dễ làm mờ nhòe khung hình hoặc crash DXGI_ERROR_DEVICE_HUNG.`,
+      resolveLabel: 'Giữ DLSS 5 Neural Rendering và tắt Path Tracing',
+      revertLabel: `Hủy, giữ Path Tracing (${formatTitleDisplayVal(ptMode)})`,
+      keepLabel: 'Chấp nhận lag, bật cả hai',
+      resolve: () => {
+        saveTitleSetting('path_tracing', 'off', definitions.get('path_tracing')?.label ?? 'Path Tracing')
+        refreshSettingsViewPreservingFocus()
+      },
+      revert: () => {
+        saveTitleSetting(key, 'off', label)
+        refreshSettingsViewPreservingFocus()
+      },
+    }
+  }
+  if (key === 'path_tracing' && (nextValue === 'lite' || nextValue === 'full') && prevValue !== nextValue && settingValue('neural_rendering') === 'on') {
+    return {
+      settingLabel: label,
+      fromLabel: formatTitleDisplayVal(prevValue),
+      toLabel: formatTitleDisplayVal(nextValue),
+      kicker: 'Xung đột GPU nặng · Nguy cơ tràn VRAM',
+      title: 'Path Tracing xung đột với DLSS 5 Neural Rendering',
+      reason: `Bạn đang bật DLSS 5 Neural Rendering. Bật thêm Path Tracing (${formatTitleDisplayVal(nextValue)}) có thể làm tụt FPS xuống mức 15–25 FPS hoặc tràn VRAM.`,
+      resolveLabel: `Giữ Path Tracing (${formatTitleDisplayVal(nextValue)}) và tắt DLSS 5`,
+      revertLabel: 'Hủy, giữ DLSS 5 Neural Rendering',
+      keepLabel: 'Chấp nhận lag, bật cả hai',
+      resolve: () => {
+        saveTitleSetting('neural_rendering', 'off', definitions.get('neural_rendering')?.label ?? 'DLSS 5 Neural Rendering')
+        refreshSettingsViewPreservingFocus()
+      },
+      revert: () => {
+        saveTitleSetting(key, prevValue, label)
+        refreshSettingsViewPreservingFocus()
+      },
+    }
+  }
+
+  // 2-choice threshold warnings
+  if (key === 'supersampling' && !['off', 'default'].includes(nextValue) && (isNon16by9 || (vram > 0 && vram <= 12.5))) {
+    const why = isNon16by9
+      ? `Màn hình hiện tại (${activeRes.replace('x', '×')}) không phải tỉ lệ 16:9 nên engine Native sẽ tự bỏ qua Supersampling. Đặt lại Tắt để tránh cấu hình dư thừa.`
+      : `Supersampling ${formatTitleDisplayVal(nextValue)} tốn rất nhiều VRAM và GPU trên card ≤12 GB, dễ gây drop FPS và tăng độ trễ.`
+    return make(why, 'off')
+  }
+  if (
+    key === 'path_tracing' &&
+    nextValue === 'full' &&
+    prevValue !== 'full' &&
+    ((vram > 0 && vram <= 12.5) ||
+      ['3x', '4x'].includes(settingValue('frame_generation')) ||
+      (config.launch.optiscalerXefg && (config.launch.optiscalerXefgMultiplier ?? 2) >= 3))
+  ) {
+    return make(
+      'Path Tracing Full là chế độ rất nặng (trên RTX 3080 Ti tốn ~13.5 ms riêng GPU queue). Khi chạy trên ≤12 GB VRAM hoặc kèm Frame Gen ≥3×, FPS gốc dễ tụt dưới 25 gây bóng mờ và độ trễ cao. Nên dùng Lite hoặc Tắt.',
+      prevValue === 'lite' ? 'lite' : 'off',
+    )
+  }
+  if (
+    key === 'frame_generation' &&
+    ['3x', '4x'].includes(nextValue) &&
+    ((vram > 0 && vram <= 8.5 && isHighResActive()) || (ramGb > 0 && ramGb <= 16.5 && vram > 0 && vram <= 8.5))
+  ) {
+    return make(
+      `Frame Generation ${nextValue.toUpperCase()} trên máy 8 GB VRAM (${ramGb > 0 ? `${Math.round(ramGb)} GB RAM` : 'độ phân giải cao'}) dễ gây tràn bộ nhớ và tăng độ trễ rõ rệt. Khuyên dùng 2× hoặc Tắt.`,
+      '2x',
+    )
+  }
+  if (key === 'ray_reconstruction' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram <= 8.5) {
+    return make(
+      'DLSS Ray Reconstruction tốn thêm đáng kể VRAM trên GPU ≤8 GB và dễ bị tràn bộ nhớ sang RAM khi vào khu vực đông đúc.',
+      'off',
+    )
+  }
+  if (key === 'texture_quality' && ['high', 'ultra'].includes(nextValue) && vram > 0 && vram <= 6.5) {
+    return make(
+      'Mức Texture cao trên GPU ≤6 GB dễ vượt ngân sách VRAM, gây lỗi mặt đường ô bàn cờ (checkerboard) hoặc khựng hình khi lái xe.',
+      'medium',
+    )
+  }
+  if (key === 'texture_detail' && ['full', 'default'].includes(nextValue) && vram > 0 && vram <= 6.5) {
+    return make(
+      'Chi tiết texture gốc trên GPU ≤6 GB dễ tràn VRAM gây mất nét hoặc mặt đường ô bàn cờ. Khuyên hạ xuống 1 level down.',
+      '1 level down',
+    )
+  }
+  if (
+    (key === 'bvh_quality' || key === 'texture_streaming_quality') &&
+    ['high', 'ultra'].includes(nextValue) &&
+    vram > 0 &&
+    vram <= 8.5
+  ) {
+    return make(
+      `${label} mức ${formatTitleDisplayVal(nextValue)} tốn nhiều VRAM trên GPU ≤8 GB, dễ gây spill sang RAM và drop FPS khi di chuyển nhanh.`,
+      'medium',
+    )
+  }
+  if (key === 'yellow_filter' && prevValue !== nextValue) {
+    const pct = Number.parseFloat(nextValue.replace('%', ''))
+    const hasPreset =
+      (settingValue('color_preset') !== 'default' && settingValue('color_preset') !== 'off') ||
+      colorStudio.isNcgCleanActive()
+    if (Number.isFinite(pct) && pct >= 50 && hasPreset) {
+      return make(
+        'Bộ lọc vàng đang ở mức cao (≥50%) trong khi bạn đã bật Preset màu / NCG Clean, sẽ làm màu hình ảnh bị ám vàng quá đà và sai tông.',
+        '0%',
+      )
+    }
+  }
 
   if (key === 'neural_rendering' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram < 14) {
     return make(
@@ -8701,15 +8955,32 @@ function drawOptGuardModal(): void {
   modal.setAttribute('aria-hidden', String(!show))
   if (!w) return
 
+  const kickerText = w.kicker ?? 'Cảnh báo xung đột / hiệu năng'
+  const titleText = w.title ?? 'Thay đổi này có thể gây tụt FPS hoặc nghẽn phần cứng'
+  const actionsHtml = w.resolve
+    ? `
+      <button type="button" class="rs-update-primary-btn rs-opt-guard-revert-btn" data-action="opt-guard-resolve">
+        <span>${esc(w.resolveLabel ?? 'Giữ lựa chọn mới và tắt mục xung đột')}</span>
+      </button>
+      <button type="button" class="rs-opt-guard-secondary-btn" data-action="opt-guard-revert">
+        ${icons.revert}<span>${esc(w.revertLabel ?? 'Hủy, giữ nguyên cài đặt cũ')}</span>
+      </button>
+      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">${esc(w.keepLabel ?? 'Chấp nhận lag, bật cả hai')}</button>`
+    : `
+      <button type="button" class="rs-update-primary-btn rs-opt-guard-revert-btn" data-action="opt-guard-revert">
+        ${icons.revert}<span>${esc(w.revertLabel ?? 'Quay về cài đặt tối ưu')}</span>
+      </button>
+      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">${esc(w.keepLabel ?? 'Vẫn giữ cài đặt tùy chỉnh')}</button>`
+
   modal.innerHTML = `
     <div class="rs-update-logo-ring rs-opt-guard-ring">
       ${warnTriangleSvg}
     </div>
     <div class="rs-update-kicker rs-opt-guard-kicker">
       <span class="dot warn"></span>
-      <span>Optimization Warning · Performance Impact</span>
+      <span>${esc(kickerText)}</span>
     </div>
-    <h2 class="rs-update-title" id="opt-guard-title">Disabling This Optimization May Cause Lag or Bottlenecks</h2>
+    <h2 class="rs-update-title" id="opt-guard-title">${esc(titleText)}</h2>
     <div class="rs-opt-guard-diff">
       <strong>${esc(w.settingLabel)}</strong>
       <span class="rs-opt-guard-vals">
@@ -8718,10 +8989,7 @@ function drawOptGuardModal(): void {
     </div>
     <p class="rs-update-sub">${esc(w.reason)}</p>
     <div class="rs-update-actions">
-      <button type="button" class="rs-update-primary-btn rs-opt-guard-revert-btn" data-action="opt-guard-revert">
-        ${icons.revert}<span>${esc(w.revertLabel ?? 'Revert to Optimal Setting')}</span>
-      </button>
-      <button type="button" class="rs-update-later-btn" data-action="opt-guard-keep">${esc(w.keepLabel ?? 'Keep my custom setting anyway')}</button>
+      ${actionsHtml}
     </div>`
 
   translateDom(modal)
@@ -9548,10 +9816,16 @@ function wireEvents(): void {
 
   // What may have changed while the launcher was not in front.
   window.addEventListener('focus', () => {
+    colorStudio.resetCache()
     void refreshSettings()
     void refreshMfgStatus()
     void lookForGame()
     if (el('discord-rpc-status-line')) void refreshDiscordStatus()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return
+    colorStudio.resetCache()
+    void refreshSettings()
   })
   window.addEventListener('blur', () => {
     if (!gameRuns()) return

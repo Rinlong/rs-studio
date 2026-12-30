@@ -95,6 +95,7 @@ pub(super) struct Wanted {
 
 impl Wanted {
     pub(super) fn now() -> Wanted {
+        let _ = crate::settings::poll_external_settings();
         // (Lists are recorded ahead of what the window shows.)
         const LATELY: u64 = 4;
         let drew = DREW_RADAR.load(Relaxed);

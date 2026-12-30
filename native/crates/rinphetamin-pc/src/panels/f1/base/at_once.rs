@@ -105,7 +105,7 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("rsstudio-fog-menu-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let mut s = State { path: dir.join("settings.ini"), file: file::File::parse(""), opts: vec![], menu: menu::Menu::default(), live: true };
+        let mut s = State { path: dir.join("settings.ini"), file: file::File::parse(""), opts: vec![], menu: menu::Menu::default(), live: true, seen_ext_rev: 0 };
         extra::set(&mut s, index, 1);
         assert_eq!(now(key), Some("1"));
         let kept = menu_values(&s.path);

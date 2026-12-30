@@ -894,6 +894,7 @@ html[data-game-running="true"] .top-tab[aria-selected="true"]::after {
   position: relative;
   isolation: isolate;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   max-width: 100%;
@@ -1921,7 +1922,19 @@ button.fact-item:hover {
   overflow: hidden;
 }
 
-.setting-row,
+.setting-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  min-height: 62px;
+  padding: 12px 20px;
+  border: 0;
+  transition: background-color var(--t-fast);
+}
+
 .runtime-row {
   position: relative;
   display: grid;
@@ -1939,7 +1952,15 @@ button.fact-item:hover {
   background: var(--row-hi);
 }
 
-.setting-info,
+.setting-info {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
 .runtime-info {
   display: flex;
   flex-direction: column;
@@ -1965,7 +1986,8 @@ button.fact-item:hover {
   font: 800 11.5px/1.35 var(--font-display);
   letter-spacing: 0.10em;
   text-transform: uppercase;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .setting-desc,
@@ -1975,7 +1997,8 @@ button.fact-item:hover {
   margin: 0;
   color: var(--text-2);
   font: 450 var(--fs-s)/1.45 var(--font-sans);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
   text-wrap: pretty;
 }
 
@@ -2278,6 +2301,8 @@ button.fact-item:hover {
 
 .setting-control-cell {
   display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -2352,8 +2377,29 @@ button.fact-item:hover {
 
 /* Folders: name and state on the left, the path itself on the right */
 .setting-row.is-path-row {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 46%);
   gap: 10px 28px;
+}
+
+.setting-row.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.setting-row.is-stacked > .setting-info {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.setting-row.is-stacked > .setting-control-cell {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.setting-row.is-stacked > .setting-control-cell > .revert-btn {
+  order: 1;
 }
 
 .setting-path-head {
@@ -3789,6 +3835,10 @@ button.fact-item:hover {
   .setting-row.is-path-row {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
+  }
+
+  .setting-row.is-stacked {
+    grid-column: 1 / -1;
   }
 }
 
@@ -7024,6 +7074,28 @@ html[data-game-running="true"] :is(.top-tab-glass, .studio-shell .seg-glass-thum
 .rs-opt-guard-revert-btn:hover:not(:disabled) {
   background: #ffffff;
   transform: translateY(-1px);
+}
+
+.rs-opt-guard-secondary-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+  font: 700 13.5px/1.2 var(--font-sans);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.rs-opt-guard-secondary-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 /* ============================================================================

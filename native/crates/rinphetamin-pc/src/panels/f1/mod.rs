@@ -101,6 +101,7 @@ struct State {
     menu: menu::Menu,
     /// Options in the game's own settings can be changed while it runs.
     live: bool,
+    seen_ext_rev: u64,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -142,7 +143,7 @@ pub(crate) fn load(path: PathBuf) {
     }
     let text = read_text(&path).unwrap_or_default();
     let opts = SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, title: None, env: None, ready: false }).collect();
-    let mut s = State { file: file::File::parse(&text), path, opts, menu: menu::Menu::default(), live: true };
+    let mut s = State { file: file::File::parse(&text), path, opts, menu: menu::Menu::default(), live: true, seen_ext_rev: settings::external_revision() };
     renew(&mut s);
     for o in &mut s.opts {
         o.running = o.wanted;
@@ -153,6 +154,7 @@ pub(crate) fn load(path: PathBuf) {
 /// The options as they are in `crate::settings` now. (Other keys change some of them too.)
 fn renew(s: &mut State) {
     let all = settings::shown();
+    s.seen_ext_rev = settings::external_revision();
     let language = menu::value(s, "language");
     for o in &mut s.opts {
         if o.def.target == Target::Language {

@@ -455,6 +455,11 @@ fn keep_line(path: &Path, key: &str, value: &str, section: &str) -> std::io::Res
 static DISK_STAMP: Mutex<Option<(std::time::SystemTime, u64)>> = Mutex::new(None);
 static LAST_DISK_POLL_MS: AtomicU64 = AtomicU64::new(0);
 static DISK_POLL_ORIGIN: OnceLock<std::time::Instant> = OnceLock::new();
+static EXTERNAL_REV: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn external_revision() -> u64 {
+    EXTERNAL_REV.load(Relaxed)
+}
 
 fn file_stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
     let meta = std::fs::metadata(path).ok()?;
@@ -558,21 +563,23 @@ fn reload_from_disk_if_changed() -> usize {
     }
     *DISK_STAMP.lock().unwrap_or_else(PoisonError::into_inner) = Some(now_stamp);
     if !synced.is_empty() {
+        EXTERNAL_REV.fetch_add(1, Release);
         tracing::info!("settings: live-synced {} external change(s) from settings.ini: {}", synced.len(), synced.join(", "));
     }
     synced.len()
 }
 
-fn poll_external_settings() {
-    const POLL_INTERVAL_MS: u64 = 1000;
+pub(crate) fn poll_external_settings() -> bool {
+    const POLL_INTERVAL_MS: u64 = 500;
     let elapsed_ms = DISK_POLL_ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
     let prev = LAST_DISK_POLL_MS.load(Relaxed);
     if elapsed_ms.saturating_sub(prev) < POLL_INTERVAL_MS {
-        return;
+        return false;
     }
     if LAST_DISK_POLL_MS.compare_exchange(prev, elapsed_ms, AcqRel, Relaxed).is_ok() {
-        let _ = reload_from_disk_if_changed();
+        return reload_from_disk_if_changed() > 0;
     }
+    false
 }
 
 /// The player's own folder: where the settings are, and beside them the saves. (R&S Studio has no other one: `LARP_DATA_DIR`, which its launcher names,
@@ -821,6 +828,7 @@ pub(crate) struct Shown {
 
 /// All options that do something here and can be chosen while the game runs.
 pub(crate) fn shown() -> Vec<Shown> {
+    let _ = reload_from_disk_if_changed();
     let guard = state();
     let output = guard.as_ref().and_then(|s| s.output);
     let there = |o: &&Opt| !(o.def.ini_only() || idle(o.def) || output.is_some_and(|size| in_vain(o.def.target, size)));

@@ -427,7 +427,27 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
                 .to_owned(),
         );
     };
-    if let Err(error) = optiscaler_xefg::install(active_dir, &sources, config.launch.optiscaler_xefg_multiplier) {
+    let saved_settings = if config.paths.data_dir.is_absolute() {
+        crate::settings::load(&config.paths.data_dir).unwrap_or_default()
+    } else {
+        Values::new()
+    };
+    let upscaler = saved_settings
+        .get("upscaler")
+        .map(String::as_str)
+        .unwrap_or("dlss");
+    let rr_active = config.launch.rr_force
+        || saved_settings
+            .get("ray_reconstruction")
+            .map(String::as_str)
+            == Some("on");
+    if let Err(error) = optiscaler_xefg::install_with_options(
+        active_dir,
+        &sources,
+        config.launch.optiscaler_xefg_multiplier,
+        upscaler,
+        rr_active,
+    ) {
         return Some(format!("OptiScaler + dlssg-to-xefg could not be installed: {error:#}"));
     }
     None
@@ -545,6 +565,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MNK_BINDINGS",
     "LARP_OVERLAY_THEME",
     "LARP_LANGUAGE",
+    "LARP_FRAME_GENERATOR",
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
     "LARP_XEMFG",
@@ -1051,15 +1072,24 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             if let Some(warning) = sync_optiscaler_xefg(root, config) {
                 eprintln!("OptiScaler XeFG: {warning}");
             }
+            let mult = launch
+                .optiscaler_xefg_multiplier
+                .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER);
+            let fg_choice = saved_settings
+                .get("frame_generation")
+                .map(String::as_str)
+                .unwrap_or("off");
+            let fg_gen = saved_settings.get("frame_generator").map(String::as_str);
+            if fg_choice != "off" && matches!(fg_gen, None | Some("default") | Some("xess")) {
+                child.env("LARP_FRAME_GENERATOR", "dlss");
+                eprintln!(
+                    "launcher: routing frame_generator={} through Streamline DLSS-G for OptiScaler + dlssg-to-xefg {mult}x",
+                    fg_gen.unwrap_or("default")
+                );
+            }
             child
                 .env("LARP_OPTISCALER_XEFG", "1")
-                .env(
-                    "LARP_OPTISCALER_XEFG_MULT",
-                    launch
-                        .optiscaler_xefg_multiplier
-                        .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER)
-                        .to_string(),
-                );
+                .env("LARP_OPTISCALER_XEFG_MULT", mult.to_string());
         }
     } else {
         if kind == Kind::Play
@@ -1181,10 +1211,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             "launcher: blocking DLSS INT8 (dlssg_sm86.dll) — SM86 INT8 is for RTX 30 (Ampere) only (set LARP_DLSS_INT8_FORCE=1 to override)"
         );
     }
-    if eff.dlss_preset != DEFAULT {
+    if eff.dlss_preset != DEFAULT && !saved_settings.contains_key("dlss_preset") {
         child.env("LARP_DLSS_PRESET", &eff.dlss_preset);
     }
-    if launch.rr_preset != DEFAULT {
+    if launch.rr_preset != DEFAULT && !saved_settings.contains_key("rr_preset") {
         child
             .env("LARP_DLSS_RR_PRESET", &launch.rr_preset)
             .env("LARP_RR_PRESET", &launch.rr_preset);
@@ -1231,9 +1261,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             child.env("LARP_DLSS_INT8_FG", "0");
         }
     }
-    child
-        .env("LARP_RT", "hardware")
-        .env("LARP_MIP_BIAS", launch.mip_bias_value());
+    child.env("LARP_RT", "hardware");
+    if launch.mip_bias.is_some() || launch.mip_bias_mode != "stable" {
+        child.env("LARP_MIP_BIAS", launch.mip_bias_value());
+    }
     // Off is not "0": the native engine leaves out what a Resolution the game does not list (3440x1440) needs then, which
     // the classic one has whatever this says.
     if launch.ultrawide {
@@ -3050,12 +3081,47 @@ mod tests {
             cfg.launch.quad_prewarm = enabled;
             let child = prepare_command(&cfg, root, Kind::Play).unwrap();
             let vars: std::collections::HashMap<_, _> = child.get_envs().collect();
-            assert_eq!(vars[OsStr::new("LARP_MIP_BIAS")], Some(OsStr::new(mode)));
+            let expected_bias = (mode != "stable").then_some(OsStr::new(mode));
+            assert_eq!(vars.get(OsStr::new("LARP_MIP_BIAS")).copied().flatten(), expected_bias);
             assert_eq!(
                 vars[OsStr::new("LARP_QUAD_PREWARM")],
                 Some(OsStr::new(if enabled { "1" } else { "0" }))
             );
         }
+    }
+
+    #[test]
+    fn optiscaler_xefg_bridges_xess_frame_generator_to_dlssg() {
+        use std::ffi::OsStr;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let data_dir = root.join("data");
+        let settings_dir = data_dir.join("7952987A");
+        fs::create_dir_all(&settings_dir).unwrap();
+        fs::write(root.join(GAME_EXE), b"exe").unwrap();
+        fs::write(
+            settings_dir.join("settings.ini"),
+            "frame_generation = 2x\r\nframe_generator = xess\r\nupscaler = xess\r\n",
+        )
+        .unwrap();
+        let mut cfg = Config {
+            paths: config::Paths {
+                game_dir: root.to_owned(),
+                larp_exe: root.join("rinphetamin.exe"),
+                data_dir,
+                cache_dir: root.join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.launch.optiscaler_xefg = true;
+        cfg.launch.optiscaler_xefg_multiplier = 6;
+        let child = prepare_command(&cfg, root, Kind::Play).unwrap();
+        let vars: std::collections::HashMap<_, _> = child.get_envs().collect();
+        assert_eq!(vars.get(OsStr::new("LARP_FRAME_GENERATOR")).copied().flatten(), Some(OsStr::new("dlss")));
+        assert_eq!(vars.get(OsStr::new("LARP_XESS_FG")).copied().flatten(), None);
+        assert_eq!(vars.get(OsStr::new("LARP_OPTISCALER_XEFG")).copied().flatten(), Some(OsStr::new("1")));
+        assert_eq!(vars.get(OsStr::new("LARP_OPTISCALER_XEFG_MULT")).copied().flatten(), Some(OsStr::new("6")));
     }
 
     #[test]

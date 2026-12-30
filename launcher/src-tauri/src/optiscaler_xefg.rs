@@ -96,8 +96,29 @@ pub fn render_ini_with_paths(
     dlss_dir: Option<&Path>,
     xess_dir: Option<&Path>,
 ) -> String {
+    render_ini_with_options(multiplier, dlss_dir, xess_dir, "dlss", true)
+}
+
+/// Generates `OptiScaler.ini` with explicit library paths and selected DX12 upscaler.
+/// When Ray Reconstruction is inactive and the user picked `xess` (or `fsr`), route
+/// OptiScaler's `Dx12Upscaler` accordingly while keeping `FGInput=nvngxfg` so `dlssg-to-xefg`
+/// still drives 2x–6x Intel XeSS Multi-Frame Generation.
+pub fn render_ini_with_options(
+    multiplier: u32,
+    dlss_dir: Option<&Path>,
+    xess_dir: Option<&Path>,
+    upscaler: &str,
+    rr_active: bool,
+) -> String {
     let clamped = multiplier.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
     let interp = clamped - 1;
+    let dx12_upscaler = if !rr_active && upscaler.eq_ignore_ascii_case("xess") {
+        "xess"
+    } else if !rr_active && upscaler.eq_ignore_ascii_case("fsr") {
+        "fsr31"
+    } else {
+        "dlss"
+    };
     let rr_upscaler = if dlss_dir.is_some_and(|dir| dir.join("nvngx_dlssd.dll").is_file()) {
         "dlssd"
     } else {
@@ -107,7 +128,7 @@ pub fn render_ini_with_paths(
         "; Written by R&S Studio for OptiScaler + dlssg-to-xefg Multi-Frame Generation (RTX 20/30).".to_owned(),
         "; Turning this mode off in the launcher removes these files and restores the folder.".to_owned(),
         "[Upscalers]".to_owned(),
-        "Dx12Upscaler=dlss".to_owned(),
+        format!("Dx12Upscaler={dx12_upscaler}"),
         format!("RRUpscaler={rr_upscaler}"),
         String::new(),
         "[FrameGen]".to_owned(),
@@ -258,6 +279,17 @@ const MANAGED_DIRS: [&str; 4] = [
 /// Refuses to overwrite any existing managed file that was not previously recorded in R&S Studio's marker file,
 /// protecting player-owned OptiScaler or proxy installations.
 pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<()> {
+    install_with_options(target_dir, sources, multiplier, "dlss", true)
+}
+
+/// Same as [`install`], selecting `Dx12Upscaler` based on the player's upscaler and Ray Reconstruction state.
+pub fn install_with_options(
+    target_dir: &Path,
+    sources: &Sources,
+    multiplier: u32,
+    upscaler: &str,
+    rr_active: bool,
+) -> Result<()> {
     ensure!(
         valid_multiplier(multiplier),
         "OptiScaler XeFG multiplier must be between {MIN_MULTIPLIER}x and {MAX_MULTIPLIER}x (got {multiplier}x)"
@@ -307,10 +339,12 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         }
     }
 
-    let ini = render_ini_with_paths(
+    let ini = render_ini_with_options(
         multiplier,
         sources.dlss_dir.as_deref(),
         Some(sources.xess_dir.as_path()),
+        upscaler,
+        rr_active,
     );
     let ini_path = target_dir.join(CONFIG_FILE);
     let current = fs::read_to_string(&ini_path).ok();
@@ -514,5 +548,20 @@ mod tests {
         let fx = Fixture::new();
         fs::remove_file(fx.sources.xess_dir.join("libxell.dll")).unwrap();
         assert_eq!(find_sources(&fx.root, &fx.root), None);
+    }
+
+    #[test]
+    fn render_ini_with_options_routes_upscaler_when_rr_off() {
+        let xess_ini = render_ini_with_options(6, None, None, "xess", false);
+        assert!(xess_ini.contains("Dx12Upscaler=xess\r\n"));
+        assert!(xess_ini.contains("FGInput=nvngxfg\r\n"));
+        assert!(xess_ini.contains("FGNvngxReplacement=dlssg-to-xefg\r\n"));
+        assert!(xess_ini.contains("InterpolationCount=5\r\n"));
+
+        let fsr_ini = render_ini_with_options(4, None, None, "fsr", false);
+        assert!(fsr_ini.contains("Dx12Upscaler=fsr31\r\n"));
+
+        let rr_ini = render_ini_with_options(6, None, None, "xess", true);
+        assert!(rr_ini.contains("Dx12Upscaler=dlss\r\n"));
     }
 }
