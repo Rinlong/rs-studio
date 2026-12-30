@@ -838,9 +838,17 @@ fn install_one(
 }
 
 fn bulk_packages_for(optiscaler_xefg_active: bool) -> impl Iterator<Item = &'static Package> {
-    PACKAGES
-        .iter()
-        .filter(move |p| !p.is_optional() && !(optiscaler_xefg_active && p.id == "mfg"))
+    PACKAGES.iter().filter(move |p| {
+        if optiscaler_xefg_active {
+            if p.id == "mfg" {
+                return false;
+            }
+            if matches!(p.id, "optiscaler" | "dlssg-to-xefg") {
+                return true;
+            }
+        }
+        !p.is_optional()
+    })
 }
 
 #[cfg(test)]
@@ -1157,6 +1165,8 @@ mod tests {
         let xess = lookup("xess").unwrap();
         assert!(opti.is_optional() && dtx.is_optional());
         assert!(!bulk_packages_for(false).any(|p| p.id == "optiscaler" || p.id == "dlssg-to-xefg"));
+        assert!(bulk_packages_for(true).any(|p| p.id == "optiscaler"));
+        assert!(bulk_packages_for(true).any(|p| p.id == "dlssg-to-xefg"));
         assert!(is_7z_archive(opti) && !is_7z_archive(dtx));
         assert!(bulk_packages_for(false).any(|p| p.id == "mfg"));
         assert!(!bulk_packages_for(true).any(|p| p.id == "mfg"));

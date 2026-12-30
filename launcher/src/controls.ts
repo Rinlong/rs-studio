@@ -157,8 +157,8 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'optiscalerXefg',
-    label: 'OptiScaler + dlssg-to-xefg MFG (RTX 20/30)',
-    description: 'Experimental, off by default. Replaces DLSS Frame Generation with Intel XeSS Multi-Frame Generation (2×–6×) via OptiScaler v10 and dlssg-to-xefg on NVIDIA RTX 20 and 30 series GPUs. Reuses the Intel XeSS runtime. Automatically disables MFG-Unlocker and XeMFG while active, and restores your files cleanly when turned off.',
+    label: 'OptiScaler + dlssg-to-xefg MFG',
+    description: 'Experimental, off by default. Enables Intel XeSS Multi-Frame Generation (2×–6×) via OptiScaler v10 and dlssg-to-xefg on NVIDIA RTX 20/30/40/50 GPUs. Requires installing OptiScaler, dlssg-to-xefg, and Intel XeSS in the Runtimes tab. On RTX 40, use MFG-Unlocker for native DLSS 3×/4× or OptiScaler for XeSS 2×–6×. Automatically disables MFG-Unlocker and XeMFG while active, and restores your files cleanly when turned off.',
     control: 'toggle',
   },
   {

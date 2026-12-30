@@ -312,14 +312,38 @@ pub fn install_with_options(
         XESS_FILES[1]
     );
 
-    let owned = read_marker(target_dir)?.unwrap_or_default();
+    let mut owned = read_marker(target_dir)?.unwrap_or_default();
+    let is_rs_managed_unmarked = |rel: &str, dest: &Path| -> bool {
+        match rel {
+            CONFIG_FILE => fs::read_to_string(dest).ok().is_some_and(|text| {
+                text.lines().next().is_some_and(|first| {
+                    let trimmed = first.trim_start_matches('\u{feff}');
+                    trimmed.starts_with("; Written by R&S Studio")
+                        || trimmed.starts_with("; Written by Tequila")
+                })
+            }),
+            PROXY_DLL => same_file_bytes(&sources.optiscaler_dll, dest),
+            "OptiScaler/libxess_fg.dll" => {
+                same_file_bytes(&sources.xess_dir.join(XESS_FILES[0]), dest)
+            }
+            "OptiScaler/libxell.dll" => {
+                same_file_bytes(&sources.xess_dir.join(XESS_FILES[1]), dest)
+            }
+            PLUGIN_REL => same_file_bytes(&sources.plugin_dll, dest),
+            _ => false,
+        }
+    };
     for rel in MANAGED_FILES {
         let dest = target_dir.join(rel);
         if dest.exists() && !owned.iter().any(|entry| entry.eq_ignore_ascii_case(rel)) {
-            anyhow::bail!(
-                "Preserving existing player-owned file {} (not managed by R&S Studio)",
-                dest.display()
-            );
+            if is_rs_managed_unmarked(rel, &dest) {
+                owned.push(rel.to_owned());
+            } else {
+                anyhow::bail!(
+                    "Preserving existing player-owned file {} (not managed by R&S Studio)",
+                    dest.display()
+                );
+            }
         }
     }
 
@@ -563,5 +587,28 @@ mod tests {
 
         let rr_ini = render_ini_with_options(6, None, None, "xess", true);
         assert!(rr_ini.contains("Dx12Upscaler=dlss\r\n"));
+    }
+
+    #[test]
+    fn auto_adopts_unmarked_rs_studio_files_but_preserves_foreign_dxgi() {
+        let fx = Fixture::new();
+        // Simulate an upgrade where files were copied without the ownership marker.
+        fs::create_dir_all(fx.target.join("OptiScaler/custom/dlssg-to-xefg/dlssg")).unwrap();
+        fs::copy(&fx.sources.optiscaler_dll, fx.target.join(PROXY_DLL)).unwrap();
+        fs::copy(fx.sources.xess_dir.join("libxess_fg.dll"), fx.target.join("OptiScaler/libxess_fg.dll")).unwrap();
+        fs::copy(fx.sources.xess_dir.join("libxell.dll"), fx.target.join("OptiScaler/libxell.dll")).unwrap();
+        fs::copy(&fx.sources.plugin_dll, fx.target.join(PLUGIN_REL)).unwrap();
+        fs::write(fx.target.join(CONFIG_FILE), "; Written by R&S Studio for OptiScaler\r\n").unwrap();
+        assert!(!marker_path(&fx.target).exists());
+
+        install(&fx.target, &fx.sources, 6).unwrap();
+        assert!(marker_path(&fx.target).is_file());
+        assert!(fs::read_to_string(fx.target.join(CONFIG_FILE)).unwrap().contains("InterpolationCount=5\r\n"));
+
+        // Foreign dxgi.dll without marker must still be preserved.
+        let fx2 = Fixture::new();
+        fs::write(fx2.target.join(PROXY_DLL), b"reshade-dxgi-foreign").unwrap();
+        assert!(install(&fx2.target, &fx2.sources, 4).is_err());
+        assert_eq!(fs::read(fx2.target.join(PROXY_DLL)).unwrap(), b"reshade-dxgi-foreign");
     }
 }

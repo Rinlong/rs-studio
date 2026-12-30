@@ -688,10 +688,14 @@ const FRAMES: u32 = 120;
 const SLOW_FRAMES: u32 = 300;
 const JUST: u64 = 1800;
 
+/// Minimum cooldown after an eviction spiral before DLSS 5 may allocate again.
+const EVICTION_COOLDOWN: Duration = Duration::from_secs(60);
+
 struct Pause {
     good: u32,
     roomy: u32,
     slow: bool,
+    until: Option<Instant>,
 }
 
 struct Room {
@@ -707,9 +711,9 @@ impl Room {
     const NEW: Room = Room { frame: 0, strained: 0, evicted_streak: 0, slow_streak: 0, pause: None, back: None };
 
     /// Protects DLSS 5 against WDDM eviction spirals: if Windows has evicted >= 256 MiB to RAM
-    /// for >= 15 consecutive frames, or frame times stall >= 200 ms near budget for >= 10 frames,
-    /// pause DLSS 5 immediately with slow recovery cooldown.
-    fn eviction_spiral(&mut self, there: bool, strayed_bytes: u64, frame_ms: f32, memory: Option<[u64; 2]>) -> bool {
+    /// for >= 4 consecutive frames, or frame times stall >= 200 ms near budget for >= 4 frames,
+    /// pause DLSS 5 immediately with a 60 s cooldown and slow recovery.
+    fn eviction_spiral(&mut self, there: bool, strayed_bytes: u64, frame_ms: f32, memory: Option<[u64; 2]>, now: Instant) -> bool {
         if !there {
             self.evicted_streak = 0;
             self.slow_streak = 0;
@@ -726,10 +730,10 @@ impl Room {
         } else {
             self.slow_streak = 0;
         }
-        if self.evicted_streak >= 15 || self.slow_streak >= 10 {
+        if self.evicted_streak >= 4 || self.slow_streak >= 4 {
             self.evicted_streak = 0;
             self.slow_streak = 0;
-            self.pause = Some(Pause { good: 0, roomy: 0, slow: true });
+            self.pause = Some(Pause { good: 0, roomy: 0, slow: true, until: Some(now + EVICTION_COOLDOWN) });
             return true;
         }
         false
@@ -739,7 +743,7 @@ impl Room {
     /// (e.g. RTX 4070 SUPER ~10.9 GiB DXGI budget) leave 128 MiB so DLSS 5 is not dropped
     /// while still below the real budget. When not yet created (e.g. returning from a menu/
     /// cutscene idle drop), allow 12 GB+ cards to start as long as `used + need + SPARE <= budget`.
-    fn pressure(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool) -> bool {
+    fn pressure(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool, now: Instant) -> bool {
         let large_card = memory.is_some_and(|[_, room]| room >= 10 << 30);
         let budget = memory.filter(|&[_, room]| room != 0).map(|[used, room]| {
             let reserve = if room < 10 << 30 { 384 << 20 } else { 128 << 20 };
@@ -749,16 +753,16 @@ impl Room {
         let must_wait_roomy = budget.is_none() || (!roomy && !large_card);
         if !there && (must_wait_roomy || budget.is_some_and(|[used, room]| room.saturating_sub(used) < need.saturating_add(SPARE))) {
             let slow = self.back.is_some_and(|at| self.frame - at <= JUST) || memory.is_some_and(|[used, room]| room != 0 && used.saturating_sub(room) > FAR_OVER);
-            let pause = self.pause.get_or_insert(Pause { good: 0, roomy: 0, slow });
+            let pause = self.pause.get_or_insert(Pause { good: 0, roomy: 0, slow, until: None });
             pause.slow |= slow;
             // No good sample during a refusal, even if the budget just rose.
-            return self.lacks(false, None, need, false);
+            return self.lacks(false, None, need, false, now);
         }
-        self.lacks(there, budget, need, roomy || large_card)
+        self.lacks(there, budget, need, roomy || large_card, now)
     }
 
     /// Whether the model has to do without this frame. `there`: it is made. `memory`: what is used and how much may be; `need`: what it takes itself.
-    fn lacks(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool) -> bool {
+    fn lacks(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool, now: Instant) -> bool {
         self.frame += 1;
         let over = |by: u64| memory.is_some_and(|[used, room]| room != 0 && used.saturating_sub(room) > by);
         self.strained = if over(SLACK) { self.strained.saturating_add(1) } else { 0 };
@@ -768,13 +772,14 @@ impl Room {
                 return false;
             }
             let again = self.back.is_some_and(|at| self.frame - at <= JUST);
-            self.pause = Some(Pause { good: 0, roomy: 0, slow: over(FAR_OVER) || again });
+            self.pause = Some(Pause { good: 0, roomy: 0, slow: over(FAR_OVER) || again, until: None });
             return true;
         };
-        let good = !there && memory.is_some_and(|[used, room]| room.saturating_sub(used) >= need.saturating_add(SPARE));
+        let cooled = pause.until.is_none_or(|t| now >= t);
+        let good = cooled && !there && memory.is_some_and(|[used, room]| room.saturating_sub(used) >= need.saturating_add(SPARE));
         pause.good = if good { pause.good + 1 } else { 0 };
         pause.roomy = if good && roomy { pause.roomy + 1 } else { 0 };
-        if if pause.slow { pause.good >= SLOW_FRAMES } else { pause.roomy >= ROOMY_FRAMES || pause.good >= FRAMES } {
+        if cooled && if pause.slow { pause.good >= SLOW_FRAMES } else { pause.roomy >= ROOMY_FRAMES || pause.good >= FRAMES } {
             (self.pause, self.back) = (None, Some(self.frame));
             return false;
         }
@@ -782,11 +787,19 @@ impl Room {
     }
 }
 
-/// What the textures around the model take.
+/// Estimated VRAM used by `nvngx_dlssnr.dll` itself (observed ~766 MiB at 3440x1440 on RTX 4070 SUPER).
+fn model_vram(work: [u32; 2], passes: u32) -> u64 {
+    let pixels = u64::from(work[0]).saturating_mul(u64::from(work[1]));
+    let per_pass = (320u64 << 20).saturating_add(pixels.saturating_mul(96));
+    per_pass.saturating_mul(u64::from(passes.max(1)))
+}
+
+/// What the model and the bridge textures around it take.
 fn needs(key: &Key) -> u64 {
     let of = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
     // Extra passes alternate with one additional texture, independent of the pass count.
-    4 * of(key.size) + (8 + 4 * u64::from(key.passes > 1)) * of(key.work)
+    let bridge = 4 * of(key.size) + (8 + 4 * u64::from(key.passes > 1)) * of(key.work);
+    bridge.saturating_add(model_vram(key.work, key.passes))
 }
 
 /// What it is made for. Anything else, and it is made anew.
@@ -1060,12 +1073,13 @@ pub(super) unsafe fn over(
         return None;
     };
     if guarded() {
+        let now = Instant::now();
         let memory = super::card::memory_used();
         let roomy = !super::card::short();
         let strayed_bytes = super::strayed::bytes();
-        let frame_ms = super::frames::usual().as_secs_f32() * 1000.0;
+        let frame_ms = super::frames::latest().max(super::frames::usual()).as_secs_f32() * 1000.0;
         let there_now = s.ahead.busy || s.made.as_ref().is_some_and(|made| made.key == key);
-        let evicted = s.room.eviction_spiral(there_now, strayed_bytes, frame_ms, memory);
+        let evicted = s.room.eviction_spiral(there_now, strayed_bytes, frame_ms, memory, now);
         let lacks = if evicted {
             if let Some([used, room]) = memory {
                 tracing::warn!(
@@ -1084,10 +1098,10 @@ pub(super) unsafe fn over(
             }
             true
         } else if pressure_guard() {
-            s.room.pressure(there_now, memory, needs(&key), roomy)
+            s.room.pressure(there_now, memory, needs(&key), roomy, now)
         } else {
             let made = s.made.is_some();
-            s.room.lacks(made, memory, needs(&key), roomy)
+            s.room.lacks(made, memory, needs(&key), roomy, now)
         };
         if lacks {
             ACTIVE.store(false, Relaxed);
@@ -1293,90 +1307,106 @@ mod pressure_tests {
 
     #[test]
     fn invalid_budget_cannot_start_or_count_toward_nr_recovery() {
+        let now = Instant::now();
         let mut room = Room::NEW;
-        let good=Some([7 << 30, 12 << 30]);
-        assert!(room.pressure(false,None,0,true));
-        for _ in 1..ROOMY_FRAMES {assert!(room.pressure(false,good,0,true));}
-        assert!(room.pressure(false,Some([0,0]),0,true));
-        for _ in 1..ROOMY_FRAMES {assert!(room.pressure(false,good,0,true));}
-        assert!(!room.pressure(false,good,0,true));
+        let good = Some([7 << 30, 12 << 30]);
+        assert!(room.pressure(false, None, 0, true, now));
+        for _ in 1..ROOMY_FRAMES {
+            assert!(room.pressure(false, good, 0, true, now));
+        }
+        assert!(room.pressure(false, Some([0, 0]), 0, true, now));
+        for _ in 1..ROOMY_FRAMES {
+            assert!(room.pressure(false, good, 0, true, now));
+        }
+        assert!(!room.pressure(false, good, 0, true, now));
     }
 
     #[test]
     fn sustained_eviction_spiral_pauses_nr_immediately() {
+        let t0 = Instant::now();
         let mut room = Room::NEW;
         let mem = Some([9 << 30, 10 << 30]);
-        assert!((0..14).all(|_| !room.eviction_spiral(true, 300 << 20, 45.0, mem)));
-        assert!(room.eviction_spiral(true, 300 << 20, 45.0, mem));
-        assert!(room.pause.as_ref().is_some_and(|p| p.slow));
-        // Slow frame while tight also triggers auto-pause after 10 frames.
+        assert!((0..3).all(|_| !room.eviction_spiral(true, 300 << 20, 45.0, mem, t0)));
+        assert!(room.eviction_spiral(true, 300 << 20, 45.0, mem, t0));
+        assert!(room.pause.as_ref().is_some_and(|p| p.slow && p.until.is_some()));
+        // Cooldown holds recovery back until 60s have elapsed.
+        let good = Some([5 << 30, 12 << 30]);
+        assert!((0..SLOW_FRAMES + 10).all(|_| room.pressure(false, good, 0, true, t0 + Duration::from_secs(30))));
+        assert!((1..SLOW_FRAMES).all(|_| room.pressure(false, good, 0, true, t0 + EVICTION_COOLDOWN)));
+        assert!(!room.pressure(false, good, 0, true, t0 + EVICTION_COOLDOWN));
+
+        // Slow frame while tight also triggers auto-pause after 4 frames.
         let mut room2 = Room::NEW;
-        assert!((0..9).all(|_| !room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]))));
-        assert!(room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30])));
+        assert!((0..3).all(|_| !room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0)));
+        assert!(room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0));
         assert!(room2.pause.as_ref().is_some_and(|p| p.slow));
         // When not active, never triggers.
         let mut room3 = Room::NEW;
-        assert!((0..30).all(|_| !room3.eviction_spiral(false, 600 << 20, 500.0, mem)));
+        assert!((0..30).all(|_| !room3.eviction_spiral(false, 600 << 20, 500.0, mem, t0)));
     }
 
     #[test]
     fn small_cards_ignore_a_blip_and_pause_on_sustained_pressure() {
+        let now = Instant::now();
         for room in [6 << 30, 8 << 30] {
             let mut state = Room::NEW;
             let tight = Some([room - (256 << 20), room]);
-            assert!(!state.pressure(true, tight, 0, false));
-            assert!(!state.pressure(true, Some([room / 2, room]), 0, true));
-            assert!((1..STRAINED).all(|_| !state.pressure(true, tight, 0, false)));
-            assert!(state.pressure(true, tight, 0, false));
+            assert!(!state.pressure(true, tight, 0, false, now));
+            assert!(!state.pressure(true, Some([room / 2, room]), 0, true, now));
+            assert!((1..STRAINED).all(|_| !state.pressure(true, tight, 0, false, now)));
+            assert!(state.pressure(true, tight, 0, false, now));
         }
         // 12 GB+ cards (e.g. RTX 4070 SUPER) keep a lighter 128 MiB reserve so they don't drop DLSS 5 prematurely.
         let mut mid = Room::NEW;
-        assert!((0..2 * STRAINED).all(|_| !mid.pressure(true, Some([(12 << 30) - (160 << 20), 12 << 30]), 0, false)));
+        assert!((0..2 * STRAINED).all(|_| !mid.pressure(true, Some([(12 << 30) - (160 << 20), 12 << 30]), 0, false, now)));
         let mut large = Room::NEW;
-        assert!((0..2 * STRAINED).all(|_| !large.pressure(true, Some([(16 << 30) - (256 << 20), 16 << 30]), 0, false)));
+        assert!((0..2 * STRAINED).all(|_| !large.pressure(true, Some([(16 << 30) - (256 << 20), 16 << 30]), 0, false, now)));
     }
 
     #[test]
     fn a_spike_or_repeat_pause_needs_a_full_stable_recovery() {
+        let now = Instant::now();
         let room = 8 << 30;
         let good = Some([room - (2 << 30), room]);
         let mut state = Room::NEW;
-        assert!(state.pressure(true, Some([room + (200 << 20), room]), 0, false));
-        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true)));
-        assert!(state.pressure(false, good, 0, false), "an allocation just failed");
-        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true)));
-        assert!(!state.pressure(false, good, 0, true));
+        assert!(state.pressure(true, Some([room + (200 << 20), room]), 0, false, now));
+        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true, now)));
+        assert!(state.pressure(false, good, 0, false, now), "an allocation just failed");
+        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true, now)));
+        assert!(!state.pressure(false, good, 0, true, now));
         for _ in 0..STRAINED {
-            state.pressure(true, Some([room - (200 << 20), room]), 0, false);
+            state.pressure(true, Some([room - (200 << 20), room]), 0, false, now);
         }
         assert!(state.pause.is_some_and(|pause| pause.slow));
     }
 
     #[test]
     fn startup_includes_the_textures_and_spare_before_allocating() {
+        let now = Instant::now();
         let room = 12 << 30;
         let need = 512 << 20;
         let mut state = Room::NEW;
         // 12 GiB uses 128 MiB reserve + 512 MiB need + 256 MiB spare = 896 MiB required headroom.
-        assert!(state.pressure(false, Some([room - (700 << 20), room]), need, true));
+        assert!(state.pressure(false, Some([room - (700 << 20), room]), need, true, now));
         let enough = Some([room - (2 << 30), room]);
-        assert!((1..ROOMY_FRAMES).all(|_| state.pressure(false, enough, need, true)));
-        assert!(!state.pressure(false, enough, need, true));
+        assert!((1..ROOMY_FRAMES).all(|_| state.pressure(false, enough, need, true, now)));
+        assert!(!state.pressure(false, enough, need, true, now));
     }
 
     #[test]
     fn reserve_threshold_switches_at_10240_mib_and_waits_for_missing_inputs() {
+        let now = Instant::now();
         let need = 512 << 20;
         // 10239 MiB uses 384 MiB reserve (+512 need +256 spare = 1152 MiB).
         let below = 10_239u64 << 20;
         let mut r_below = Room::NEW;
-        assert!(r_below.pressure(false, Some([below - (1000 << 20), below]), need, true));
+        assert!(r_below.pressure(false, Some([below - (1000 << 20), below]), need, true, now));
 
         // 10240 MiB uses 128 MiB reserve (+512 need +256 spare = 896 MiB):
         // 1000 MiB free fits immediately without entering pause.
         let at_10g = 10_240u64 << 20;
         let mut r_at = Room::NEW;
-        assert!(!r_at.pressure(false, Some([at_10g - (1000 << 20), at_10g]), need, true));
+        assert!(!r_at.pressure(false, Some([at_10g - (1000 << 20), at_10g]), need, true, now));
 
         // Missing inputs (wait) stays silent before 2s, reports once at 2s/10s/65s.
         let mut told = Told { last: String::new(), waits: None };
@@ -1385,5 +1415,20 @@ mod pressure_tests {
         assert!(told.says("waits", false, t0 + Duration::from_secs(2)));
         assert!(!told.says("waits", false, t0 + Duration::from_secs(10)));
         assert!(!told.says("waits", false, t0 + Duration::from_secs(65)));
+    }
+
+    #[test]
+    fn needs_includes_dlssnr_model_footprint_across_resolutions() {
+        let make = |size: [u32; 2], passes: u32| Key { epoch: 0, size, work: size, format: 28, hdr: false, passes, laid: false };
+        let fhd = needs(&make([1920, 1080], 1)) >> 20;
+        let qhd = needs(&make([2560, 1440], 1)) >> 20;
+        let uw = needs(&make([3440, 1440], 1)) >> 20;
+        let uhd = needs(&make([3840, 2160], 1)) >> 20;
+        let uw2 = needs(&make([3440, 1440], 2)) >> 20;
+        assert!((520..=560).contains(&fhd), "1080p={fhd} MiB");
+        assert!((680..=730).contains(&qhd), "1440p={qhd} MiB");
+        assert!((800..=860).contains(&uw), "3440x1440={uw} MiB");
+        assert!((1100..=1200).contains(&uhd), "4K={uhd} MiB");
+        assert!(uw2 > uw + 600, "2 passes={uw2} MiB vs 1 pass={uw} MiB");
     }
 }

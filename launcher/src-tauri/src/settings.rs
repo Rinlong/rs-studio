@@ -1950,11 +1950,23 @@ pub(crate) fn enforce_safe_title_settings_with_res(
     Ok(healed)
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct AuditContext {
     pub optiscaler_xefg: bool,
     pub optiscaler_mult: u32,
+    pub optiscaler_ready: bool,
     pub ram_bytes: u64,
+}
+
+impl Default for AuditContext {
+    fn default() -> Self {
+        Self {
+            optiscaler_xefg: false,
+            optiscaler_mult: 0,
+            optiscaler_ready: true,
+            ram_bytes: 0,
+        }
+    }
 }
 
 /// Evaluates current `settings.ini` values against the GPU tier and returns non-blocking
@@ -2185,6 +2197,16 @@ pub(crate) fn audit_title_settings_warnings_with_context(
     }
 
     // Cross-tier non-blocking warnings for latency, heavy combos, RAM spill, and color tint.
+    if ctx.optiscaler_xefg && !ctx.optiscaler_ready {
+        push(
+            "optiscalerXefg",
+            "on",
+            "off",
+            "warn",
+            "optiscaler_missing_runtimes",
+            "OptiScaler + dlssg-to-xefg đang bật nhưng thiếu gói lõi (OptiScaler, dlssg-to-xefg hoặc Intel XeSS). Hãy mở tab Lõi để cài đủ 3 gói nếu không game sẽ chỉ chạy FG gốc.".into(),
+        );
+    }
     let opti_high = ctx.optiscaler_xefg && ctx.optiscaler_mult >= 3;
     if opti_high {
         let cur = format!("{}x", ctx.optiscaler_mult);
@@ -3472,6 +3494,7 @@ mod tests {
         let ctx = AuditContext {
             optiscaler_xefg: true,
             optiscaler_mult: 6,
+            optiscaler_ready: true,
             ram_bytes: 16u64 << 30,
         };
         let warns = audit_title_settings_warnings_with_context(
@@ -3500,5 +3523,20 @@ mod tests {
         assert!(no_gpu.iter().any(|w| w.code == "pt_full_high_fg_latency"));
         assert!(no_gpu.iter().any(|w| w.code == "nr_plus_pt_heavy"));
         assert!(no_gpu.iter().any(|w| w.code == "yellow_filter_overrides_preset"));
+
+        let missing_opti = audit_title_settings_warnings_with_context(
+            &vals,
+            None,
+            "1920x1080",
+            None,
+            AuditContext {
+                optiscaler_ready: false,
+                ..ctx
+            },
+        );
+        assert!(
+            missing_opti.iter().any(|w| w.code == "optiscaler_missing_runtimes"),
+            "expected optiscaler_missing_runtimes in {missing_opti:?}"
+        );
     }
 }

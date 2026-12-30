@@ -6517,6 +6517,15 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
     if (cb) cb.checked = config.launch.keepModJobHooks
   }
   if (key === 'engine') void refreshMfgStatus()
+  if (key === 'optiscalerXefg' && value === true && runtimesChecked && packages.length > 0) {
+    const missingOpti = ['optiscaler', 'dlssg-to-xefg', 'xess'].filter(id => {
+      const entry = packages.find(r => r.id === id)
+      return entry?.status === 'Missing'
+    })
+    if (missingOpti.length > 0) {
+      setNotice(`OptiScaler + dlssg-to-xefg cần cài đủ 3 gói trong tab Lõi (đang thiếu: ${missingOpti.join(', ')}).`, true)
+    }
+  }
   if (key === 'optiscalerXefg' || key === 'optiscalerXefgMultiplier' || key === 'resolution') {
     void refreshSettingsWarnings()
   }

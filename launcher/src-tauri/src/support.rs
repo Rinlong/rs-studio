@@ -746,6 +746,46 @@ fn gpu_timings_section(logs: &Path, native_logs: &[std::path::PathBuf]) -> Optio
     Some(out)
 }
 
+/// Appends OptiScaler proxy/marker presence and the tail of `OptiScaler.log` when active or present.
+fn optiscaler_section(config: &Config) -> Option<String> {
+    let root = crate::process::runtime_dir(&config.paths.larp_exe).ok()?;
+    let native_dir = native::folder(&config.paths.larp_exe).filter(|d| d.is_dir());
+    let active_dir = if native::chosen(config) {
+        native_dir.as_deref().unwrap_or(root.as_path())
+    } else {
+        root.as_path()
+    };
+    let log_path = [
+        active_dir.join("OptiScaler.log"),
+        root.join("OptiScaler.log"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file());
+    if !config.launch.optiscaler_xefg && log_path.is_none() {
+        return None;
+    }
+    let has_dxgi = active_dir.join(crate::optiscaler_xefg::PROXY_DLL).is_file();
+    let has_ini = active_dir.join(crate::optiscaler_xefg::CONFIG_FILE).is_file();
+    let has_marker = active_dir
+        .join(crate::optiscaler_xefg::OPTI_FOLDER)
+        .join(crate::optiscaler_xefg::MARKER_NAME)
+        .is_file();
+    let mut out = String::from("\n== OptiScaler ==\n");
+    let _ = writeln!(out, "Enabled: {}", config.launch.optiscaler_xefg);
+    let _ = writeln!(out, "Active folder dxgi.dll: {has_dxgi}, OptiScaler.ini: {has_ini}, marker: {has_marker}");
+    if let Some(path) = log_path
+        && let Some(text) = read_end(&path)
+    {
+        let lines: Vec<&str> = text.lines().collect();
+        let start = lines.len().saturating_sub(40);
+        let _ = writeln!(out, "OptiScaler.log (last {} lines):", lines.len() - start);
+        for line in &lines[start..] {
+            let _ = writeln!(out, "{}", cut(line));
+        }
+    }
+    Some(out)
+}
+
 /// Writes the bundle to `<base>/logs/support-bundle.txt` and returns it with
 /// the saved path (anonymized for display).
 pub fn collect(
@@ -790,6 +830,11 @@ pub fn collect(
     if let Some(summary) = frame_times_summary(&logs.join("frame-times.log")) {
         let block = format!("\n== Frame Time Statistics (frame-times.log) ==\n{summary}");
         text += &(anonymizer.clean(&block) + "\n");
+    }
+    if let Some(config) = config.as_ref()
+        && let Some(opti) = optiscaler_section(config)
+    {
+        text += &(anonymizer.clean(&opti) + "\n");
     }
     fs::create_dir_all(&logs).context("Creating the logs folder")?;
     let path = logs.join("support-bundle.txt");

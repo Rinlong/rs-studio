@@ -295,6 +295,13 @@ fn audit_settings_warnings(
         let existing = settings::load(&dir)?;
         let gpu = settings::detect_gpu();
         let display = hardware::primary_display();
+        let optiscaler_ready = Config::load(&state.base)
+            .ok()
+            .and_then(|cfg| {
+                let root = process::runtime_dir(&cfg.paths.larp_exe).ok()?;
+                Some(optiscaler_xefg::find_sources(&root, &cfg.paths.game_dir).is_some())
+            })
+            .unwrap_or(true);
         Ok(settings::audit_title_settings_warnings_with_context(
             &existing,
             gpu.as_ref(),
@@ -303,6 +310,7 @@ fn audit_settings_warnings(
             settings::AuditContext {
                 optiscaler_xefg: optiscaler_xefg.unwrap_or(false),
                 optiscaler_mult: optiscaler_mult.unwrap_or(2),
+                optiscaler_ready,
                 ram_bytes: ram_bytes.unwrap_or(0),
             },
         ))

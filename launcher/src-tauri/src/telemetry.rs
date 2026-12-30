@@ -317,11 +317,17 @@ pub fn detect_actual_engine(configured_engine: &str, launcher_raw: Option<&str>)
     if let Some(raw) = launcher_raw {
         let lines: Vec<&str> = raw.lines().collect();
         let start = latest_launcher_session_start(&lines);
-        if lines[start..].iter().any(|l| {
+        let session = &lines[start..];
+        if session.iter().any(|l| {
             l.contains("native: not used")
                 || l.contains("playing the classic one")
                 || l.contains("native: classic chosen")
         }) {
+            return "Classic (fallback)";
+        }
+        let saw_classic_host = session.iter().any(|l| l.contains("larp_gpu::host"));
+        let saw_native_pc = session.iter().any(|l| l.contains("rinphetamin_pc::"));
+        if saw_classic_host && !saw_native_pc {
             return "Classic (fallback)";
         }
     }
@@ -1001,5 +1007,20 @@ mod tests {
             "[stdout] running game\n",
         );
         assert_eq!(detect_actual_engine(crate::config::ENGINE_NATIVE, Some(log)), "Classic (fallback)");
+
+        // Even when the startup fallback header has scrolled out of the tail,
+        // `larp_gpu::host` without `rinphetamin_pc::` identifies a Classic session.
+        let classic_tail = concat!(
+            "[stderr] WARN larp_gpu::host: hitch: dt_ms=85.2\n",
+            "[stderr] WARN larp_gpu::host: hitch: dt_ms=91.4\n",
+        );
+        assert_eq!(detect_actual_engine(crate::config::ENGINE_NATIVE, Some(classic_tail)), "Classic (fallback)");
+
+        // Native sessions can log `larp_gpu::host` memory summaries alongside `rinphetamin_pc::`.
+        let native_tail = concat!(
+            "[stdout] INFO rinphetamin_pc::render::frames: perf_digest: fps=45\n",
+            "[stdout] INFO larp_gpu::host: card memory: 8000 MB\n",
+        );
+        assert_eq!(detect_actual_engine(crate::config::ENGINE_NATIVE, Some(native_tail)), "Native PC");
     }
 }

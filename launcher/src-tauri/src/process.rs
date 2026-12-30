@@ -861,7 +861,7 @@ fn resolve_effective_launch(
         }
         settings::VramTier::Gb8 => {
             let stream_cap = if settings::is_high_res_display(&launch.resolution, display) {
-                2600
+                2048
             } else {
                 3328
             };
@@ -883,9 +883,12 @@ fn resolve_effective_launch(
             eff.rt_ultra = "off".into();
         }
         settings::VramTier::Gb12 => {
-            eff.stream_budget = Some(launch.stream_budget.map_or(4608, |v| v.min(4608)));
+            let high_res = settings::is_high_res_display(&launch.resolution, display);
+            let stream_cap = if high_res { 3584 } else { 4608 };
+            let kept_cap = if high_res { 256 } else { 512 };
+            eff.stream_budget = Some(launch.stream_budget.map_or(stream_cap, |v| v.min(stream_cap)));
             eff.card_budget = None;
-            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(512, |v| v.min(512)));
+            eff.kept_mips_mb = Some(launch.kept_mips_mb.map_or(kept_cap, |v| v.min(kept_cap)));
             eff.texture_policy = Some("vram".into());
             eff.rrb = Some("0");
             eff.rt_ultra = "off".into();
@@ -926,6 +929,15 @@ fn append_native_env(child:&mut Command, config:&Config,logs:&Path,inherited:Opt
 }
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
+    prepare_command_with_notes(config, root, kind).map(|(cmd, _)| cmd)
+}
+
+fn prepare_command_with_notes(
+    config: &Config,
+    root: &Path,
+    kind: Kind,
+) -> Result<(Command, Vec<String>)> {
+    let mut notes = Vec::new();
     let paths = &config.paths;
     ensure!(
         !config::is_launcher_exe(&paths.larp_exe),
@@ -953,7 +965,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         crate::mods::library::prepare(&mut child, root)?;
     }
     if kind == Kind::Profile {
-        return Ok(child);
+        return Ok((child, notes));
     }
 
     config::validate_path("gameDir", &paths.game_dir)?;
@@ -979,7 +991,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if kind == Kind::Shaders {
         if launch.prepare_mode != "balanced" || software_preparation() {
-            return Ok(child);
+            return Ok((child, notes));
         }
     } else {
         config::data_dir(&paths.data_dir)?;
@@ -1075,25 +1087,29 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             clean_xemfg();
             if let Some(warning) = sync_optiscaler_xefg(root, config) {
                 eprintln!("OptiScaler XeFG: {warning}");
+                notes.push(warning);
+            } else {
+                let mult = launch
+                    .optiscaler_xefg_multiplier
+                    .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER);
+                let fg_choice = saved_settings
+                    .get("frame_generation")
+                    .map(String::as_str)
+                    .unwrap_or("off");
+                let fg_gen = saved_settings.get("frame_generator").map(String::as_str);
+                if fg_choice != "off" && matches!(fg_gen, None | Some("default") | Some("xess")) {
+                    child.env("LARP_FRAME_GENERATOR", "dlss");
+                    let route_note = format!(
+                        "launcher: routing frame_generator={} through Streamline DLSS-G for OptiScaler + dlssg-to-xefg {mult}x",
+                        fg_gen.unwrap_or("default")
+                    );
+                    eprintln!("{route_note}");
+                    notes.push(route_note);
+                }
+                child
+                    .env("LARP_OPTISCALER_XEFG", "1")
+                    .env("LARP_OPTISCALER_XEFG_MULT", mult.to_string());
             }
-            let mult = launch
-                .optiscaler_xefg_multiplier
-                .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER);
-            let fg_choice = saved_settings
-                .get("frame_generation")
-                .map(String::as_str)
-                .unwrap_or("off");
-            let fg_gen = saved_settings.get("frame_generator").map(String::as_str);
-            if fg_choice != "off" && matches!(fg_gen, None | Some("default") | Some("xess")) {
-                child.env("LARP_FRAME_GENERATOR", "dlss");
-                eprintln!(
-                    "launcher: routing frame_generator={} through Streamline DLSS-G for OptiScaler + dlssg-to-xefg {mult}x",
-                    fg_gen.unwrap_or("default")
-                );
-            }
-            child
-                .env("LARP_OPTISCALER_XEFG", "1")
-                .env("LARP_OPTISCALER_XEFG_MULT", mult.to_string());
         }
     } else {
         if kind == Kind::Play
@@ -1275,7 +1291,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_ULTRAWIDE", "1");
     }
     if kind == Kind::Shaders {
-        return Ok(child);
+        return Ok((child, notes));
     }
     child.env("LARP_ENGINE", &eff.engine);
     // Unset, both engines take the game's own camera.
@@ -1482,7 +1498,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.skip_intro {
         child.arg("-skipToIIS");
     }
-    Ok(child)
+    Ok((child, notes))
 }
 
 fn progress(text: &str) -> Option<(u64, u64)> {
@@ -1991,7 +2007,7 @@ impl Runner {
                 }
             }
         }
-        let mut first = prepare_command(&config, &root, kind)?;
+        let (mut first, launch_notes) = prepare_command_with_notes(&config, &root, kind)?;
         if benchmark {
             ensure!(kind == Kind::Play, "Only a start of the game can be a benchmark");
             crate::benchmark::prepare(&mut first, &root, native::chosen(&config))?;
@@ -2002,9 +2018,6 @@ impl Runner {
             && !config.launch.optiscaler_xefg
             && config.launch.xemfg_standalone
             && !first.get_envs().any(|(key, value)| key == "LARP_XEMFG" && value.is_some());
-        let optiscaler_missing = kind == Kind::Play
-            && config.launch.optiscaler_xefg
-            && optiscaler_xefg::find_sources(&root, &config.paths.game_dir).is_none();
         let mut details = false;
         let mut embed_dir: Option<PathBuf> = None;
         if kind == Kind::Play {
@@ -2105,8 +2118,8 @@ impl Runner {
             if no_xemfg {
                 output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR or XeSS Frame Generation off.");
             }
-            if optiscaler_missing {
-                output.note("OptiScaler + dlssg-to-xefg MFG is enabled, but OptiScaler, dlssg-to-xefg, or Intel XeSS runtime files are missing. Install them in Settings -> Upscaling or Runtimes. MFG-Unlocker stays disabled while this mode is on.");
+            for note in launch_notes {
+                output.note(note);
             }
             let result = runner.run(first, &config, &root, &mut output);
             embed_stop.store(true, Ordering::Relaxed);
@@ -3102,6 +3115,13 @@ mod tests {
         let data_dir = root.join("data");
         let settings_dir = data_dir.join("7952987A");
         fs::create_dir_all(&settings_dir).unwrap();
+        fs::create_dir_all(root.join(optiscaler_xefg::OPTI_RUNTIME_FOLDER)).unwrap();
+        fs::create_dir_all(root.join("dlssg-to-xefg")).unwrap();
+        fs::create_dir_all(root.join("xess")).unwrap();
+        fs::write(root.join(optiscaler_xefg::OPTI_RUNTIME_FOLDER).join(optiscaler_xefg::OPTI_DLL_NAME), b"opti").unwrap();
+        fs::write(root.join("dlssg-to-xefg").join(optiscaler_xefg::PLUGIN_DLL_NAME), b"plugin").unwrap();
+        fs::write(root.join("xess/libxess_fg.dll"), b"fg").unwrap();
+        fs::write(root.join("xess/libxell.dll"), b"ll").unwrap();
         fs::write(root.join(GAME_EXE), b"exe").unwrap();
         fs::write(
             settings_dir.join("settings.ini"),
@@ -3416,7 +3436,7 @@ mod tests {
     /// without adding it to [`MANAGED_LARP_ENV_KEYS`] fails this test.
     fn prepare_command_literal_keys() -> Vec<String> {
         let source = include_str!("process.rs");
-        let start = source.find("fn prepare_command(").expect("prepare_command in process.rs");
+        let start = source.find("fn prepare_command_with_notes(").expect("prepare_command_with_notes in process.rs");
         // (up to its closing brace, the first line that is only `}`, whatever the line endings)
         let mut keys = Vec::new();
         let mut closed = false;
@@ -3648,10 +3668,10 @@ mod tests {
         launch_8_uw.stream_budget = Some(3400);
         launch_8_uw.resolution = "3440x1440".into();
         let g8_uw = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, None);
-        assert_eq!(g8_uw.stream_budget, Some(2600));
+        assert_eq!(g8_uw.stream_budget, Some(2048));
         launch_8_uw.resolution = DEFAULT.into();
         let g8_auto_uw = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, Some((3440, 1440)));
-        assert_eq!(g8_auto_uw.stream_budget, Some(2600));
+        assert_eq!(g8_auto_uw.stream_budget, Some(2048));
         launch_8_uw.resolution = "2560x1080".into();
         let g8_2560 = resolve_effective_launch(&launch_8_uw, 8 << 30, true, false, false, false, Some((3440, 1440)));
         assert_eq!(g8_2560.stream_budget, Some(3328));
@@ -3660,9 +3680,15 @@ mod tests {
         assert_eq!((g10.raw_shadows.as_str(), g10.rt_ultra.as_str()), ("off", "off"));
         let mut launch_12 = launch.clone();
         launch_12.raw_shadows = "both".into();
+        launch_12.stream_budget = Some(4608);
+        launch_12.kept_mips_mb = Some(512);
+        launch_12.resolution = "2560x1440".into();
         let g12 = resolve_effective_launch(&launch_12, 12 << 30, true, false, false, false, None);
-        assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4096), None, Some(256), Some("0")));
+        assert_eq!((g12.stream_budget, g12.card_budget, g12.kept_mips_mb, g12.rrb), (Some(4608), None, Some(512), Some("0")));
         assert_eq!((g12.raw_shadows.as_str(), g12.rt_ultra.as_str(), g12.dlss_int8.as_str()), ("sun", "off", "off"));
+        launch_12.resolution = "3440x1440".into();
+        let g12_uw = resolve_effective_launch(&launch_12, 12 << 30, true, false, false, false, None);
+        assert_eq!((g12_uw.stream_budget, g12_uw.kept_mips_mb), (Some(3584), Some(256)));
 
         // 24 GB GPU with core_lock ON still enforces Native PC & anti-bottleneck flags
         // while keeping roomy VRAM budgets untouched (and still blocking SM86 INT8 on RTX 40/50).
@@ -3695,7 +3721,7 @@ mod tests {
         cmd.env("LARP_STREAM_BUDGET_MB",eff.stream_budget.unwrap().to_string());
         append_native_env(&mut cmd,&cfg,t.path(),None,Kind::Play);
         let get=|key:&str|cmd.get_envs().find_map(|(k,v)|if k==key {v} else {None});
-        assert_eq!(get("LARP_STREAM_BUDGET_MB").unwrap(),"2600");
+        assert_eq!(get("LARP_STREAM_BUDGET_MB").unwrap(),"2048");
         assert!(get("LARP_CARD_BUDGET_MB").is_none());
         let mut shader=command("unused");
         append_native_env(&mut shader,&cfg,t.path(),None,Kind::Shaders);
@@ -3959,5 +3985,55 @@ mod tests {
         assert!(r_ov.overlay_sampler_conflict);
         let msg_ov = diagnose_exit(Kind::Play, &r_ov, Path::new("."), Path::new("."));
         assert!(msg_ov.contains("overlay") && msg_ov.contains("samplers"), "{msg_ov}");
+    }
+
+    #[test]
+    fn optiscaler_xefg_failed_sync_does_not_set_env_and_records_note() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join(GAME_EXE), b"exe").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        fs::write(root.join("shader-replace/0123456789abcdef.compute.dxil"), b"x").unwrap();
+        let data_dir = root.join("data");
+        fs::create_dir_all(data_dir.join("7952987A")).unwrap();
+        fs::write(
+            data_dir.join("7952987A/settings.ini"),
+            "[picture]\nframe_generation = 4x\nframe_generator = xess\n",
+        )
+        .unwrap();
+
+        let mut cfg = Config::default();
+        cfg.paths.game_dir = root.into();
+        cfg.paths.larp_exe = root.join("rinphetamin.exe");
+        cfg.paths.cache_dir = root.join("cache");
+        cfg.paths.data_dir = data_dir;
+        cfg.launch.engine = config::ENGINE_CLASSIC.into();
+        cfg.launch.optiscaler_xefg = true;
+        cfg.launch.optiscaler_xefg_multiplier = 6;
+        cfg.launch.core_lock = false;
+
+        let has_env = |cmd: &Command, key: &str| {
+            cmd.get_envs().any(|(k, v)| k == key && v.is_some())
+        };
+
+        // Missing runtimes: do not set LARP_OPTISCALER_XEFG, record note.
+        let (cmd, notes) = prepare_command_with_notes(&cfg, root, Kind::Play).unwrap();
+        assert!(!has_env(&cmd, "LARP_OPTISCALER_XEFG"));
+        assert!(!has_env(&cmd, "LARP_OPTISCALER_XEFG_MULT"));
+        assert!(notes.iter().any(|n| n.contains("missing")), "{notes:?}");
+
+        // Provide runtimes, but place a foreign dxgi.dll: must preserve it, skip env, record note.
+        fs::create_dir_all(root.join(optiscaler_xefg::OPTI_RUNTIME_FOLDER)).unwrap();
+        fs::create_dir_all(root.join("dlssg-to-xefg")).unwrap();
+        fs::create_dir_all(root.join("xess")).unwrap();
+        fs::write(root.join(optiscaler_xefg::OPTI_RUNTIME_FOLDER).join(optiscaler_xefg::OPTI_DLL_NAME), b"opti").unwrap();
+        fs::write(root.join("dlssg-to-xefg").join(optiscaler_xefg::PLUGIN_DLL_NAME), b"plugin").unwrap();
+        fs::write(root.join("xess/libxess_fg.dll"), b"fg").unwrap();
+        fs::write(root.join("xess/libxell.dll"), b"ll").unwrap();
+        fs::write(root.join(optiscaler_xefg::PROXY_DLL), b"foreign-reshade").unwrap();
+
+        let (cmd2, notes2) = prepare_command_with_notes(&cfg, root, Kind::Play).unwrap();
+        assert!(!has_env(&cmd2, "LARP_OPTISCALER_XEFG"));
+        assert!(notes2.iter().any(|n| n.contains("Preserving existing player-owned file")), "{notes2:?}");
     }
 }

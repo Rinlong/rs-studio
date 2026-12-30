@@ -437,6 +437,11 @@ impl Shown {
         unsafe { WakeByAddressAll(self.all.as_ptr().cast()) };
     }
 
+    /// The most recently recorded frame time (`Duration::ZERO` before the second frame).
+    fn latest(&self) -> Duration {
+        self.back().next().map_or(Duration::ZERO, |us| Duration::from_micros(u64::from(us)))
+    }
+
     /// The one in the middle of the last ninety, by how long they took: a few long ones do not change that.
     fn usual(&self) -> Duration {
         let mut last = [0; 90];
@@ -464,6 +469,11 @@ impl Shown {
         times.reverse();
         times
     }
+}
+
+/// How long the most recently shown frame took (`Duration::ZERO` until two frames have been shown).
+pub(super) fn latest() -> Duration {
+    SHOWN.latest()
 }
 
 /// How long the frames of the last minute took, in milliseconds, the oldest first. (Of very many the last.)
@@ -627,6 +637,10 @@ mod tests {
         some(44, 40);
         assert_eq!(shown.usual(), Duration::from_millis(17));
         some(2, 40);
+        assert_eq!(shown.usual(), Duration::from_millis(40));
+        // `latest()` reacts immediately to a single spike without waiting for the median.
+        shown.one(Duration::from_millis(270));
+        assert_eq!(shown.latest(), Duration::from_millis(270));
         assert_eq!(shown.usual(), Duration::from_millis(40));
     }
 

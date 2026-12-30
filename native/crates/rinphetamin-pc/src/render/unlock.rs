@@ -145,6 +145,35 @@ fn load_int8(modes: [&str; 2]) -> Result<PathBuf, String> {
     load(&library)
 }
 
+fn log_optiscaler_dxgi_module() {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+    let name: Vec<u16> = "dxgi.dll\0".encode_utf16().collect();
+    // SAFETY: NUL-terminated static literal; buffer length passed explicitly.
+    let path = unsafe {
+        let module = GetModuleHandleW(name.as_ptr());
+        if module.is_null() {
+            None
+        } else {
+            let mut buf = vec![0u16; 1024];
+            let len = GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) as usize;
+            (len > 0 && len < buf.len()).then(|| String::from_utf16_lossy(&buf[..len]))
+        }
+    };
+    match path {
+        Some(p) => {
+            let lower = p.to_ascii_lowercase();
+            if lower.contains("\\system32\\") || lower.contains("\\syswow64\\") {
+                tracing::warn!(
+                    "OptiScaler + dlssg-to-xefg: dxgi.dll resolved to system DLL ({p}) instead of OptiScaler proxy; 2x-6x XeFG will not activate"
+                );
+            } else {
+                tracing::info!("OptiScaler + dlssg-to-xefg: active dxgi.dll module = {p}");
+            }
+        }
+        None => tracing::warn!("OptiScaler + dlssg-to-xefg: dxgi.dll is not loaded yet"),
+    }
+}
+
 /// Loads what the player asks for. To be called before there is a device on a card of NVIDIA's, once.
 pub(super) fn before_the_device() {
     let optiscaler_xefg = optiscaler_xefg_active();
@@ -152,6 +181,7 @@ pub(super) fn before_the_device() {
     if optiscaler_xefg {
         let mult = var("LARP_OPTISCALER_XEFG_MULT").unwrap_or_else(|| "auto".into());
         tracing::info!("OptiScaler + dlssg-to-xefg MFG is active ({mult}x); MFG-Unlocker is suppressed for this launch");
+        log_optiscaler_dxgi_module();
     }
     let int8 = var("LARP_DLSS_INT8").filter(|v| !v.eq_ignore_ascii_case("off"));
     let modes = int8.as_deref().and_then(int8_modes);
