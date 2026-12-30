@@ -146,7 +146,24 @@ export interface HardwareProfileReply {
   console: string
 }
 export type ProcessKind = 'play' | 'shaders' | 'profile'
-export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced' | 'debug'
+export interface AudioOutput {
+  id: string
+  name: string
+}
+
+export type SettingsTab =
+  | 'graphics'
+  | 'upscaling'
+  | 'raytracing'
+  | 'hdrfx'
+  | 'color'
+  | 'world'
+  | 'interface'
+  | 'sound'
+  | 'keybinds'
+  | 'game'
+  | 'advanced'
+  | 'debug'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
 export type PromptStyle = 'auto' | 'keys' | 'xbox' | 'playstation'
 export type AutoCenterMode = 'auto' | 'off' | 'on'
@@ -250,6 +267,20 @@ export interface LaunchOptions {
   optiscalerXefgMultiplier?: number
   /** MFG-Unlocker XeMFG standalone mode. */
   xemfgStandalone?: boolean
+  /** Fast startup (`LARP_FAST_STARTUP`). */
+  fastStartup?: boolean
+  /** RDNA2 shadow fix (`LARP_RDNA2_BENT_CONES` / `LARP_RDNA2_NIGHT_SHADOWS`). */
+  rdna2ShadowFix?: boolean
+  /** FG engine used by `dlssg_sm86.dll`: `default`, `dlss`, or `xess`. */
+  dlssInt8FgEngine?: string
+  /** Optional explicit frame cap (`LARP_FRAME_CAP`). */
+  frameCap?: number | null
+  /** Xbox impulse triggers (`LARP_IMPULSE_TRIGGERS`). */
+  xboxTriggers?: boolean
+  /** Controller menu chord toggle (`off` or `on`). */
+  padMenu?: string
+  /** Allow pre-release / dev launcher updates. */
+  allowDevUpdates?: boolean
 }
 
 export interface PlaySessionEnded {

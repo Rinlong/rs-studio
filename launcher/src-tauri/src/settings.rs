@@ -113,65 +113,349 @@ pub struct Definition {
     launch_only: bool,
 }
 
-#[derive(Clone, Copy)]
-struct ExtraSetting {
+struct FileSetting {
     key: &'static str,
+    page: Page,
     label: &'static str,
-    description: &'static str,
-    choices: &'static [&'static str],
-    default_detail: &'static str,
+    about: &'static str,
+    choices: title::TitleChoices,
+    default_detail: Option<&'static str>,
+    at_launch: bool,
+    free: Option<fn(&str) -> bool>,
 }
 
-const EXTRA_SETTINGS: &[ExtraSetting] = &[
-    ExtraSetting {
-        key: "path_tracing",
-        label: "Path Tracing",
-        description: "Lite traces contact shadows and fills reflection guides. Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.",
-        choices: &["off", "lite", "full"],
-        default_detail: "off",
-    },
-    ExtraSetting {
-        key: "standalone_rtao",
-        label: "Standalone RTAO",
-        description: "Trace ambient occlusion while Path Tracing is off. Requires Native, DXR 1.1 and DLSS, FSR or XeSS.",
-        choices: &["off", "on"],
-        default_detail: "off",
-    },
-    ExtraSetting {
-        key: "sharper_textures",
-        label: "Sharper Textures",
-        description: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full. Requires Native.",
-        choices: &["off", "on"],
-        default_detail: "off",
-    },
-];
+fn native_def(
+    key: &'static str,
+    label: &'static str,
+    about: &'static str,
+    texts: &'static [title::Choice],
+    usual: &'static str,
+) -> FileSetting {
+    FileSetting {
+        key,
+        page: Page::Picture,
+        label,
+        about,
+        choices: title::TitleChoices::Fixed(texts),
+        default_detail: Some(usual),
+        at_launch: false,
+        free: None,
+    }
+}
 
-fn extra_setting(key: &str) -> Option<&'static ExtraSetting> {
-    EXTRA_SETTINGS.iter().find(|s| s.key == key)
+const NO_CHOICES: &[title::Choice] = &[];
+
+fn is_output(id: &str) -> bool {
+    id.starts_with('{') && id.len() < 200 && id.chars().all(|c| c.is_ascii_graphic() && !matches!(c, ';' | '#' | '='))
+}
+
+macro_rules! scene_levels {
+    ($($n:literal),+) => {
+        const DARKENING_CHOICES: &[title::Choice] = &[
+            title::Choice { text: "custom", value: -1.0 },
+            title::Choice { text: "0%", value: 0.0 },
+            $(title::Choice { text: concat!($n, "%"), value: $n as f64 / 100.0 }),+
+        ];
+        const TEMPERATURE_CHOICES: [title::Choice; 201] = {
+            let mut choices = [title::Choice { text: "0%", value: 0.0 }; 201];
+            $(
+                choices[100 - $n] = title::Choice { text: concat!("-", $n, "%"), value: -($n as f64) / 100.0 };
+                choices[100 + $n] = title::Choice { text: concat!("+", $n, "%"), value: $n as f64 / 100.0 };
+            )+
+            choices
+        };
+    };
+}
+scene_levels!(
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+    26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+    51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75,
+    76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100
+);
+
+fn native_upscaling() -> [FileSetting; 4] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const DLSS_PRESETS: &[Choice] = &[c("k", 11.0), c("j", 10.0), c("m", 13.0), c("l", 12.0)];
+    const NR_PASSES: &[Choice] = &[
+        c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0),
+        c("6", 6.0), c("7", 7.0), c("8", 8.0), c("9", 9.0), c("10", 10.0),
+    ];
+    const NR_COLOR_TONE: &[Choice] = &[
+        c("0%", 0.0), c("5%", 0.05), c("10%", 0.1), c("15%", 0.15), c("20%", 0.2), c("25%", 0.25), c("30%", 0.3),
+        c("35%", 0.35), c("40%", 0.4), c("45%", 0.45), c("50%", 0.5), c("55%", 0.55), c("60%", 0.6), c("65%", 0.65),
+        c("70%", 0.7), c("75%", 0.75), c("80%", 0.8), c("85%", 0.85), c("90%", 0.9), c("95%", 0.95), c("100%", 1.0),
+    ];
+    [
+        native_def("dlss_preset", "DLSS model", "The model DLSS works with. Default: M, and K at native size, where M costs more of the card's time.", DLSS_PRESETS, "m, k on RTX 20 and 30"),
+        native_def("fsr4_int8", "FSR 4 INT8 model", "FSR with your own amd_fidelityfx_upscaler_dx12.dll from the folder fsr4-int8 beside settings.ini in the place of AMD's. Applies at the next launch.", SWITCH, "off"),
+        native_def("nr_passes", "NR Passes", "Run DLSS 5 on its own result up to ten times. Each pass costs GPU time and memory. Changing the count reloads the model.", NR_PASSES, "1"),
+        native_def("nr_color_tone", "NR Color Tone", "Blend in DLSS 5 colors. At 0% only light and detail change. Below 100% this adds a color pass and may reload the model.", NR_COLOR_TONE, "100%"),
+    ]
+}
+
+fn native_ray_tracing() -> [FileSetting; 12] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const HW_BUILD: &[Choice] = &[c("card", 1.0)];
+    const HW_TRIANGLES: &[Choice] = &[c("on", 1.0)];
+    const HW_COMPACT: &[Choice] = &[c("title", 1.0)];
+    const SHADOW_LIFT: &[Choice] = &[
+        c("off", 0.0), c("10%", 0.03), c("20%", 0.06), c("30%", 0.09), c("40%", 0.12), c("50%", 0.15),
+        c("60%", 0.18), c("70%", 0.21), c("80%", 0.24), c("90%", 0.27), c("100%", 0.3),
+    ];
+    const LIGHT_ESTIMATE: &[Choice] = &[c("0.8", 0.8), c("1", 1.0), c("0.5", 0.5), c("off", 0.0)];
+    const NEUTRAL_PROBE: &[Choice] = &[c("off", 0.0), c("on", 0.3)];
+    const FOG_CAP: &[Choice] = &[c("1", 1.0), c("0.5", 0.5), c("0.6", 0.6), c("0.75", 0.75), c("1.5", 1.5), c("2", 2.0), c("no cap", 0.0)];
+    const MIRROR_LIGHT: &[Choice] = &[c("1", 1.0), c("off", 0.0), c("2", 2.0), c("4", 4.0)];
+    [
+        native_def("full_reflections", "Full-detail reflections", "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time. Applies at the next launch.", SWITCH, "off"),
+        native_def("hw_rt_host", "RT build (hardware)", "The card's own builder, in memory of its own. There is no other way in this program.", HW_BUILD, "card"),
+        native_def("hw_rt_positions", "RT hit triangles (HW)", "Programs always find the triangles that rays hit. There is no other way in this program.", HW_TRIANGLES, "on"),
+        native_def("hw_rt_compact", "RT compaction (HW)", "Structures are made smaller when the title asks for it. There is no other way in this program.", HW_COMPACT, "title"),
+        native_def("distant_rt_shadows", "Distant RT shadows", "Off: far lights throw no shadows by rays, which is a little faster.", SWITCH, "on"),
+        native_def("shadow_lift", "Gray shadow lift", "Makes the dark parts of the finished picture lighter; bright ones and the interface stay. In HDR black stays black as well.", SHADOW_LIFT, "off"),
+        native_def("water_light", "Water light", "Off: no light in the depth of water, which is darker and bluer then, and a little faster.", SWITCH, "on"),
+        native_def("light_estimate", "Light estimate", "Puts an estimate where rays would find the light of walls and floors. More is brighter in the shade; off, rooms are dark. Only with ray tracing off.", LIGHT_ESTIMATE, "0.8"),
+        native_def("neutral_probe", "Neutral probe light", "The same faint grey light everywhere in place of the light estimate. Only with ray tracing off.", NEUTRAL_PROBE, "off"),
+        native_def("reflection_estimate", "Reflection estimate", "Reflections show an estimate of what is around. Its colours are rough. Only with ray tracing off.", SWITCH, "off"),
+        native_def("fog_cap", "Fog brightness cap", "The most fog and haze are lit, as a multiple of the light around. Less is less glow. Needs the light estimate. Only with ray tracing off.", FOG_CAP, "1"),
+        native_def("mirror_light", "Mirror light", "Lights the room in mirrors, which is black otherwise. More is brighter. Needs the light estimate. Only with ray tracing off.", MIRROR_LIGHT, "1"),
+    ]
+}
+
+fn native_picture_and_effects() -> [FileSetting; 8] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const DOLBY_VISION: &[Choice] = &[c("off", 0.0), c("auto", 2.0), c("on", 1.0)];
+    const WEATHER: &[Choice] = &[c("game", 0.0), c("rain", 1.0), c("varied", 2.0)];
+    const HDR_BRIGHTNESS_MULT: &[Choice] = &[
+        c("0.25x", 0.25), c("0.50x", 0.5), c("0.75x", 0.75), c("0.875x", 0.875),
+        c("1.00x", 1.0), c("1.125x", 1.125), c("1.25x", 1.25), c("1.50x", 1.5),
+        c("1.75x", 1.75), c("2.00x", 2.0), c("2.50x", 2.5), c("3.00x", 3.0),
+        c("3.50x", 3.5), c("4.00x", 4.0),
+    ];
+    const HDR_PEAK_NITS: &[Choice] = &[
+        c("Display", 0.0), c("400", 400.0), c("500", 500.0), c("600", 600.0),
+        c("700", 700.0), c("800", 800.0), c("900", 900.0), c("1000", 1000.0),
+        c("1200", 1200.0), c("1400", 1400.0), c("1500", 1500.0), c("1600", 1600.0),
+        c("2000", 2000.0), c("3000", 3000.0), c("4000", 4000.0), c("10000", 10000.0),
+    ];
+    [
+        native_def("hdr_brightness_multiplier", "HDR Brightness Multiplier", "Scale HDR scene exposure from 0.25x to 4x. HUD brightness stays the same.", HDR_BRIGHTNESS_MULT, "1.00x"),
+        native_def("hdr_peak_nits", "HDR Peak Nits", "The brightest the game makes its HDR picture for. Display follows the peak the screen reports. Applies at the next launch.", HDR_PEAK_NITS, "Display"),
+        native_def("dolby_vision", "Windows Dolby Vision compatibility", "Leaves out HDR10 metadata on the swap chain so Windows handles Dolby Vision processing (output stays PQ/BT.2020). Applies at the next launch.", DOLBY_VISION, "off"),
+        native_def("color_temperature", "Color temperature", "Cool the scene toward blue or warm it toward yellow. At 0% the colors are unchanged. The separate interface keeps its own colors.", &TEMPERATURE_CHOICES, "0%"),
+        native_def("darkening_strength", "Screen darkening strength", "Scale dark edges and the screen overlay together. Reset to custom to follow their individual switches.", DARKENING_CHOICES, "custom"),
+        native_def("screen_overlay", "Screen overlay", "Off: no texture is laid over the whole picture.", SWITCH, "on"),
+        native_def("lens_flare", "Lens flare", "Off: the sun and lamps make no flares in the lens.", SWITCH, "on"),
+        native_def("weather", "Weather", "Rain: wet weathers bring rain that falls. Varied: every weather in turn too, seasons and story not followed. Applies at the next launch.", WEATHER, "game"),
+    ]
+}
+
+fn native_display_and_system() -> [FileSetting; 25] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const MIP_BIASES: &[Choice] = &[
+        c("off", 0.0), c("stable", 102.0), c("auto", 100.0), c("auto-soft", 101.0),
+        c("-3", -3.0), c("-2.75", -2.75), c("-2.5", -2.5), c("-2.25", -2.25),
+        c("-2", -2.0), c("-1.75", -1.75), c("-1.5", -1.5), c("-1.25", -1.25),
+        c("-1", -1.0), c("-0.75", -0.75), c("-0.5", -0.5), c("-0.25", -0.25),
+        c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0),
+    ];
+    const LEAVE_OUT: &[Choice] = &[c("run", 1.0), c("left out", 0.0)];
+    const PANEL_SIDES: &[Choice] = &[c("left", 0.0), c("right", 1.0)];
+    const HUD_PLACEMENT: &[Choice] = &[c("centered", 0.0), c("screen edges", 1.0)];
+    const HUD_SCALE: &[Choice] = &[c("50%", 0.5), c("75%", 0.75), c("100%", 1.0), c("125%", 1.25), c("150%", 1.5)];
+    const ADAPTERS: &[Choice] = &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)];
+    const PACE: &[Choice] = &[c("off", 0.0), c("auto", -1.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)];
+    const SKIP_INTRO: &[Choice] = &[c("off", 0.0), c("on", 1.0), c("all", 2.0)];
+    const DARK_TITLE: &[Choice] = &[c("off", 0.0), c("on", 1.0), c("auto", 2.0)];
+    const PAUSE_IDLE: &[Choice] = &[c("off", 0.0), c("1 min", 60.0), c("5 min", 300.0)];
+    const SHOT_FOLDER: &[Choice] = &[c("rsstudio", 0.0), c("pictures", 1.0), c("captures", 2.0)];
+    const DSP_GAIN: &[Choice] = &[c("100%", 1.0), c("150%", 1.5), c("200%", 2.0), c("300%", 3.0), c("400%", 4.0)];
+    const ASPECTS: &[Choice] = &[c("16:9", 0.0), c("16:10", 1.0), c("21:9", 2.0), c("32:9", 3.0), c("4:3", 4.0)];
+    const SUPERSAMPLING: &[Choice] = &[c("off", 0.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)];
+    const PRELOAD_WORKERS: &[Choice] = &[
+        c("auto", 0.0), c("1", 1.0), c("2", 2.0), c("4", 4.0), c("6", 6.0),
+        c("8", 8.0), c("12", 12.0), c("16", 16.0), c("24", 24.0), c("32", 32.0),
+    ];
+    const PAD_FP: &[Choice] = &[c("off", 0.0), c("square_dpad_down", 1.0), c("stick_clicks", 2.0), c("steam_grip", 3.0)];
+    [
+        native_def("aspect_ratio", "Aspect ratio", "The shape of the picture at a Resolution of 2560x1440, with as many lines: 21:9 is 3440x1440. Applies at the next launch.", ASPECTS, "16:9"),
+        native_def("supersampling", "Supersampling", "Draws a larger picture than the Resolution and brings it down to it. Only up to 3840x2160 (2560x1440 on Series S). Applies at the next launch.", SUPERSAMPLING, "off"),
+        native_def("stretch", "Stretch", "Fills a window of another shape with the picture, in place of black beside it.", SWITCH, "off"),
+        native_def("pause_bars", "Black bars beside the pause menu", "On a picture wider than 16:9: black beside the pause menu and the map, in place of the world.", SWITCH, "on"),
+        native_def("cutscene_bars", "Black bars in cutscenes", "The game's black bars above and below its cutscenes.", SWITCH, "on"),
+        native_def("adapter", "Graphics card", "Which card draws the game, by its place in the PC's list of cards; another takes over if it cannot. Applies at the next launch.", ADAPTERS, "Windows' choice"),
+        native_def("pace", "Frame pacing", "Each frame stays for the same number of screen refreshes. Auto: for as few as the PC keeps up with.", PACE, "off"),
+        native_def("dark_title", "Dark title bar", "The window's title bar; auto is as Windows has its apps.", DARK_TITLE, "auto"),
+        native_def("skip_intro", "Skip intro videos", "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.", SKIP_INTRO, "off"),
+        native_def("skip_start", "Skip start screen", "Presses A for you every two seconds until the world is there.", SWITCH, "off"),
+        native_def("keep_awake", "Keep screen on", "The screen stays on while the game runs.", SWITCH, "on"),
+        native_def("pause_idle", "Idle power saver", "Paused and not touched for this long, the game goes at 5 frames a second until you touch something.", PAUSE_IDLE, "off"),
+        native_def("record_side", "Render thread priority boost", "The threads that draw go before the game's other workers. Off: as the game ranks them. Applies at the next launch.", SWITCH, "on"),
+        native_def("screenshot_folder", "Screenshot folder", "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.", SHOT_FOLDER, "rsstudio"),
+        native_def("dsp_gain", "World speaker volume", "How loud the echo of rooms and the world's loudspeakers is.", DSP_GAIN, "100%"),
+        native_def("preload_workers", "Precompile workers", "How many threads compile shaders before the game starts. Auto: all of the processor's but two. Applies at the next launch.", PRELOAD_WORKERS, "auto"),
+        native_def("mip_bias", "Texture LOD bias", "Below 0 surfaces are sharper and may flicker. Stable follows the upscaler's render size where the title has not asked for sharper ones itself. Applies at the next launch.", MIP_BIASES, "stable"),
+        native_def("leave_out", "Heap defrag and heat haze", "Left out: neither the heap's defragmentation nor the shimmering air run. For tests.", LEAVE_OUT, "run"),
+        native_def("nvapi_cvv", "NVAPI CPU-Visible VRAM (CVV)", "For an NVIDIA card with Resizable BAR where Windows has no memory of the card the processor writes: NVIDIA's driver gives it. Applies at the next launch.", SWITCH, "off"),
+        native_def("hud_placement", "HUD placement", "Experimental: where the radar is on a picture wider than 16:9, beside the rest of the interface or at the screen's edge.", HUD_PLACEMENT, "centered"),
+        native_def("hud_scale", "HUD scale", "Experimental: the size of the radar, which stays in the lower left corner.", HUD_SCALE, "100%"),
+        native_def("panel_side", "F9 panel side", "Put the F9 performance overlay in the top left (the default) or the top right corner of the screen.", PANEL_SIDES, "left"),
+        native_def("pad_first_person", "First-person shortcut", "Switch camera for this session. A full trigger keeps both chords free for aiming. Steam Grip uses the upper right paddle.", PAD_FP, "off"),
+        native_def("camera_notice", "Camera switch notice", "Show First person or Third person when switching views with F7 or the controller shortcut.", SWITCH, "on"),
+        native_def("first_person_prompt", "In-game 1P/3P prompt", "Adds the game's own button prompt to switch between first and third person. Applies at the next launch.", SWITCH, "off"),
+    ]
+}
+
+fn overlay_settings() -> [FileSetting; 3] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const MODES: &[Choice] = &[c("off", 0.0), c("mini", 1.0), c("simple", 2.0), c("full", 3.0)];
+    const F7: &[Choice] = &[c("f7", 118.0), c("off", 0.0)];
+    const KEYS: &[Choice] = &[
+        c("f1", 112.0), c("f2", 113.0), c("f3", 114.0), c("f4", 115.0), c("f5", 116.0), c("f6", 117.0), c("f7", 118.0), c("f8", 119.0), c("f9", 120.0),
+        c("insert", 45.0), c("home", 36.0), c("end", 35.0), c("pageup", 33.0), c("pagedown", 34.0), c("pause", 19.0), c("scrolllock", 145.0), c("off", 0.0),
+    ];
+    [
+        native_def("overlay_mode", "Performance overlay mode", "Size of the performance overlay. Its key changes this too, and the next start remembers it.", MODES, "launcher"),
+        native_def("overlay_key", "Performance overlay key", "Goes through Off, Mini, Simple and Full. The key does nothing else in the game then. Off: no key.", KEYS, "f9"),
+        native_def("first_person_key", "First-person key", "Choose Off to free F7 for another action.", F7, "f7"),
+    ]
+}
+
+fn sound_settings() -> [FileSetting; 8] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice { Choice { text, value } }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const SPEAKERS: &[Choice] = &[c("auto", 0.0), c("stereo", 2.0), c("5.1", 6.0), c("7.1", 8.0)];
+    const LATENCIES: &[Choice] = &[c("auto", 0.0), c("low", 1.0), c("safe", 2.0)];
+    const CORES: &[Choice] = &[c("fast", 0.0), c("primary", 1.0), c("all", 2.0)];
+    const VOLUMES: &[Choice] = &[
+        c("0%", 0.0), c("5%", 5.0), c("10%", 10.0), c("15%", 15.0), c("20%", 20.0), c("25%", 25.0), c("30%", 30.0),
+        c("35%", 35.0), c("40%", 40.0), c("45%", 45.0), c("50%", 50.0), c("55%", 55.0), c("60%", 60.0), c("65%", 65.0),
+        c("70%", 70.0), c("75%", 75.0), c("80%", 80.0), c("85%", 85.0), c("90%", 90.0), c("95%", 95.0), c("100%", 100.0),
+    ];
+    [
+        FileSetting {
+            free: Some(is_output),
+            ..native_def("audio_device", "Output device", "Where the sound plays. If it is unplugged, the Windows default takes over.", NO_CHOICES, "Windows default")
+        },
+        FileSetting {
+            free: Some(is_output_name),
+            ..native_def("audio_device_name", "", "", NO_CHOICES, "")
+        },
+        native_def("audio_volume", "Volume", "How loud the game is. The game's slider in Windows' volume mixer counts on top of it.", VOLUMES, "100%"),
+        native_def("audio_mute_background", "Mute in the background", "Silent while another window is in front.", SWITCH, "off"),
+        native_def("audio_speakers", "Speakers", "Auto follows the output device.", SPEAKERS, "auto"),
+        native_def("audio_latency", "Audio latency", "Safe adds 43 ms to prevent crackling when the CPU is busy.", LATENCIES, "auto"),
+        native_def("audio_cores", "Audio cores", "Where the audio threads run: beside the frame threads, one per physical core, or on any core.", CORES, "fast"),
+        native_def("audio_realtime", "Real-time audio", "Puts the audio threads in Windows' Pro Audio scheduling. Can slow small or hybrid processors. Applies at the next launch.", SWITCH, "off"),
+    ]
+}
+
+fn file_settings() -> impl Iterator<Item = FileSetting> {
+    use title::{Choice, TitleChoices};
+    let core = [
+        FileSetting {
+            key: "ray_tracing", page: Page::Picture, label: "Ray Tracing",
+            about: "Off: faster and lighter on video memory, with darker rooms and simpler reflections. Requires Native. Applies at the next launch.",
+            choices: TitleChoices::Fixed(&[Choice { text: "hardware", value: 1.0 }, Choice { text: "software", value: 2.0 }, Choice { text: "off", value: 0.0 }]),
+            default_detail: Some("hardware"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "path_tracing", page: Page::Picture, label: "Path Tracing",
+            about: "Lite traces contact shadows and fills reflection guides. Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.",
+            choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "lite", value: 1.0 }, Choice { text: "full", value: 2.0 }]),
+            default_detail: Some("off"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "standalone_rtao", page: Page::Picture, label: "Standalone RTAO",
+            about: "Trace ambient occlusion while Path Tracing is off. Requires Native, DXR 1.1 and DLSS, FSR or XeSS.",
+            choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
+            default_detail: Some("off"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "sharper_textures", page: Page::Picture, label: "Sharper Textures",
+            about: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full. Requires Native.",
+            choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
+            default_detail: Some("off"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "rr_preset", page: Page::Picture, label: "Ray Reconstruction preset",
+            about: "The model Ray Reconstruction works with. Auto: E, and F for Performance and Ultra Performance where the driver has it.",
+            choices: TitleChoices::Fixed(&[
+                Choice { text: "auto", value: 0.0 },
+                Choice { text: "d", value: 4.0 },
+                Choice { text: "e", value: 5.0 },
+                Choice { text: "f", value: 6.0 },
+            ]),
+            default_detail: Some("auto"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "exposure", page: Page::Picture, label: "Exposure (EV)",
+            about: "Makes the finished picture brighter or darker, not the interface over it (-2.0 to +2.0 EV).",
+            choices: TitleChoices::Fixed(&[
+                Choice { text: "-2.0", value: -2.0 }, Choice { text: "-1.5", value: -1.5 },
+                Choice { text: "-1.0", value: -1.0 }, Choice { text: "-0.75", value: -0.75 },
+                Choice { text: "-0.5", value: -0.5 }, Choice { text: "-0.25", value: -0.25 },
+                Choice { text: "0.0", value: 0.0 }, Choice { text: "+0.25", value: 0.25 },
+                Choice { text: "+0.5", value: 0.5 }, Choice { text: "+0.75", value: 0.75 },
+                Choice { text: "+1.0", value: 1.0 }, Choice { text: "+1.5", value: 1.5 },
+                Choice { text: "+2.0", value: 2.0 },
+            ]),
+            default_detail: Some("0.0 EV"), at_launch: false, free: None,
+        },
+    ];
+    let extras = core
+        .into_iter()
+        .chain(native_upscaling())
+        .chain(native_ray_tracing())
+        .chain(native_picture_and_effects())
+        .chain(native_display_and_system())
+        .chain(overlay_settings())
+        .chain(sound_settings())
+        .filter(|def| !SETTINGS.iter().any(|s| s.key == def.key));
+    SETTINGS
+        .iter()
+        .filter(|s| !s.ini_only())
+        .map(|s| FileSetting {
+            key: s.key,
+            page: s.page,
+            label: s.label,
+            about: s.about,
+            choices: s.choices,
+            default_detail: s.target.layer_default(),
+            at_launch: s.at_launch(),
+            free: None,
+        })
+        .chain(extras)
+}
+
+impl FileSetting {
+    fn has(&self, value: &str) -> bool {
+        self.free.is_some_and(|free| free(value)) || self.choices.iter().any(|choice| choice.text == value)
+    }
 }
 
 pub fn definitions() -> Vec<Definition> {
-    SETTINGS
-        .iter()
-        .filter(|def| !def.ini_only())
+    file_settings()
+        .filter(|def| !def.label.is_empty())
         .map(|def| Definition {
             key: def.key,
             label: def.label,
             description: def.about,
             choices: def.choices.iter().map(|choice| choice.text).collect(),
-            default_detail: def.target.layer_default(),
+            default_detail: def.default_detail,
             advanced: def.page == Page::Untested,
-            launch_only: def.at_launch(),
+            launch_only: def.at_launch,
         })
-        .chain(EXTRA_SETTINGS.iter().map(|def| Definition {
-            key: def.key,
-            label: def.label,
-            description: def.description,
-            choices: def.choices.to_vec(),
-            default_detail: Some(def.default_detail),
-            advanced: false,
-            launch_only: false,
-        }))
         .collect()
 }
 
@@ -184,10 +468,14 @@ fn entry(line: &str) -> Option<(&str, &str)> {
     Some((key.trim(), value.split([';', '#']).next()?.trim()))
 }
 
-fn parse_value(def: &title::Setting, value: &str) -> Option<&'static str> {
+fn parse_value<'a>(def: &FileSetting, value: &'a str) -> Option<&'a str> {
     if value.eq_ignore_ascii_case(DEFAULT) {
         return Some(DEFAULT);
     }
+    if let Some(free) = def.free {
+        return Some(value).filter(|v| free(v));
+    }
+    let value = SETTINGS.iter().find(|s| s.key == def.key).map_or(value, |s| s.choice_word(value));
     def.choices
         .iter()
         .find(|choice| choice.text.eq_ignore_ascii_case(value))
@@ -207,22 +495,13 @@ fn parse(text: &str) -> Values {
         .lines()
         .filter_map(entry)
     {
-        let resolved = SETTINGS
-            .iter()
-            .find(|def| !def.at_launch() && !def.ini_only() && def.key == key)
-            .and_then(|def| parse_value(def, value))
-            .or_else(|| {
-                let extra = extra_setting(key)?;
-                if value.eq_ignore_ascii_case(DEFAULT) {
-                    return Some(DEFAULT);
-                }
-                extra.choices.iter().copied().find(|c| c.eq_ignore_ascii_case(value))
-            });
-        if let Some(value) = resolved {
-            if value == DEFAULT {
+        if let Some(def) = file_settings().find(|def| !def.at_launch && def.key == key)
+            && let Some(resolved) = parse_value(&def, value)
+        {
+            if resolved == DEFAULT {
                 values.remove(key);
             } else {
-                values.insert(key.into(), value.into());
+                values.insert(key.into(), resolved.into());
             }
         }
     }
@@ -851,26 +1130,16 @@ fn apply_ps5_pro_preset_for(data_dir: &Path, gpu: Option<GpuPresetProfile>) -> R
 /// Keys a settings file may carry between PCs: every key the launcher
 /// writes, except the ones set at launch.
 pub fn shareable_keys() -> impl Iterator<Item = &'static str> {
-    SETTINGS
-        .iter()
-        .filter(|def| !def.ini_only() && !def.at_launch())
+    file_settings()
+        .filter(|def| !def.at_launch && def.free.is_none())
         .map(|def| def.key)
-        .chain(EXTRA_SETTINGS.iter().map(|def| def.key))
 }
 
 /// Whether `value` is one of `key`'s choices (or `default`).
 pub fn valid_choice(key: &str, value: &str) -> bool {
-    if key == "audio_device" {
-        return value == DEFAULT || (!value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control));
-    }
-    if key == "audio_device_name" {
-        return value == DEFAULT || is_output_name(value);
-    }
-    SETTINGS
-        .iter()
-        .find(|def| def.key == key && !def.ini_only() && !def.at_launch())
-        .is_some_and(|def| value == DEFAULT || def.choices.iter().any(|choice| choice.text == value))
-        || extra_setting(key).is_some_and(|def| value == DEFAULT || def.choices.contains(&value))
+    file_settings()
+        .find(|def| def.key == key && !def.at_launch)
+        .is_some_and(|def| value == DEFAULT || def.has(value))
 }
 
 /// Saves `settings-old.ini`, then resets all graphics/upscaling/sound/advanced keys to defaults.
@@ -879,7 +1148,7 @@ pub fn reset_all_settings(data_dir: &Path) -> Result<Values> {
     for key in shareable_keys() {
         changes.insert(key.to_owned(), DEFAULT.to_owned());
     }
-    for key in ["color_preset", "color_preset_strength", "yellow_filter", "color_temperature", "exposure", "shadow_lift", "nr_style", "nr_preset", "fast_startup"] {
+    for key in ["color_preset", "color_preset_strength", "yellow_filter", "color_temperature", "exposure", "shadow_lift", "nr_style", "nr_preset"] {
         changes.insert(key.to_owned(), DEFAULT.to_owned());
     }
     save_with_backup(data_dir, &changes)
@@ -1898,25 +2167,18 @@ fn comment_only(line: &str) -> Option<String> {
 }
 
 fn rewrite(text: &str, changes: &Values) -> Result<String> {
-    let defs: HashMap<_, _> = SETTINGS.iter().filter(|def| !def.ini_only()).map(|def| (def.key, def)).collect();
-    let is_known_file_key = |key: &str| defs.contains_key(key) || extra_setting(key).is_some();
+    let all_defs: Vec<FileSetting> = file_settings().collect();
+    let defs: HashMap<_, _> = all_defs.iter().map(|def| (def.key, def)).collect();
     for (key, value) in changes {
-        if let Some(def) = defs.get(key.as_str()) {
-            ensure!(!def.at_launch(), "{key} is a launch setting");
-            ensure!(
-                value == DEFAULT || def.choices.iter().any(|choice| choice.text == value),
-                "Invalid value for {}",
-                def.label
-            );
-        } else if let Some(extra) = extra_setting(key.as_str()) {
-            ensure!(
-                value == DEFAULT || extra.choices.contains(&value.as_str()),
-                "Invalid value for {}",
-                extra.label
-            );
-        } else {
-            anyhow::bail!("Unknown setting {key}");
-        }
+        let def = defs
+            .get(key.as_str())
+            .with_context(|| format!("Unknown setting {key}"))?;
+        ensure!(!def.at_launch, "{key} is a launch setting");
+        ensure!(
+            value == DEFAULT || def.has(value),
+            "Invalid value for {}",
+            def.label
+        );
     }
 
     let (bom, source) = text
@@ -1936,18 +2198,11 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
     let mut explicit_defaults = HashSet::new();
     for (key, value) in lines.iter().filter_map(|line| entry(line)) {
         if let Some(def) = defs.get(key)
-            && let Some(value) = parse_value(def, value)
+            && let Some(parsed) = parse_value(def, value)
         {
-            if value == DEFAULT {
+            if parsed == DEFAULT {
                 explicit_defaults.insert(key);
             } else {
-                explicit_defaults.remove(key);
-            }
-        } else if let Some(extra) = extra_setting(key) {
-            let v = value.split([';', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
-            if v == DEFAULT {
-                explicit_defaults.insert(key);
-            } else if extra.choices.contains(&v.as_str()) {
                 explicit_defaults.remove(key);
             }
         }
@@ -1959,12 +2214,10 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
             out.push(line.to_owned());
             continue;
         };
-        if !is_known_file_key(key) {
+        let Some(def) = defs.get(key) else {
             out.push(line.to_owned());
             continue;
-        }
-        let at_launch = defs.get(key).is_some_and(|d| d.at_launch());
-
+        };
         if let Some(new) = changes.get(key) {
             if new != DEFAULT && last.get(key) == Some(&i) {
                 let (prefix, value) = line.split_once('=').unwrap();
@@ -1984,7 +2237,7 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
             } else if let Some(comment) = comment_only(line) {
                 out.push(comment);
             }
-        } else if at_launch
+        } else if def.at_launch
             || explicit_defaults.contains(key)
             || value.eq_ignore_ascii_case(DEFAULT)
         {
@@ -1997,7 +2250,7 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
     }
 
     for (page, section) in [(Page::Picture, "picture"), (Page::Untested, "untested")] {
-        let mut additions: Vec<_> = SETTINGS
+        let additions: Vec<_> = all_defs
             .iter()
             .filter_map(|def| {
                 let value = changes.get(def.key)?;
@@ -2005,16 +2258,6 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
                     .then(|| format!("{} = {value}", def.key))
             })
             .collect();
-        if page == Page::Picture {
-            for extra in EXTRA_SETTINGS {
-                if let Some(value) = changes.get(extra.key)
-                    && value != DEFAULT
-                    && !written.contains(extra.key)
-                {
-                    additions.push(format!("{} = {value}", extra.key));
-                }
-            }
-        }
         if additions.is_empty() {
             continue;
         }

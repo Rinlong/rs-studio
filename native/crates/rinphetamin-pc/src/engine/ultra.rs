@@ -611,6 +611,47 @@ pub(super) fn install(base: usize) {
     }
 }
 
+const HALF: [u8; 12] = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const WHOLE: [u8; 12] = [0; 12];
+
+fn half_grids(table: &[u8]) -> Option<Vec<usize>> {
+    let grid = |level: usize| table.get(level * GI_ROW + HALF_GRID..)?.get(..HALF.len());
+    if grid(3)? != WHOLE {
+        return None;
+    }
+    let mut places = Vec::new();
+    for level in 0..3 {
+        match grid(level)? {
+            has if has == HALF => places.push(level * GI_ROW + HALF_GRID),
+            has if has == WHOLE => {}
+            _ => return None,
+        }
+    }
+    Some(places)
+}
+
+/// Reflections are traced on the whole grid at every quality, if requested (`full_reflections`, `LARP_FULL_REFLECTIONS`).
+///
+/// # Safety
+/// The program of this build is mapped at `base` and nothing of it runs yet; the settings are loaded.
+pub(super) unsafe fn full_reflections(base: usize) {
+    if crate::settings::wanted(larp_game::settings::Target::FullReflections) != Some(1.0) {
+        return;
+    }
+    let start = base + GI_ROWS;
+    // SAFETY: the engine's own table, before any thread reads or writes it.
+    let places = half_grids(unsafe { std::slice::from_raw_parts(start as *const u8, 4 * GI_ROW) });
+    let Some(places) = places else {
+        tracing::warn!("reflections: unrecognized quality table, left as it is");
+        return;
+    };
+    // SAFETY: as above; bytes are verified by larp_loader::patch.
+    match places.iter().try_for_each(|at| unsafe { larp_loader::patch(start + at, &HALF, &WHOLE) }) {
+        Ok(()) => tracing::info!("reflections: full detail at every quality level"),
+        Err(e) => tracing::warn!("reflections: full detail not set at every level: {e}"),
+    }
+}
+
 fn tune_for_mode(m: u32) -> (u32, Tune) {
     match m {
         2 => (2, MAX),

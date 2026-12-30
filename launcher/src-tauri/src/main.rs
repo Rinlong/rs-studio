@@ -1051,6 +1051,7 @@ fn main() {
             save_config,
             load_settings,
             save_settings,
+            audio::audio_outputs,
             export_settings,
             ps5_pro_preset_values,
             import_settings,

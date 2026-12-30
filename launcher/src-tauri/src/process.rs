@@ -589,6 +589,12 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_DLSS_INT8_FG",
+    "LARP_DLSS_INT8_FG_ENGINE",
+    "LARP_FAST_STARTUP",
+    "LARP_RDNA2_BENT_CONES",
+    "LARP_RDNA2_NIGHT_SHADOWS",
+    "LARP_FRAME_CAP",
+    "LARP_IMPULSE_TRIGGERS",
     "LARP_OWNED",
     "LARP_RT",
     "LARP_SUBRENDER_WORKERS",
@@ -1243,6 +1249,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             eprintln!(
                 "[launcher] SM86 INT8 DLSS Frame Generation armed for RTX 30 (dlssg_sm86.dll, LARP_DLSS_INT8_FG=1, mode={active_int8}, requested={fg_choice})"
             );
+            if matches!(launch.dlss_int8_fg_engine.as_str(), "dlss" | "xess") && xess_fg_mult.is_none() {
+                child.env("LARP_DLSS_INT8_FG_ENGINE", &launch.dlss_int8_fg_engine);
+            }
         } else {
             child.env("LARP_DLSS_INT8_FG", "0");
         }
@@ -1392,6 +1401,20 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     child.env("LARP_RT_FAR_OBJECTS", if launch.rt_far_objects { "1" } else { "0" });
     if launch.sharp_shadows {
         child.env("LARP_SHADOW_FIX", "1");
+    }
+    if !launch.fast_startup {
+        child.env("LARP_FAST_STARTUP", "0");
+    }
+    if !launch.rdna2_shadow_fix && native::chosen(config) {
+        child
+            .env("LARP_RDNA2_BENT_CONES", "0")
+            .env("LARP_RDNA2_NIGHT_SHADOWS", "0");
+    }
+    if let Some(cap) = launch.frame_cap.filter(|&c| c > 0) {
+        child.env("LARP_FRAME_CAP", cap.to_string());
+    }
+    if !launch.xbox_triggers {
+        child.env("LARP_IMPULSE_TRIGGERS", "0");
     }
     if matches!(eff.rt_ultra.as_str(), "crisp" | "max" | "raw") {
         child.env("LARP_RT_ULTRA", &eff.rt_ultra);

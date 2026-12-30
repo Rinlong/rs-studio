@@ -121,6 +121,32 @@ pub fn toggle() {
     }
 }
 
+/// Sets the performance overlay to a specific mode (`Off`, `Mini`, `Simple`, `Full`).
+pub fn set_size(target: Size) {
+    let mut held = sampler::lock();
+    let val = match target {
+        Size::Off => 0,
+        Size::Mini => 1,
+        Size::Simple => 2,
+        Size::Full => 3,
+    };
+    TOGGLES.store(val, Ordering::Release);
+    match target {
+        Size::Off => {
+            *held = None;
+            sampler::clear();
+            super::studio_perf::clear_backdrop_cache();
+            LATEST_RATE.store(0, Ordering::Relaxed);
+            super::hide_corner();
+        }
+        Size::Mini | Size::Simple | Size::Full => {
+            if let Some(s) = held.as_mut() {
+                s.switch_session(val);
+            }
+        }
+    }
+}
+
 /// Swap chain presents so far, on either path (the title's frames, and
 /// frame generation's own with them).
 static PRESENTS: AtomicU64 = AtomicU64::new(0);

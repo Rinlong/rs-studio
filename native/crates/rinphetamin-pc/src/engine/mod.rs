@@ -179,6 +179,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     cutscene_bars::install(base);
     csm_tuning::install(crate::title::BUILD, base);
     ultra::install(base);
+    // SAFETY: by contract, before title threads start.
+    unsafe { ultra::full_reflections(base) };
     hair::install(base, image::BYTES);
     // SAFETY: by contract.
     unsafe { tree_quality::install(crate::title::BUILD, base) }?;

@@ -224,7 +224,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             }
             true
         }
-        WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F9 => {
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && studio::is_overlay_key(wparam) => {
             if !again {
                 more_figures();
             }
@@ -246,7 +246,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         // (With nothing to dismiss the key is the game's.)
         WM_KEYDOWN if ours && wparam == F11 && !again && studio::dismiss() => true,
         // (Also with the menu open.)
-        WM_KEYDOWN if ours && wparam == F7 && open() && !studio::others() => {
+        WM_KEYDOWN if ours && wparam == F7 && studio::first_person_key_enabled() && open() && !studio::others() => {
             if !again {
                 settings::change_first_person();
             }
@@ -262,7 +262,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             key(false);
             true
         }
-        WM_KEYUP | WM_SYSKEYUP if open() || matches!(wparam, F9 | F10) || (matches!(wparam, F1 | F2 | F3) && studio::others()) => {
+        WM_KEYUP | WM_SYSKEYUP if open() || studio::is_overlay_key(wparam) || wparam == F10 || (matches!(wparam, F1 | F2 | F3) && studio::others()) => {
             key(false);
             true
         }

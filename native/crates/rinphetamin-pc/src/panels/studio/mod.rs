@@ -31,6 +31,18 @@ pub(super) fn others() -> bool {
     *OTHERS.get_or_init(|| std::env::var("LARP_F1_MENU").is_ok_and(|v| v.trim() == "1"))
 }
 
+static OVERLAY_KEY: AtomicU32 = AtomicU32::new(0x78); // VK_F9
+static FIRST_PERSON_KEY_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(super) fn is_overlay_key(vk: usize) -> bool {
+    let want = OVERLAY_KEY.load(Relaxed);
+    want != 0 && vk == want as usize
+}
+
+pub(super) fn first_person_key_enabled() -> bool {
+    FIRST_PERSON_KEY_ON.load(Relaxed)
+}
+
 /// The settings that are the panels' own, whenever one of them changes.
 pub(crate) fn settings_are(which: larp_game::settings::Target, value: Option<f64>) {
     use larp_game::settings::Target;
@@ -38,6 +50,19 @@ pub(crate) fn settings_are(which: larp_game::settings::Target, value: Option<f64
         Target::PanelScale => overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
         Target::PanelOpacity => overlay::ask_panel_opacity((value.unwrap_or(0.8) * 100.0).round() as u32),
         Target::PerfAlerts => advisor::set_mode(advisor::Mode::from_setting(value)),
+        Target::OverlayKey => OVERLAY_KEY.store(value.map_or(0x78, |v| v.max(0.0).round() as u32), Relaxed),
+        Target::FirstPersonKey => FIRST_PERSON_KEY_ON.store(value != Some(0.0), Relaxed),
+        Target::OverlayMode => {
+            if let Some(v) = value {
+                let target = v.round() as u32;
+                match target {
+                    0 => perf::set_size(perf::Size::Off),
+                    1 => perf::set_size(perf::Size::Mini),
+                    2 => perf::set_size(perf::Size::Simple),
+                    _ => perf::set_size(perf::Size::Full),
+                }
+            }
+        }
         _ => {}
     }
 }

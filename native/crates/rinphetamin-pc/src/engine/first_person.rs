@@ -9,6 +9,7 @@ use larp_game::hooks::Hooks;
 const THROUGH_THE_EYES: u32 = 2;
 
 static ON: AtomicBool = AtomicBool::new(false);
+static OFFER_PROMPT: AtomicBool = AtomicBool::new(false);
 /// The mode is held, and what the engine's was.
 static HELD: AtomicBool = AtomicBool::new(false);
 static ENGINES: AtomicU32 = AtomicU32::new(0);
@@ -20,6 +21,15 @@ static MODE_AT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn set(on: bool) {
     ON.store(on, Release);
+}
+
+pub fn offer(on: bool) {
+    OFFER_PROMPT.store(on, Release);
+}
+
+#[allow(dead_code)]
+pub fn prompt_offered() -> bool {
+    OFFER_PROMPT.load(Acquire)
 }
 
 pub fn on() -> bool {

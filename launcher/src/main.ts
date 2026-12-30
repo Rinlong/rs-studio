@@ -11,25 +11,36 @@ import { version as packageVersion } from '../package.json'
 import { initLiquidGlass } from './liquid-glass'
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, translateDom, watchDom } from './i18n'
 import { playSignatureSplash } from './splash'
+import { createSettingsSearch, SETTING_ROWS } from './settings-search'
 import {
   advancedEngineFields,
   advancedGroup,
   advancedGroups,
   advancedOverrideFields,
   autoCenterOptions,
+  cameraFields,
   friendlyDescriptions,
+  frameGenFields,
   aspectRatios,
   gameTabLaunchFields,
   dualsenseFields,
   gameTabPathKeys,
   graphicsTabFields,
+  hdrColorFields,
   icons,
+  interfaceOverlayFields,
   isBinarySwitchDef,
   keybindGroups,
   launchFields,
   nativeNotes,
+  neuralRenderingFields,
   pathFields,
   postfxFields,
+  rayTracingCoreFields,
+  rayTracingFallbackFields,
+  rayTracingHwFields,
+  rayTracingTabFields,
+  soundTabFields,
   worldFields,
   promptStyleOptions,
   resolutionAspect,
@@ -38,6 +49,7 @@ import {
   segmentedTitleControls,
   settingsTabs,
   sprintModeOptions,
+  upscalingCoreFields,
   upscalingTabFields,
   type LaunchFieldMeta,
   type LaunchOptions,
@@ -59,6 +71,7 @@ import {
   THEME_TOKENS,
 } from './palette'
 import type {
+  AudioOutput,
   AutoCenterMode,
   Bindings,
   BindingsPayload,
@@ -3662,8 +3675,50 @@ function renderPathSettingRow(key: keyof Paths): string {
     </div>`
 }
 
+let audioOutputs: AudioOutput[] = []
+let audioOutputsLoaded = false
+
+async function refreshAudioOutputs(): Promise<void> {
+  if (audioOutputsLoaded) return
+  audioOutputsLoaded = true
+  try {
+    audioOutputs = await invoke<AudioOutput[]>('audio_outputs')
+    if (tab === 'Settings' && settingsTab === 'sound') drawSettingsTabContent()
+  } catch {
+    audioOutputs = []
+  }
+}
+
+function renderAudioDeviceRow(): string {
+  const curId = values['audio_device'] ?? 'default'
+  const curName = values['audio_device_name'] ?? ''
+  const options = audioOutputs.map(
+    o => `<option value="${esc(o.id)}" data-device-name="${esc(o.name)}"${o.id === curId ? ' selected' : ''}>${esc(o.name)}</option>`,
+  )
+  if (curId !== 'default' && !audioOutputs.some(o => o.id === curId)) {
+    options.unshift(`<option value="${esc(curId)}" data-device-name="${esc(curName)}" selected>${esc(curName || curId)} (disconnected)</option>`)
+  }
+  return `
+    <div class="setting-row${curId !== 'default' ? ' is-modified' : ''}" data-row-key="audio_device">
+      <div class="setting-info">
+        <div class="setting-label-row">
+          <span class="setting-label">Output device</span>
+          <span class="badge-native">Native</span>
+        </div>
+        <p class="setting-desc">Where the sound plays. If it is unplugged, the Windows default takes over.</p>
+      </div>
+      <div class="setting-control-cell">
+        <select class="select-native" id="audio-device-select" data-audio-device aria-label="Output device">
+          <option value="default"${curId === 'default' ? ' selected' : ''}>Windows default</option>
+          ${options.join('')}
+        </select>
+      </div>
+    </div>`
+}
+
 function renderFieldByKey(key: string): string {
   if (key === 'aspectRatio') return renderAspectRatioRow()
+  if (key === 'audio_device') return renderAudioDeviceRow()
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
   const lf = launchFields.find(f => f.key === key)
@@ -4486,63 +4541,98 @@ function renderAbout(): string {
       </div>`
 }
 
-function drawSettingsTabContent(): void {
-  const host = el('settings-content')
-  if (!host) return
+function buildSettingsTabHtml(which: SettingsTab): string {
+  if (which === 'debug') return debugTab.render()
 
-  // Update underline tabs active state
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')) {
-    const active = btn.dataset.settingsTab === settingsTab
-    btn.setAttribute('aria-selected', String(active))
+  if (which === 'graphics') {
+    return `<div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>`
   }
 
-  // Update Reset Tab button label/visibility
-  const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
-  if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'debug'
-  }
-  updateResetButtons()
-
-  if (settingsTab === 'debug') {
-    host.innerHTML = debugTab.render()
-    debugTab.drawn()
-    return
-  }
-
-  if (settingsTab === 'graphics') {
-    host.innerHTML = `
-      <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
-      ${renderColorPresetSection()}
-      <div class="adv-section">
-        <h3 class="adv-section-title">Post-Processing &amp; Screen Effects</h3>
-        <div class="flat-rows">${postfxFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">World &amp; Performance</h3>
-        <div class="flat-rows">${worldFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-    return
-  }
-
-  if (settingsTab === 'upscaling') {
-    host.innerHTML = `
+  if (which === 'upscaling') {
+    return `
       ${renderNrLockCallout()}
       ${renderUpscalingCallout()}
       ${renderDlssRuntimeCallouts()}
-      <div class="flat-rows">${upscalingTabFields.map(renderFieldByKey).join('')}</div>`
-    return
+      <div class="adv-section">
+        <h3 class="adv-section-title">Upscaling &amp; Sharpening</h3>
+        <div class="flat-rows">${upscalingCoreFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Frame Generation &amp; Latency</h3>
+        <div class="flat-rows">${frameGenFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">DLSS 5 Neural Rendering</h3>
+        <div class="flat-rows">${neuralRenderingFields.map(renderFieldByKey).join('')}</div>
+      </div>`
   }
 
-  if (settingsTab === 'keybinds') {
-    if (!bindingsState && !bindingsLoading && !bindingsError) {
-      void refreshBindings()
-    }
-    host.innerHTML = renderKeybindsTab()
-    return
+  if (which === 'raytracing') {
+    return `
+      <div class="adv-section">
+        <h3 class="adv-section-title">Ray Tracing &amp; Lighting</h3>
+        <div class="flat-rows">${rayTracingCoreFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Hardware Acceleration</h3>
+        <div class="flat-rows">${rayTracingHwFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Fallback &amp; Shadow Tuning</h3>
+        <div class="flat-rows">${rayTracingFallbackFields.map(renderFieldByKey).join('')}</div>
+      </div>`
   }
 
-  if (settingsTab === 'game') {
-    host.innerHTML = `
+  if (which === 'hdrfx') {
+    return `
+      <div class="adv-section">
+        <h3 class="adv-section-title">HDR, Exposure &amp; White Balance</h3>
+        <div class="flat-rows">${hdrColorFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Post-Processing &amp; Screen Effects</h3>
+        <div class="flat-rows">${postfxFields.map(renderFieldByKey).join('')}</div>
+      </div>`
+  }
+
+  if (which === 'color') {
+    return renderColorPresetSection()
+  }
+
+  if (which === 'world') {
+    return `
+      <div class="adv-section">
+        <h3 class="adv-section-title">World Detail, Density &amp; Streaming</h3>
+        <div class="flat-rows">${worldFields.map(renderFieldByKey).join('')}</div>
+      </div>`
+  }
+
+  if (which === 'interface') {
+    return `
+      <div class="adv-section">
+        <h3 class="adv-section-title">Camera</h3>
+        <div class="flat-rows">${cameraFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">F9 Overlay &amp; HUD</h3>
+        <div class="flat-rows">${interfaceOverlayFields.map(renderFieldByKey).join('')}</div>
+      </div>`
+  }
+
+  if (which === 'sound') {
+    return `
+      <div class="adv-section">
+        <h3 class="adv-section-title">Audio Output &amp; Mixing</h3>
+        <div class="flat-rows">${soundTabFields.map(renderFieldByKey).join('')}</div>
+      </div>`
+  }
+
+  if (which === 'keybinds') {
+    return renderKeybindsTab()
+  }
+
+  if (which === 'game') {
+    return `
       <div class="flat-rows">
         ${gameTabLaunchFields.map(renderFieldByKey).join('')}
       </div>
@@ -4579,11 +4669,9 @@ function drawSettingsTabContent(): void {
       </div>
       ${renderAbout()}
       ${renderCoreLockSection()}`
-    updateChrome()
-    return
   }
 
-  // Advanced tab: search bar + Engine Tuning + Overrides + Untested 65 engine fields
+  // Advanced tab: search bar + Engine Tuning + Overrides + Untested engine fields
   const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const matches = (...parts: string[]): boolean => {
     if (!words.length) return true
@@ -4657,7 +4745,7 @@ function drawSettingsTabContent(): void {
       </details>`
   }
 
-  host.innerHTML = `
+  return `
     <div class="adv-search-row">
       <div class="search-wrap">
         <span class="search-icon">${icons.search}</span>
@@ -4671,6 +4759,65 @@ function drawSettingsTabContent(): void {
     </div>
     ${sections || `<div class="empty-state">No advanced settings match “${esc(search.trim())}”.</div>`}
     ${renderCoreLockSection()}`
+}
+
+const settingsSearch = createSettingsSearch({
+  html: which => buildSettingsTabHtml(which),
+  about: key => {
+    const def = definitions.get(key)
+    const lf = launchFields.find(f => f.key === key)
+    const out: string[] = []
+    if (friendlyDescriptions[key]) out.push(friendlyDescriptions[key])
+    if (def?.description) out.push(def.description)
+    if (lf?.description) out.push(lf.description)
+    if (nativeNotes[key]) out.push(nativeNotes[key])
+    return out
+  },
+  go: (targetTab, rowIndex) => {
+    settingsTab = targetTab
+    if (tab !== 'Settings') selectTab('Settings')
+    else drawSettingsTabContent()
+    requestAnimationFrame(() => {
+      const root = el('settings-content')
+      const rows = root?.querySelectorAll<HTMLElement>(SETTING_ROWS)
+      const target = rows?.[rowIndex]
+      if (!target) return
+      const disclosure = target.closest<HTMLDetailsElement>('#advanced-disclosure')
+      if (disclosure && !disclosure.open) disclosure.open = true
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      target.classList.add('is-search-flash')
+      window.setTimeout(() => target.classList.remove('is-search-flash'), 1400)
+    })
+  },
+})
+
+function drawSettingsTabContent(): void {
+  const host = el('settings-content')
+  if (!host) return
+
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')) {
+    const active = btn.dataset.settingsTab === settingsTab
+    btn.setAttribute('aria-selected', String(active))
+  }
+
+  const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
+  if (resetBtn) {
+    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'debug' || settingsTab === 'color'
+  }
+  updateResetButtons()
+
+  if (settingsTab === 'keybinds' && !bindingsState && !bindingsLoading && !bindingsError) {
+    void refreshBindings()
+  }
+  if (settingsTab === 'sound' && !audioOutputsLoaded) {
+    void refreshAudioOutputs()
+  }
+
+  host.innerHTML = buildSettingsTabHtml(settingsTab)
+  settingsSearch.stale()
+
+  if (settingsTab === 'debug') debugTab.drawn()
+  if (settingsTab === 'game') updateChrome()
 }
 
 function renderCoreLockSection(): string {
@@ -4700,6 +4847,12 @@ function renderSettings(): string {
   const catIcons: Record<SettingsTab, string> = {
     graphics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
     upscaling: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+    raytracing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',
+    hdrfx: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>',
+    color: icons.palette,
+    world: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+    interface: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M8 9v11"/></svg>',
+    sound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
     keybinds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>',
     game: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
     advanced: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>',
@@ -4720,6 +4873,7 @@ function renderSettings(): string {
       <div class="ps5-settings-panel">
         <div id="settings-warnings-slot">${renderSettingsWarningsBannerHtml()}</div>
         <div class="ps5-settings-head">
+          ${settingsSearch.render()}
           <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>Auto-saved</span></span>
           <div class="settings-header-right">
             <button type="button" class="link-btn quiet" id="undo-reset-btn" data-action="undo-reset" hidden>
@@ -6445,11 +6599,26 @@ async function resetActiveSettingsTab(): Promise<void> {
   let launchChanged = false
   let tabLabel = ''
   if (settingsTab === 'graphics') {
-    tabLabel = 'Graphics'
-    launchChanged = resetKeys([...graphicsTabFields, ...postfxFields, ...worldFields])
+    tabLabel = 'Display'
+    launchChanged = resetKeys(graphicsTabFields)
   } else if (settingsTab === 'upscaling') {
-    tabLabel = 'Upscaling & Frame Gen'
+    tabLabel = 'Upscaling'
     launchChanged = resetKeys(upscalingTabFields)
+  } else if (settingsTab === 'raytracing') {
+    tabLabel = 'Ray Tracing'
+    launchChanged = resetKeys(rayTracingTabFields)
+  } else if (settingsTab === 'hdrfx') {
+    tabLabel = 'HDR & FX'
+    launchChanged = resetKeys([...hdrColorFields, ...postfxFields])
+  } else if (settingsTab === 'world') {
+    tabLabel = 'World'
+    launchChanged = resetKeys(worldFields)
+  } else if (settingsTab === 'interface') {
+    tabLabel = 'Interface'
+    launchChanged = resetKeys([...cameraFields, ...interfaceOverlayFields])
+  } else if (settingsTab === 'sound') {
+    tabLabel = 'Sound'
+    launchChanged = resetKeys(soundTabFields)
   } else if (settingsTab === 'advanced') {
     tabLabel = 'Advanced'
     const allAdv = [
@@ -6489,8 +6658,13 @@ async function resetAllSettings(): Promise<void> {
     pendingSettingWrites = {}
     for (const key of [
       ...graphicsTabFields,
+      ...hdrColorFields,
       ...postfxFields,
       ...worldFields,
+      ...cameraFields,
+      ...interfaceOverlayFields,
+      ...rayTracingTabFields,
+      ...soundTabFields,
       ...upscalingTabFields,
       ...advancedEngineFields,
       ...advancedOverrideFields,
@@ -8709,6 +8883,7 @@ async function installUpdate(): Promise<void> {
  * ============================================================================ */
 
 function wireEvents(): void {
+  if (app) settingsSearch.wire(app)
   app.addEventListener('click', async event => {
     const target = event.target as HTMLElement
 
@@ -8946,6 +9121,19 @@ function wireEvents(): void {
   })
 
   app.addEventListener('change', event => {
+    const audioSel = event.target instanceof HTMLSelectElement ? event.target : null
+    if (audioSel?.matches('[data-audio-device]')) {
+      const id = audioSel.value
+      const name = audioSel.selectedOptions[0]?.dataset.deviceName ?? ''
+      if (id === 'default') {
+        saveTitleSetting('audio_device', 'default', 'Output device')
+        saveTitleSetting('audio_device_name', 'default')
+      } else {
+        saveTitleSetting('audio_device', id, 'Output device')
+        if (name) saveTitleSetting('audio_device_name', name)
+      }
+      return
+    }
     const target = event.target as HTMLInputElement | HTMLSelectElement
     if (marketPage.change(target)) return
     if (target.dataset.language !== undefined) {
@@ -9083,6 +9271,12 @@ function wireEvents(): void {
   document.addEventListener(
     'keydown',
     event => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        if (tab !== 'Settings') selectTab('Settings')
+        requestAnimationFrame(() => settingsSearch.focus())
+        return
+      }
       if (capturingBind) {
         event.preventDefault()
         event.stopPropagation()

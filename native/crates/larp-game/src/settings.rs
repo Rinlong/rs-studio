@@ -144,6 +144,16 @@ pub enum Target {
     /// Which top corner the F9 performance overlay sits in
     /// (`larp_gpu::overlay::ask_panel_side`): 0 left, 1 right.
     PanelSide,
+    /// Trace reflections at full detail at every quality level (`full_reflections`, `LARP_FULL_REFLECTIONS`).
+    FullReflections,
+    /// Size of the performance overlay (`overlay_mode`, `LARP_PERF_OVERLAY`): 0 off, 1 mini, 2 simple, 3 full.
+    OverlayMode,
+    /// Virtual-key code cycling the performance overlay (`overlay_key`, `LARP_OVERLAY_KEY`): 0 off.
+    OverlayKey,
+    /// Virtual-key code toggling first-person camera (`first_person_key`, `LARP_FIRST_PERSON_KEY`): 0 off.
+    FirstPersonKey,
+    /// Adds the game's own 1P/3P button prompt (`first_person_prompt`, `LARP_FIRST_PERSON_PROMPT`).
+    FirstPersonPrompt,
     /// Something of the PC program's own, around the title ([`Ours`]).
     Ours(Ours),
 }
@@ -203,6 +213,10 @@ pub enum Ours {
     HdrBrightness,
     /// The most nits the title makes a picture for, whatever the screen says (0: what that says).
     HdrPeak,
+    /// Windows Dolby Vision compatibility (`dolby_vision`, `LARP_DOLBY_VISION`): 0 off, 1 on, 2 auto.
+    DolbyVision,
+    /// Show First person / Third person toast when toggling view (`camera_notice`).
+    CameraNotice,
 }
 
 /// What DLSS 5's model is told of its work ([`Target::NrLevel`]). From Beer 0.15.6's rows for it
@@ -276,6 +290,10 @@ impl Target {
             Target::Hdr => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
             Target::PanelSide => Some("left"),
+            Target::FullReflections | Target::FirstPersonPrompt => Some("off"),
+            Target::OverlayMode => Some("launcher"),
+            Target::OverlayKey => Some("f9"),
+            Target::FirstPersonKey => Some("f7"),
             Target::BeerRr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
             Target::RainFix => Some("launcher"),
@@ -335,6 +353,11 @@ impl Target {
             | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelSide
+            | Target::FullReflections
+            | Target::OverlayMode
+            | Target::OverlayKey
+            | Target::FirstPersonKey
+            | Target::FirstPersonPrompt
             | Target::BeerRr
             | Target::HdrPaperWhite
             | Target::RainFix
@@ -349,10 +372,10 @@ impl Ours {
     /// What it is if nothing is chosen.
     pub const fn usual(self) -> &'static str {
         match self {
-            Ours::PadFirstPerson => "off",
+            Ours::PadFirstPerson | Ours::DolbyVision => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
-            Ours::RecordSide | Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
+            Ours::CameraNotice | Ours::RecordSide | Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
             Ours::AspectRatio => "16:9",
             Ours::PreloadWorkers => "auto",
             Ours::HdrBrightness => "1.00x",
@@ -797,7 +820,6 @@ pub fn anothers_key(key: &str) -> bool {
     [
         "pipeline_cache_dir",
         "keep_graphics_pipelines",
-        "full_reflections",
         "perf_overlay",
         "overlay_opacity",
         "frame_pacing",
@@ -2202,6 +2224,95 @@ pub const SETTINGS: &[Setting] = &[
         When::Now,
         Some("LARP_PAD_FIRST_PERSON"),
     ),
+    Setting {
+        key: "full_reflections",
+        page: Page::Picture,
+        label: "Full-detail reflections",
+        about: "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.",
+        target: Target::FullReflections,
+        choices: SWITCH,
+        when: When::Start("the title's quality table is changed at the start"),
+        env: Some("LARP_FULL_REFLECTIONS"),
+    },
+    Setting {
+        key: "overlay_mode",
+        page: Page::Picture,
+        label: "Performance overlay mode",
+        about: "Off, Mini, Simple or Full. Its key changes this too, and the next start remembers it.",
+        target: Target::OverlayMode,
+        choices: OVERLAY_MODES,
+        when: When::Now,
+        env: Some("LARP_PERF_OVERLAY"),
+    },
+    Setting {
+        key: "overlay_key",
+        page: Page::Picture,
+        label: "Performance overlay key",
+        about: "Goes through Off, Mini, Simple and Full. The key does nothing else then. Off: no key.",
+        target: Target::OverlayKey,
+        choices: OVERLAY_KEYS,
+        when: When::Now,
+        env: Some("LARP_OVERLAY_KEY"),
+    },
+    Setting {
+        key: "first_person_key",
+        page: Page::Picture,
+        label: "First-person key",
+        about: "Choose Off to free F7 for another action.",
+        target: Target::FirstPersonKey,
+        choices: &[c("f7", 0x76 as f64), c("off", 0.0)],
+        when: When::Now,
+        env: Some("LARP_FIRST_PERSON_KEY"),
+    },
+    Setting {
+        key: "first_person_prompt",
+        page: Page::Picture,
+        label: "1P/3P button prompt",
+        about: "The game's own prompt switches first and third person. Next start.",
+        target: Target::FirstPersonPrompt,
+        choices: SWITCH,
+        when: When::Start("the title's prompt is put in at the start"),
+        env: Some("LARP_FIRST_PERSON_PROMPT"),
+    },
+    ours(
+        "dolby_vision",
+        "Windows Dolby Vision compatibility",
+        "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.",
+        Ours::DolbyVision,
+        &[c("off", 0.0), c("auto", 2.0), c("on", 1.0)],
+        When::Start("the window's HDR is set up as it was chosen at the start"),
+        Some("LARP_DOLBY_VISION"),
+    ),
+    ours(
+        "camera_notice",
+        "Camera switch notice",
+        "Show First person or Third person when switching views with F7 or the controller shortcut.",
+        Ours::CameraNotice,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+];
+
+const OVERLAY_MODES: &[Choice] = &[c("off", 0.0), c("mini", 1.0), c("simple", 2.0), c("full", 3.0)];
+const OVERLAY_KEYS: &[Choice] = &[
+    c("f1", 0x70 as f64),
+    c("f2", 0x71 as f64),
+    c("f3", 0x72 as f64),
+    c("f4", 0x73 as f64),
+    c("f5", 0x74 as f64),
+    c("f6", 0x75 as f64),
+    c("f7", 0x76 as f64),
+    c("f8", 0x77 as f64),
+    c("f9", 0x78 as f64),
+    c("insert", 0x2d as f64),
+    c("home", 0x24 as f64),
+    c("end", 0x23 as f64),
+    c("pageup", 0x21 as f64),
+    c("pagedown", 0x22 as f64),
+    c("pause", 0x13 as f64),
+    c("scrolllock", 0x91 as f64),
+    c("off", 0.0),
 ];
 
 #[cfg(test)]

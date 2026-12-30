@@ -246,6 +246,16 @@ fn meant(of: &Setting, text: &str) -> Option<f64> {
             (_, [letter @ b'a'..=b'o']) => Some(f64::from(letter - b'a' + 1)),
             _ => None,
         },
+        Target::OverlayMode => match word.as_str() {
+            "off" | "false" | "no" => Some(0.0),
+            "mini" => Some(1.0),
+            "small" | "simple" => Some(2.0),
+            _ => Some(3.0),
+        },
+        Target::OverlayKey | Target::FirstPersonKey => match word.as_str() {
+            "0" | "none" => Some(0.0),
+            _ => choice(of, text).flatten().map(|i| of.choices[i].value),
+        },
         Target::DisplayMode => match word.as_str() {
             "windowed" | "window" | "0" => Some(0.0),
             "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => Some(1.0),
@@ -279,6 +289,9 @@ fn environment(of: &Setting) -> Option<f64> {
     let text = std::env::var(name).ok()?;
     if of.target == Target::PathTracing {
         return Some(crate::render::pt::boot_profile_mode() as u8 as f64);
+    }
+    if of.target == Target::OverlayMode && matches!(text.trim(), "" | "0" | "1") {
+        return None;
     }
     let value = meant(of, &text);
     if value.is_none() {
@@ -674,10 +687,13 @@ fn tell(o: &Opt) {
         Target::Sharpening => crate::render::sharpen::ask(value),
         Target::Sharpener => crate::render::sharpen::ask_kind(value.map_or(0, |v| v as u32)),
         Target::Ours(what) => tell_ours(what, value),
-        of @ (Target::PanelScale | Target::PanelOpacity | Target::PerfAlerts) => crate::panels::studio::settings_are(of, value),
+        of @ (Target::PanelScale | Target::PanelOpacity | Target::PerfAlerts | Target::OverlayMode | Target::OverlayKey | Target::FirstPersonKey) => {
+            crate::panels::studio::settings_are(of, value);
+        }
+        Target::FirstPersonPrompt => engine::first_person::offer(value == Some(1.0)),
         Target::BeerRr => crate::render::raw::ask(value == Some(1.0)),
         // Fields of the engine's settings go to it with them ([`applying`], [`changing`]); so does how far things are drawn. The figures have one side.
-        Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale | Target::PanelSide => {}
+        Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale | Target::PanelSide | Target::FullReflections => {}
     }
 }
 
@@ -717,7 +733,8 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         }
         Ours::HdrBrightness => crate::render::hdr::set_brightness(value.unwrap_or(1.0) as f32),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.unwrap_or(0.0) as f32),
-        Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
+        Ours::DolbyVision => crate::render::hdr::set_dolby_vision(value),
+        Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
     }
 }
 
@@ -909,7 +926,9 @@ pub(crate) fn first_person_session() {
         tell(o);
         on
     };
-    crate::panels::brief(if on { "First person" } else { "Third person" });
+    if wanted(Target::Ours(Ours::CameraNotice)) != Some(0.0) {
+        crate::panels::brief(if on { "First person" } else { "Third person" });
+    }
 }
 
 fn f7_pick(o: &mut Opt, on: bool) -> Result<(), &'static str> {
@@ -934,7 +953,9 @@ pub fn change_first_person() {
         tell(o);
         (s.path.clone(), o.def, on)
     };
-    crate::panels::brief(if on { "First person" } else { "Third person" });
+    if wanted(Target::Ours(Ours::CameraNotice)) != Some(0.0) {
+        crate::panels::brief(if on { "First person" } else { "Third person" });
+    }
     keep_later(path, def, on);
 }
 

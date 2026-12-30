@@ -194,10 +194,39 @@ pub struct LaunchOptions {
     /// The Debug tab's text ([`crate::debug_vars`]), one variable to a line (`LARP_*` or `RS_*` only).
     #[serde(default)]
     pub debug_vars: String,
+    /// Fast startup (`LARP_FAST_STARTUP`). On by default.
+    #[serde(default = "default_true")]
+    pub fast_startup: bool,
+    /// RDNA2 shadow fix (`LARP_RDNA2_BENT_CONES`, `LARP_RDNA2_NIGHT_SHADOWS`). On by default.
+    #[serde(default = "default_true")]
+    pub rdna2_shadow_fix: bool,
+    /// Which FG engine `dlssg_sm86.dll` uses when active (`LARP_DLSS_INT8_FG_ENGINE`): `"default"`, `"dlss"`, or `"xess"`.
+    #[serde(default = "default_str")]
+    pub dlss_int8_fg_engine: String,
+    /// Optional explicit frame cap (`LARP_FRAME_CAP`), `None` = follow settings.ini / off.
+    #[serde(default)]
+    pub frame_cap: Option<u32>,
+    /// Xbox impulse triggers (`LARP_IMPULSE_TRIGGERS`). On by default.
+    #[serde(default = "default_true")]
+    pub xbox_triggers: bool,
+    /// Controller menu chord toggle (`"off"` or `"on"`).
+    #[serde(default = "default_off")]
+    pub pad_menu: String,
+    /// Allow pre-release / dev launcher updates.
+    #[serde(default)]
+    pub allow_dev_updates: bool,
 }
 
 fn default_str() -> String {
     DEFAULT.into()
+}
+
+fn default_off() -> String {
+    "off".into()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_core_lock() -> bool {
@@ -344,6 +373,13 @@ impl Default for LaunchOptions {
             rr_force: false,
             rr_preset: DEFAULT.into(),
             debug_vars: String::new(),
+            fast_startup: true,
+            rdna2_shadow_fix: true,
+            dlss_int8_fg_engine: DEFAULT.into(),
+            frame_cap: None,
+            xbox_triggers: true,
+            pad_menu: "off".into(),
+            allow_dev_updates: false,
         }
     }
 }

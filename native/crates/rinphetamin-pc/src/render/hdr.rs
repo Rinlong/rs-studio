@@ -41,6 +41,28 @@ impl Mode {
 }
 
 static MODE: AtomicU8 = AtomicU8::new(Mode::Off as u8);
+/// Windows Dolby Vision compatibility mode (`0` off, `1` on, `2` auto).
+static DOLBY_VISION: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn set_dolby_vision(value: Option<f64>) {
+    let mode = match value {
+        Some(1.0) => 1,
+        Some(2.0) => 2,
+        _ => 0,
+    };
+    DOLBY_VISION.store(mode, Relaxed);
+}
+
+fn skip_hdr10_metadata() -> bool {
+    match DOLBY_VISION.load(Relaxed) {
+        1 => true,
+        2 => {
+            tracing::info!("HDR: Dolby Vision auto mode requested (omitting static HDR10 metadata requires Display Core API; keeping metadata)");
+            false
+        }
+        _ => false,
+    }
+}
 /// What the engine was told: the screen's darkest, its brightest, and that all over, in nits; none: an ordinary screen.
 static TOLD: OnceLock<Option<[f32; 3]>> = OnceLock::new();
 
@@ -145,11 +167,15 @@ pub(super) fn dress(swap: &IDXGISwapChain3, format: DXGI_FORMAT) -> bool {
             return false;
         }
         WINDOW.store(SHOWS, Relaxed);
-        let of = metadata(range);
-        let bytes = std::slice::from_raw_parts((&raw const of).cast::<u8>(), size_of_val(&of));
-        // (Without it the screen goes by what it is itself.)
-        if let Err(e) = swap.cast::<IDXGISwapChain4>().and_then(|swap| swap.SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, Some(bytes))) {
-            tracing::warn!("HDR: Windows is not told how bright the picture gets: {e}");
+        if skip_hdr10_metadata() {
+            tracing::info!("HDR: Dolby Vision compatibility on — omitting static HDR10 metadata");
+        } else {
+            let of = metadata(range);
+            let bytes = std::slice::from_raw_parts((&raw const of).cast::<u8>(), size_of_val(&of));
+            // (Without it the screen goes by what it is itself.)
+            if let Err(e) = swap.cast::<IDXGISwapChain4>().and_then(|swap| swap.SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, Some(bytes))) {
+                tracing::warn!("HDR: Windows is not told how bright the picture gets: {e}");
+            }
         }
     }
     tracing::info!("HDR: the window shows HDR10 (PQ, BT.2020), white of the interface at {} nits", white());
