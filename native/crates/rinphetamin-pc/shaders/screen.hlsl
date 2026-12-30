@@ -31,10 +31,21 @@ cbuffer C : register(b0) {
     float3 tint;
     // The brightest the screen gets, in nits. For RENODX.
     float peak_nits;
+    // R&S Color Studio (slots 21..59; total 60 DWORDs + 2 for root SRV = 62 <= 64).
+    float cs_exposure_ev, cs_contrast, cs_saturation;
+    float4 cs_tone;     // highlights, shadows, whites, blacks
+    float4 cs_color;    // temp, tint, vibrance, skin_protect
+    float4 cs_lift;     // lift.rgb, pivot
+    float4 cs_gamma;    // gamma.rgb, toe
+    float4 cs_gain;     // gain.rgb, shoulder
+    float4 cs_split_sh; // shadow_rgb, shadow_strength
+    float4 cs_split_hi; // highlight_rgb, highlight_strength
+    float4 cs_optics;   // split_balance, clarity, halation, vignette
+    float4 cs_fx;       // film_grain, wipe_pos, grain_seed, cs_strength
 };
 SamplerState stretch : register(s0);
 
-static const uint COVERED = 1, UNDER_IS_PLAIN = 2, OVER_IS_PLAIN = 4, UNDER_IS_BRIGHT = 8, OVER_IS_BRIGHT = 16, IN_LIGHT = 32, RENODX = 64;
+static const uint COVERED = 1, UNDER_IS_PLAIN = 2, OVER_IS_PLAIN = 4, UNDER_IS_BRIGHT = 8, OVER_IS_BRIGHT = 16, IN_LIGHT = 32, RENODX = 64, COLOR_STUDIO = 128;
 
 float4 corner(uint i : SV_VertexID) : SV_Position {
     return float4(float2(i & 1, i >> 1) * 4.0 - 1.0, 0.0, 1.0);
@@ -128,19 +139,131 @@ float3 mean(Texture2D<float4> picture, float2 p, bool bright) {
     return bright ? pq(sum) : pow(sum, 1.0 / 2.2);
 }
 
-// The picture's light in the manner of RenoDX: a little toe below middle grey, the highlights rolled off toward the screen's peak in luminance, so
-// that their hue stays, and only the very brightest going some way to white. Paper white stays where it is; the interface is laid over it afterwards.
-float3 renodx(float3 nits) {
-    float pw = max(white, 80.0);
-    float3 norm = max(nits, 0.0) / pw;
+// The picture's light in the manner of RenoDX, operating in normalized linear space (1.0 = paper white)
+// so presets & Color Studio grade BEFORE highlight roll-off with ZERO double PQ round-trip.
+float3 renodx_linear(float3 norm, float pw, float peak) {
+    norm = max(norm, 0.0);
     float yn = dot(norm, float3(0.2627, 0.6780, 0.0593));
-    float peak_ratio = max(peak_nits, pw * 2.0) / pw;
+    float peak_ratio = max(peak, pw * 2.0) / pw;
     float y_toe = yn < 0.18 ? 0.18 * pow(max(yn / 0.18, 0.0), 1.04) : yn;
     float y_out = y_toe <= 1.0 ? y_toe : 1.0 + (peak_ratio - 1.0) * (1.0 - exp(-(y_toe - 1.0) / max(peak_ratio - 1.0, 0.25)));
     float3 rgb_lum = norm * (y_out / max(yn, 1e-6));
     float blowout = smoothstep(peak_ratio * 0.7, peak_ratio * 1.15, yn) * 0.15;
-    float3 graded = lerp(rgb_lum, y_out.xxx, blowout);
-    return pq(clamp(graded, 0.0, peak_ratio) * pw);
+    return clamp(lerp(rgb_lum, y_out.xxx, blowout), 0.0, peak_ratio);
+}
+
+float3 decode_lin(float3 c, bool bright, float pw) {
+    return bright ? nits_of(c) / pw : pow(max(c, 0.0), 2.2);
+}
+
+float cs_hash(float2 p, float seed) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031 + seed * 0.0173);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z) - 0.5;
+}
+
+// Full Lightroom + DaVinci 3-Way + Split Toning + Filmic + Cinema Optics pass (linear space).
+float3 apply_color_studio(float3 lin, Texture2D<float4> picture, float2 at, float2 pic_size, bool bright, float pw) {
+    float3 w = bright ? float3(0.2627, 0.6780, 0.0593) : float3(0.2126, 0.7152, 0.0722);
+    float3 col = max(lin, 0.0);
+
+    // 1. Optional 4-tap local Clarity & warm Halation (zero cost when both are 0).
+    float clarity = cs_optics.y;
+    float halation = cs_optics.z;
+    if (abs(clarity) > 0.001 || halation > 0.001) {
+        int2 mx = int2(max(pic_size * by - 1.0, 0.0));
+        int2 c0 = int2(clamp(at * by, 0.0, float2(mx)));
+        int rad = halation > 0.001 ? 3 : 2;
+        float3 n0 = decode_lin(picture.Load(int3(clamp(c0 + int2(rad, 0), int2(0, 0), mx), 0)).rgb, bright, pw);
+        float3 n1 = decode_lin(picture.Load(int3(clamp(c0 + int2(-rad, 0), int2(0, 0), mx), 0)).rgb, bright, pw);
+        float3 n2 = decode_lin(picture.Load(int3(clamp(c0 + int2(0, rad), int2(0, 0), mx), 0)).rgb, bright, pw);
+        float3 n3 = decode_lin(picture.Load(int3(clamp(c0 + int2(0, -rad), int2(0, 0), mx), 0)).rgb, bright, pw);
+        float3 avg = (n0 + n1 + n2 + n3) * 0.25;
+        if (abs(clarity) > 0.001) {
+            float y = dot(col, w);
+            float mid = smoothstep(0.02, 0.22, y) * smoothstep(bright ? 2.5 : 1.05, bright ? 0.9 : 0.65, y);
+            col = max(col + (col - avg) * (clarity * 0.65 * mid), 0.0);
+        }
+        if (halation > 0.001) {
+            float hi = max(dot(avg, w) - (bright ? 0.85 : 0.68), 0.0);
+            col += float3(1.0, 0.34, 0.14) * (hi * halation * 0.45);
+        }
+    }
+
+    // 2. Exposure EV & White Balance (Temp / Tint)
+    if (abs(cs_exposure_ev) > 0.0005)
+        col *= exp2(cs_exposure_ev);
+    float temp = cs_color.x;
+    float tint_wb = cs_color.y;
+    if (abs(temp) > 0.0005 || abs(tint_wb) > 0.0005) {
+        float3 wb = float3(exp2(0.32 * temp + 0.12 * tint_wb), exp2(-0.14 * tint_wb), exp2(-0.32 * temp + 0.12 * tint_wb));
+        float g_wb = max(dot(wb, w), 1e-5);
+        col = max(col * (wb / g_wb), 0.0);
+    }
+
+    // 3. DaVinci 3-Way Wheels (Lift / Gamma / Gain)
+    float y_w = max(dot(col, w), 0.0);
+    float3 lift_off = cs_lift.xyz * smoothstep(0.65, 0.0, y_w);
+    col = max((col + lift_off) * cs_gain.xyz, 0.0);
+    float3 gm = max(1.0 - cs_gamma.xyz * 0.45, 0.35);
+    col = pow(max(col, 0.0), gm);
+
+    // 4. Lightroom Tone (Highlights / Shadows / Whites / Blacks)
+    float yt = max(dot(col, w), 1e-6);
+    float hi_mask = smoothstep(0.28, bright ? 1.4 : 0.95, yt);
+    float sh_mask = smoothstep(0.55, 0.0, yt);
+    float wh_mask = smoothstep(0.60, bright ? 1.8 : 1.0, yt);
+    float bk_mask = smoothstep(0.22, 0.0, yt);
+    float tone_delta = cs_tone.x * 0.35 * hi_mask + cs_tone.y * 0.35 * sh_mask + cs_tone.z * 0.25 * wh_mask + cs_tone.w * 0.18 * bk_mask;
+    col = max(col * exp2(tone_delta), 0.0);
+
+    // 5. Contrast & Filmic S-Curve (pivot, toe, shoulder)
+    float pivot = clamp(cs_lift.w, 0.05, 0.50);
+    float y1 = max(dot(col, w), 1e-6);
+    float c_pow = max(1.0 + cs_contrast * 0.55, 0.35);
+    float yc = pivot * pow(y1 / pivot, c_pow);
+    if (cs_gamma.w > 0.001 && yc < pivot) {
+        yc = pivot * pow(max(yc / pivot, 0.0), 1.0 + cs_gamma.w * 0.45);
+    }
+    if (cs_gain.w > 0.001 && !bright && yc > 0.65) {
+        float sp = max(0.38 - cs_gain.w * 0.24, 0.12);
+        yc = 0.65 + 0.35 * (1.0 - exp(-(yc - 0.65) / sp));
+    }
+    col *= yc / y1;
+
+    // 6. Split Toning (with balance)
+    float sh_s = cs_split_sh.w;
+    float hi_s = cs_split_hi.w;
+    if (sh_s > 0.001 || hi_s > 0.001) {
+        float ys = dot(col, w);
+        float bal = clamp(pivot + cs_optics.x * 0.25, 0.04, 0.85);
+        float w_sh = smoothstep(bal, 0.0, ys) * sh_s;
+        float w_hi = smoothstep(bal * 0.65, bright ? 1.5 : 1.0, ys) * hi_s;
+        col *= lerp(float3(1.0, 1.0, 1.0), cs_split_sh.xyz * 2.0, w_sh * 0.55);
+        col *= lerp(float3(1.0, 1.0, 1.0), cs_split_hi.xyz * 2.0, w_hi * 0.55);
+        col = max(col, 0.0);
+    }
+
+    // 7. Skin-protected Vibrance & Saturation
+    float y2 = max(dot(col, w), 0.0);
+    float mx_c = max(col.r, max(col.g, col.b));
+    float mn_c = min(col.r, min(col.g, col.b));
+    float ch = (mx_c - mn_c) / max(mx_c, 1e-5);
+    float skin = saturate((col.r - col.g) * 4.0) * saturate((col.g - col.b) * 4.0) * saturate(1.0 - abs(y2 - 0.35) * 1.6);
+    float vib_eff = cs_color.z * (1.0 - saturate(ch)) * (1.0 - cs_color.w * skin);
+    col = max(lerp(y2.xxx, col, max(1.0 + cs_saturation + vib_eff, 0.0)), 0.0);
+
+    // 8. Vignette & Film Grain
+    if (cs_optics.w > 0.001) {
+        float2 uv = (at / max(pic_size, 1.0)) * 2.0 - 1.0;
+        float v = smoothstep(0.60, 1.55, length(uv));
+        col *= 1.0 - v * cs_optics.w * 0.65;
+    }
+    if (cs_fx.x > 0.001) {
+        float g = cs_hash(at, cs_fx.z) * cs_fx.x * (bright ? 0.08 : 0.06);
+        col = max(col + g, 0.0);
+    }
+    return col;
 }
 
 // Built-in single-pass ReShade color grading (pure ALU, zero extra textures, applied before HUD composition).
@@ -264,28 +387,46 @@ float4 texel(float4 pixel : SV_Position) : SV_Target {
         c = brought(c, white);
     if (what & UNDER_IS_BRIGHT)
         c = back(c);
+    bool bright = white > 0.0;
+    float pw = max(white, 80.0);
     float3 more = times * tint;
     if (any(more != 1.0))
-        c.rgb = white > 0.0 ? pq(nits_of(c.rgb) * more) : pow(saturate(pow(max(c.rgb, 0.0), 2.2) * more), 1.0 / 2.2);
-    if (lift > 0.0 && !(white > 0.0)) {
+        c.rgb = bright ? pq(nits_of(c.rgb) * more) : pow(saturate(pow(max(c.rgb, 0.0), 2.2) * more), 1.0 / 2.2);
+    if (lift > 0.0 && !bright) {
         float dark = saturate(1.0 - 2.0 * max(c.r, max(c.g, c.b)));
         c.rgb += lift * dark * dark;
     }
-    if ((what & RENODX) != 0 && white > 0.0)
-        c.rgb = renodx(nits_of(c.rgb));
     uint grade = (what >> 8) & 15u;
     float grade_str = float((what >> 12) & 255u) * 0.01;
-    if (grade != 0u && grade_str > 0.0) {
-        bool bright = white > 0.0;
-        float pw = max(white, 80.0);
-        float3 orig_lin = bright ? nits_of(c.rgb) / pw : pow(max(c.rgb, 0.0), 2.2);
-        float3 graded_lin = apply_grade(orig_lin, grade, bright);
-        float3 out_lin = max(lerp(orig_lin, graded_lin, min(grade_str, 1.5)), 0.0);
+    bool do_preset = (grade != 0u && grade_str > 0.0);
+    bool do_studio = ((what & COLOR_STUDIO) != 0u && cs_fx.w > 0.001);
+    bool do_renodx = ((what & RENODX) != 0u && bright);
+    if (do_preset || do_studio || do_renodx) {
+        float3 orig_lin = decode_lin(c.rgb, bright, pw);
+        float3 work = orig_lin;
+        if (do_preset) {
+            float3 g_lin = apply_grade(work, grade, bright);
+            work = max(lerp(work, g_lin, min(grade_str, 1.5)), 0.0);
+        }
+        if (do_studio) {
+            float3 cs_lin = apply_color_studio(work, picture, at, size, bright, pw);
+            work = max(lerp(work, cs_lin, min(cs_fx.w, 1.5)), 0.0);
+            float wipe = cs_fx.y;
+            if (wipe > 0.001) {
+                float px = at.x / max(size.x, 1.0);
+                if (px < wipe)
+                    work = orig_lin;
+                else if (abs(at.x - wipe * size.x) < 1.25)
+                    work = bright ? float3(1.0, 1.0, 1.0) : float3(0.95, 0.95, 0.95);
+            }
+        }
+        if (do_renodx)
+            work = renodx_linear(work, pw, peak_nits);
         if (bright) {
             float peak_ratio = max(peak_nits, pw * 2.0) / pw;
-            c.rgb = pq(min(out_lin, peak_ratio) * pw);
+            c.rgb = pq(min(work, peak_ratio) * pw);
         } else {
-            c.rgb = pow(saturate(out_lin), 1.0 / 2.2);
+            c.rgb = pow(saturate(work), 1.0 / 2.2);
         }
     }
     if (what & COVERED) {

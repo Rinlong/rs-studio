@@ -7,6 +7,7 @@
 //!
 //! The file is the player's: a key is only ever replaced in its line, when the player changes it here. An environment variable that says the same
 //! wins over it.
+pub(crate) mod color_studio;
 mod controller;
 mod file;
 mod held;
@@ -506,6 +507,7 @@ pub fn load(path: PathBuf) {
     let [now, later] = [now, later].map(|some| some.into_iter().filter_map(|o| Some((o.def.key, o.text(o.value()?)))).collect::<Vec<_>>());
     crate::session::settings(&path, &now, &later, opts.len());
     opts.iter().for_each(tell);
+    color_studio::set_path(path.with_file_name("color_studio.json"));
     crate::render::generate::at_start();
     record_disk_stamp(&path);
     *state() = Some(State { path, unread, turned_off, opts, output: None, changed: Vec::new() });

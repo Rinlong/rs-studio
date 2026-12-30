@@ -4,6 +4,7 @@ mod audio;
 mod benchmark;
 mod bindings;
 mod budget;
+mod color_studio;
 mod config;
 mod cpu_profile;
 mod debug_vars;
@@ -1051,6 +1052,13 @@ fn main() {
             save_config,
             load_settings,
             save_settings,
+            color_studio::load_color_studio,
+            color_studio::save_color_studio,
+            color_studio::list_color_presets,
+            color_studio::save_color_preset,
+            color_studio::delete_color_preset,
+            color_studio::export_color_preset,
+            color_studio::import_color_preset,
             audio::audio_outputs,
             export_settings,
             ps5_pro_preset_values,

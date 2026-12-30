@@ -12,6 +12,8 @@ import { initLiquidGlass } from './liquid-glass'
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, translateDom, watchDom } from './i18n'
 import { playSignatureSplash } from './splash'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
+import { createColorStudio } from './color-studio'
+import './color-studio.css'
 import {
   advancedEngineFields,
   advancedGroup,
@@ -4541,6 +4543,19 @@ function renderAbout(): string {
       </div>`
 }
 
+const colorStudio = createColorStudio({
+  dataDir: () => config.paths.dataDir,
+  activePreset: () => settingValue('color_preset') || 'default',
+  onPresetSelected: preset => {
+    saveTitleSetting('color_preset', preset, 'Color Preset')
+    if (tab === 'Settings' && settingsTab === 'color') drawSettingsTabContent()
+  },
+  onNotice: (msg, isError) => setNotice(msg, isError),
+  onRedraw: () => {
+    if (tab === 'Settings' && settingsTab === 'color') drawSettingsTabContent()
+  },
+})
+
 function buildSettingsTabHtml(which: SettingsTab): string {
   if (which === 'debug') return debugTab.render()
 
@@ -4596,7 +4611,7 @@ function buildSettingsTabHtml(which: SettingsTab): string {
   }
 
   if (which === 'color') {
-    return renderColorPresetSection()
+    return colorStudio.render()
   }
 
   if (which === 'world') {
@@ -7906,6 +7921,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         drawMigrateModal()
       }
       break
+    case 'open-color-studio':
+      settingsTab = 'color'
+      selectTab('Settings')
+      break
     case 'open-vodka-migrate':
       migrateSource = 'vodka'
       vodkaCustomDir = null
@@ -8883,7 +8902,10 @@ async function installUpdate(): Promise<void> {
  * ============================================================================ */
 
 function wireEvents(): void {
-  if (app) settingsSearch.wire(app)
+  if (app) {
+    settingsSearch.wire(app)
+    colorStudio.wire(app)
+  }
   app.addEventListener('click', async event => {
     const target = event.target as HTMLElement
 
@@ -9756,6 +9778,9 @@ function mountShell(): void {
                       </div>
                       <button type="button" class="btn ps5-sec-pill" id="home-migrate-btn" data-action="open-migrate-modal">
                         ${icons.download}<span>Transfer Data &amp; Mods</span>
+                      </button>
+                      <button type="button" class="btn ps5-sec-pill" id="home-color-btn" data-action="open-color-studio">
+                        ${icons.palette}<span>Color Studio</span>
                       </button>
                       <div class="ps5-more-wrap">
                         <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>

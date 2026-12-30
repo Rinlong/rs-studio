@@ -417,7 +417,17 @@ fn drawn_on(gpu: &Gpu, pass: &mut Pass, canvas: Canvas, format: DXGI_FORMAT, whi
     }
 }
 
-const PLAIN: Wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: true, grade: 0, grade_strength: 1.0 };
+const PLAIN: Wanted = Wanted {
+    exposure: 0.0,
+    warmth: 0.0,
+    lift: 0.0,
+    scale: 1.0,
+    at_edge: false,
+    radar: true,
+    grade: 0,
+    grade_strength: 1.0,
+    color_studio: crate::settings::color_studio::ColorStudio::NEUTRAL,
+};
 
 /// The radar's corner gets smaller, larger or goes to the edge; the rest of the interface stays where it is.
 #[test]
@@ -1429,5 +1439,46 @@ fn reshade_color_presets_grade_scene_only_and_bypass_at_default() {
         let hdr_shot = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R10G10B10A2_UNORM, 150.0, &scene_tex, false, None);
         assert_ne!(at(&hdr_shot, 2, 2), at(&hdr_base, 2, 2), "grade {grade} should transform HDR10 scene pixels");
     }
+    assert_eq!(gpu.complaints(), Vec::<String>::new());
+}
+
+#[test]
+fn color_studio_grades_scene_respects_wipe_and_leaves_hud_untouched() {
+    use crate::settings::color_studio::ColorStudio;
+    let Some(gpu) = Gpu::get() else { return };
+    thread_local! {
+        static TEST_CS: std::cell::Cell<ColorStudio> = const { std::cell::Cell::new(ColorStudio::NEUTRAL) };
+    }
+    let mut pass = Pass::new(&gpu.device).unwrap();
+    pass.wanted = || Wanted { color_studio: TEST_CS.get(), ..PLAIN };
+    let textures = Textures::new(&gpu.device).unwrap();
+    let size = [32u32, 8];
+    let scene_tex = texture(&gpu, &textures, 0x9200, size, 28, |_, _| 0xff50_80b0);
+    let hud_tex = texture(&gpu, &textures, 0x9201, size, 28, |x, y| if x >= 24 && y >= 4 { 0xff22_a0e0 } else { 0 });
+
+    TEST_CS.set(ColorStudio::NEUTRAL);
+    let baseline = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &scene_tex, false, Some(&hud_tex));
+    let base_scene = at(&baseline, 4, 2);
+    let base_hud = at(&baseline, 28, 6);
+
+    let mut active = ColorStudio::NEUTRAL;
+    active.enabled = true;
+    active.exposure_ev = 0.8;
+    active.temp = 0.5;
+    active.contrast = 0.2;
+    active.wipe = 0.5;
+    TEST_CS.set(active);
+    let shot = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &scene_tex, false, Some(&hud_tex));
+    assert_eq!(at(&shot, 4, 2), base_scene, "left of wipe must remain ungraded");
+    assert_ne!(at(&shot, 24, 2), base_scene, "right of wipe must be graded");
+    assert_eq!(at(&shot, 28, 6), base_hud, "HUD overlay must never be tinted by Color Studio");
+
+    // HDR10 + linear RenoDX path stays valid and transforms pixels cleanly.
+    active.wipe = 0.0;
+    TEST_CS.set(ColorStudio::NEUTRAL);
+    let hdr_base = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R10G10B10A2_UNORM, 150.0, &scene_tex, false, None);
+    TEST_CS.set(active);
+    let hdr_shot = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R10G10B10A2_UNORM, 150.0, &scene_tex, false, None);
+    assert_ne!(at(&hdr_shot, 20, 2), at(&hdr_base, 20, 2));
     assert_eq!(gpu.complaints(), Vec::<String>::new());
 }

@@ -43,16 +43,18 @@ pub(super) const EFFECT_ROWS: usize = 2;
 
 pub(super) const PICTURE_PAGE: usize = 0;
 pub(super) const HDR_FX_PAGE: usize = 1;
-const UNTESTED_PAGE: usize = 2;
-pub(super) const CONTROLS_PAGE: usize = 3;
+/// Live Lightroom / DaVinci Color Studio controls.
+pub(super) const COLOR_PAGE: usize = 2;
+const UNTESTED_PAGE: usize = 3;
+pub(super) const CONTROLS_PAGE: usize = 4;
 /// The installed mods, to be looked at (`mods_page`).
-pub(super) const MODS_PAGE: usize = 4;
+pub(super) const MODS_PAGE: usize = 5;
 /// What R&S Studio's other way to run the game does not have.
-pub(super) const NATIVE_PAGE: usize = 5;
-pub(super) const PAGE_COUNT: usize = 6;
+pub(super) const NATIVE_PAGE: usize = 6;
+pub(super) const PAGE_COUNT: usize = 7;
 
 fn page_names() -> [&'static str; PAGE_COUNT] {
-    ["Picture", "HDR & FX", "Untested", "Controls", larp_core::i18n::text("menu.f10.mods.tab"), "Native"]
+    ["Picture", "HDR & FX", "Color", "Untested", "Controls", larp_core::i18n::text("menu.f10.mods.tab"), "Native"]
 }
 
 type Pick = Option<usize>;
@@ -386,6 +388,9 @@ impl Menu {
         if self.page == MODS_PAGE {
             return vec![""; 2 + self.mods.snapshot.as_ref().map_or(0, |s| s.mods.len())];
         }
+        if self.page == COLOR_PAGE {
+            return vec![""; super::color_page::count()];
+        }
         let mut rows: Vec<_> = on_page(self.page).iter().map(|o| o.def.key).collect();
         if self.page == NATIVE_PAGE {
             rows.push("exit_game");
@@ -502,6 +507,9 @@ impl Menu {
         }
         if self.page == MODS_PAGE {
             return self.act_on_mods(act);
+        }
+        if self.page == COLOR_PAGE {
+            return self.act_on_color(act);
         }
         let list = on_page(self.page);
         self.note = None;
@@ -648,6 +656,8 @@ impl Menu {
                 let to = self.top[self.page] + n;
                 if self.page == MODS_PAGE {
                     self.click_on_mods(to, right);
+                } else if self.page == COLOR_PAGE {
+                    self.color_click(to, right);
                 } else if to != self.cursor[self.page] {
                     self.leave();
                     (self.note, self.cursor[self.page]) = (None, to);
@@ -720,6 +730,7 @@ impl Menu {
         overlay::show(match self.page {
             CONTROLS_PAGE => self.controls_panel(),
             MODS_PAGE => self.mods_panel(),
+            COLOR_PAGE => self.color_panel(),
             _ => self.panel(self.raw_seen),
         });
     }

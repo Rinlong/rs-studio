@@ -1,0 +1,356 @@
+/* R&S Color Studio — Neo-Graphite Matte v2.0 (0px corners, zero blur/glow, Color Wheels 50%). */
+
+.cs-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cs-master {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #121215;
+  border: 1px solid #2c2c31;
+  border-top: 2px solid #f4f4f2;
+  border-radius: 0px;
+}
+
+.cs-master-left,
+.cs-master-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cs-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: #f4f4f2;
+  white-space: nowrap;
+}
+
+.cs-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #a6a6ae;
+}
+
+.cs-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #18181b;
+  border: 1px solid #42424a;
+  color: #f4f4f2;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 0px;
+}
+
+.cs-toggle.is-on {
+  background: #f4f4f2;
+  color: #0a0a0b;
+  border-color: #f4f4f2;
+}
+
+.cs-bar-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cs-section {
+  padding: 12px 14px;
+  background: #121215;
+  border: 1px solid #2c2c31;
+  border-radius: 0px;
+}
+
+.cs-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 8px;
+}
+
+.cs-section-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a6a6ae;
+}
+
+.cs-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cs-preset-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  background: #18181b;
+  border: 1px solid #2c2c31;
+  color: #f4f4f2;
+  cursor: pointer;
+  border-radius: 0px;
+}
+
+.cs-preset-card:hover {
+  border-color: #42424a;
+  background: #222227;
+}
+
+.cs-preset-card.is-active {
+  border-color: #f4f4f2;
+  border-bottom: 2px solid #f4f4f2;
+}
+
+.cs-preset-swatch {
+  display: block;
+  width: 100%;
+  height: 22px;
+}
+
+.cs-preset-meta {
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cs-preset-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4f4f2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-preset-desc {
+  font-size: 11px;
+  color: #85858f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-custom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #2c2c31;
+}
+
+.cs-custom-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #18181b;
+  border: 1px solid #2c2c31;
+  border-radius: 0px;
+}
+
+.cs-custom-chip button {
+  background: transparent;
+  border: 0;
+  color: #f4f4f2;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cs-custom-chip .cs-del {
+  color: #a6a6ae;
+  border-left: 1px solid #2c2c31;
+  padding: 4px 6px;
+}
+
+.cs-custom-chip .cs-del:hover {
+  color: #ef4444;
+}
+
+.cs-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+}
+
+.cs-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cs-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.cs-slider-label {
+  color: #a6a6ae;
+}
+
+.cs-slider-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #f4f4f2;
+}
+
+.cs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: #2c2c31;
+  border-radius: 0px;
+  outline: none;
+  cursor: pointer;
+}
+
+.cs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  background: #f4f4f2;
+  border: 1px solid #0a0a0b;
+  border-radius: 0px;
+  cursor: pointer;
+}
+
+.cs-wheels-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cs-wheel-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  background: #18181b;
+  border: 1px solid #2c2c31;
+  border-radius: 0px;
+}
+
+.cs-wheel-head {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4f4f2;
+}
+
+.cs-wheel {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 1px solid #42424a;
+  background:
+    radial-gradient(circle at center, #222227 0%, rgba(18, 18, 21, 0) 68%),
+    conic-gradient(#d9534f, #e5c158, #5cb85c, #4aa3df, #8b5cf6, #e0569a, #d9534f);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cs-wheel-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #f4f4f2;
+  border: 2px solid #0a0a0b;
+  pointer-events: none;
+}
+
+.cs-wheel-readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #a6a6ae;
+}
+
+.cs-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 220px;
+  gap: 14px;
+  align-items: start;
+}
+
+.cs-curve-box {
+  background: #0a0a0b;
+  border: 1px solid #2c2c31;
+  padding: 6px;
+  border-radius: 0px;
+}
+
+.cs-color-input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #42424a;
+  background: #18181b;
+  border-radius: 0px;
+  cursor: pointer;
+}
+
+.cs-optics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cs-save-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.cs-save-input {
+  width: 160px;
+  padding: 5px 8px;
+  background: #0a0a0b;
+  border: 1px solid #42424a;
+  color: #f4f4f2;
+  font-size: 12px;
+  border-radius: 0px;
+}
+
+@media (max-width: 980px) {
+  .cs-presets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cs-wheels-grid,
+  .cs-split-grid,
+  .cs-optics-grid,
+  .cs-sliders-grid,
+  .cs-bar-row {
+    grid-template-columns: 1fr;
+  }
+}

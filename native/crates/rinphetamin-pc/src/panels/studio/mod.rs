@@ -2,6 +2,7 @@
 //! `rinphetamin-overlay`, out of the sources of the other way to run the game, so that both look and behave the same.
 //!
 //! `LARP_F1_MENU=1` brings the imported menu instead, with its pages for the trainer and more (`docs/F1_MENU.md`).
+mod color_page;
 mod controls;
 mod menu;
 mod mods_page;

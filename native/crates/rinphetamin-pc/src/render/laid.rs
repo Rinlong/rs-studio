@@ -89,6 +89,8 @@ pub(super) struct Wanted {
     pub(super) grade: u32,
     /// Built-in ReShade color preset strength (`0.0..=1.5`).
     pub(super) grade_strength: f32,
+    /// Full Lightroom / DaVinci 3-Way Color Studio profile (`color_studio.json`).
+    pub(super) color_studio: crate::settings::color_studio::ColorStudio,
 }
 
 impl Wanted {
@@ -105,6 +107,7 @@ impl Wanted {
             radar: drew != 0 && frames::so_far() <= drew + LATELY,
             grade: GRADE.load(Relaxed).min(9),
             grade_strength: f32::from_bits(GRADE_STRENGTH.load(Relaxed)).clamp(0.0, 1.5),
+            color_studio: crate::settings::color_studio::current(),
         }
     }
 
@@ -146,7 +149,7 @@ mod tests {
     #[test]
     fn tint_preserves_neutral_luminance_in_both_colour_spaces() {
         for (bright, weights) in [(false, [0.2126, 0.7152, 0.0722]), (true, [0.2627, 0.678, 0.0593])] {
-            let tint = |warmth| Wanted { exposure: 0.0, warmth, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0 }.tint(bright);
+            let tint = |warmth| Wanted { exposure: 0.0, warmth, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0, color_studio: crate::settings::color_studio::ColorStudio::NEUTRAL }.tint(bright);
             assert_eq!(tint(0.0), [1.0; 3]);
             for warmth in [-1.0, -0.25, 0.25, 1.0] {
                 let rgb = tint(warmth);
@@ -159,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_radar_moves_only_if_it_is_there_and_somebody_wants_it() {
-        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar, grade: 0, grade_strength: 1.0 };
+        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar, grade: 0, grade_strength: 1.0, color_studio: crate::settings::color_studio::ColorStudio::NEUTRAL };
         let (own, usual, ultra) = ([3840, 2160], [2560, 1440], [3440, 1440]);
         assert_eq!(w(1.0, false, true).places(usual, own), [1.0, 0.0, 0.0]);
         assert_eq!(w(1.0, true, true).places(usual, own), [1.0, 0.0, 0.0], "the edges are the same");

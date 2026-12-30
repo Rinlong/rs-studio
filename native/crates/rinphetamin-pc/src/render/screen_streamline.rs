@@ -387,7 +387,7 @@ fn direct_hudless() -> bool {
 fn matches_window(desc: D3D12_RESOURCE_DESC, format: DXGI_FORMAT, size: [u32; 2], canvas: Canvas, wanted: Wanted) -> bool {
     matches!(format, DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM)
         && canvas.at == [0, 0] && canvas.picture == size && canvas.size == size
-        && wanted.exposure == 0.0 && wanted.warmth == 0.0 && wanted.lift == 0.0 && (wanted.grade == 0 || wanted.grade_strength <= 0.0)
+        && wanted.exposure == 0.0 && wanted.warmth == 0.0 && wanted.lift == 0.0 && (wanted.grade == 0 || wanted.grade_strength <= 0.0) && !wanted.color_studio.is_active()
         && desc.Format == format && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
         && desc.Width == u64::from(size[0]) && desc.Height == size[1]
         && desc.DepthOrArraySize == 1 && desc.MipLevels == 1 && desc.SampleDesc.Count == 1
@@ -906,13 +906,17 @@ mod tests {
     fn direct_tag_requires_the_same_native_sdr_picture() {
         let size = [1920, 1080];
         let canvas = Canvas { size, picture: size, at: [0; 2] };
-        let wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0 };
+        let wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0, color_studio: crate::settings::color_studio::ColorStudio::NEUTRAL };
         let format = DXGI_FORMAT_R8G8B8A8_UNORM;
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: 1920, Height: 1080, MipLevels: 1, DepthOrArraySize: 1,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Format: format, ..Default::default()
         };
         assert!(matches_window(desc, format, size, canvas, wanted));
+        let mut active_cs = wanted;
+        active_cs.color_studio.enabled = true;
+        active_cs.color_studio.contrast = 0.2;
+        assert!(!matches_window(desc, format, size, canvas, active_cs));
         for other in [DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R10G10B10A2_UNORM] {
             let resource = D3D12_RESOURCE_DESC { Format: other, ..desc };
             assert!(!matches_window(resource, format, size, canvas, wanted));
