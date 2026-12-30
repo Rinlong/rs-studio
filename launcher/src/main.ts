@@ -2250,7 +2250,12 @@ function renderFactsBarInner(): string {
   const vram = hardware?.vramBytes != null ? formatBytes(hardware.vramBytes) : ''
   const gpuLine = vram ? `${gpuShort} · ${vram}` : gpuShort
   const cpuRaw = hardware?.cpu?.name
-    ? hardware.cpu.name.replace(/\(R\)|\(TM\)|Processor|CPU|@.*/gi, '').replace(/\s+/g, ' ').trim()
+    ? hardware.cpu.name
+        .replace(/\(R\)|\(TM\)|Processor|CPU|@.*/gi, '')
+        .replace(/^\d+(?:st|nd|rd|th)\s+Gen\s+/i, '')
+        .replace(/\bIntel\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim()
     : ''
   const cpuThreads = hardware?.cpu?.logicalCores ? `${hardware.cpu.logicalCores}T` : ''
   const cpuShort = cpuRaw ? (cpuThreads ? `${cpuRaw.slice(0, 22)} · ${cpuThreads}` : cpuRaw.slice(0, 26)) : '—'
@@ -2469,23 +2474,34 @@ function syncEasyVramMeter(): void {
   const fill = el('easy-vram-bar')
   const text = el('easy-vram-text')
   const pill = el('easy-vram-pill')
-  if (!fill && !text && !pill) return
+  const ps5Fill = el('ps5-vram-bar')
+  const ps5Text = el('ps5-vram-label')
+  if (!fill && !text && !pill && !ps5Fill && !ps5Text) return
   const estMib = hardware?.estimatedVramMib
   const totalBytes = hardware?.vramBudgetBytes || hardware?.vramBytes || 0
   const budgetMib = totalBytes > 0 ? Math.round(totalBytes / 1048576) : 0
   if (estMib == null || budgetMib <= 0) {
     if (text) text.textContent = 'Calculating…'
     if (fill) fill.style.width = '0%'
+    if (ps5Text) ps5Text.textContent = 'Calculating…'
+    if (ps5Fill) ps5Fill.style.width = '0%'
     return
   }
   const pct = Math.max(4, Math.min(100, Math.round((estMib / budgetMib) * 100)))
   const tone = pct >= 95 ? 'bad' : pct >= 82 ? 'warn' : 'ok'
+  const label = `${(estMib / 1024).toFixed(1)} / ${(budgetMib / 1024).toFixed(1)} GiB`
   if (fill) {
     fill.style.width = `${pct}%`
     fill.className = `easy-vram-fill is-${tone}`
   }
   if (text) {
-    text.textContent = `${(estMib / 1024).toFixed(1)} / ${(budgetMib / 1024).toFixed(1)} GiB`
+    text.textContent = label
+  }
+  if (ps5Fill) {
+    ps5Fill.style.width = `${pct}%`
+  }
+  if (ps5Text) {
+    ps5Text.textContent = label
   }
   if (pill) {
     pill.className = `easy-vram-pill is-${tone}`
@@ -2887,7 +2903,7 @@ async function applyHardwareProfile(profileId: HardwareProfileCard['id']): Promi
     activeProfileId = reply.config.hardwareProfile || profileId
     const label = HARDWARE_PROFILES.find(p => p.id === profileId)?.name ?? profileId
     setNotice(`Applied hardware profile: ${label} (${reply.console}). Previous settings backed up.`)
-    void refreshEstimatedVram()
+    await refreshEstimatedVram()
     if (tab === 'Play') renderPane()
     else if (tab === 'Settings') drawSettingsTabContent()
   } catch (error) {
@@ -2958,9 +2974,9 @@ function renderPlayActivityCards(): string {
             <div class="ps5-acard-foot">
               <div class="ps5-bar-meta">
                 <span>Estimated VRAM / Windows Budget</span>
-                <span data-no-i18n>${vramLabel}</span>
+                <span id="ps5-vram-label" data-no-i18n>${vramLabel}</span>
               </div>
-              <div class="ps5-pbar"><i style="width:${vramPct}%"></i></div>
+              <div class="ps5-pbar"><i id="ps5-vram-bar" style="width:${vramPct}%"></i></div>
             </div>
           </div>
         </article>
@@ -9691,6 +9707,13 @@ function mountShell(): void {
             </span>
           </button>
 
+          <button type="button" class="ps5-tile is-color" id="side-color-btn" data-action="open-color-studio" title="Color Studio" aria-label="Color Studio">
+            <span class="ps5-tile-inner">
+              ${icons.palette}
+              <span class="ps5-tile-lbl">Color Studio</span>
+            </span>
+          </button>
+
           ${tileMeta
             .map(
               item => `
@@ -9802,12 +9825,10 @@ function mountShell(): void {
                       <button type="button" class="btn ps5-sec-pill" id="home-migrate-btn" data-action="open-migrate-modal">
                         ${icons.download}<span>Transfer Data &amp; Mods</span>
                       </button>
-                      <button type="button" class="btn ps5-sec-pill" id="home-color-btn" data-action="open-color-studio">
-                        ${icons.palette}<span>Color Studio</span>
-                      </button>
                       <div class="ps5-more-wrap">
                         <button type="button" class="ps5-more-btn" id="ps5-more-btn" data-action="toggle-more-menu" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options">•••</button>
                         <div class="ps5-more-menu" id="ps5-more-menu" role="menu" hidden>
+                          <button type="button" role="menuitem" data-action="open-color-studio">${icons.palette}<span>Color Studio</span></button>
                           <button type="button" class="ps5-pro-only" role="menuitem" data-action="oneclick-optimize-install">${icons.shieldCheck}<span>1-Click Optimize &amp; Core</span></button>
                           <button type="button" class="ps5-pro-only" role="menuitem" data-process="shaders">${icons.shaders}<span>Prepare Shaders</span></button>
                           <button type="button" class="ps5-pro-only" role="menuitem" data-action="shader-rebuild">${icons.shaders}<span>Rebuild Shaders</span></button>

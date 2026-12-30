@@ -741,8 +741,8 @@ impl MenuLayout {
 
             match &row.control {
                 RowControl::Toggle { .. } => {
-                    let sw_w = s(44.0);
-                    let sw_h = s(22.0).min(r.h - s(6.0));
+                    let sw_w = s(76.0);
+                    let sw_h = s(24.0).min(r.h - s(6.0));
                     let sw_rect = Rect::new(ctrl_x1 - sw_w, r.center_y() - sw_h * 0.5, sw_w, sw_h);
                     toggle_rects.push(Some(sw_rect));
                 }
@@ -934,11 +934,24 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     let mut canvas = Canvas::new(layout.canvas_w, layout.canvas_h);
     let s = layout.scale;
 
-    // Same quiet shell as F9: translucent midnight glass, the horizon beam
-    // on top and a hairline rim; hairlines mark the header and footer.
-    super::studio_perf::paint_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY);
-    canvas.fill_hline(layout.shell.x + 1.0, layout.header.bottom().round(), layout.shell.w - 2.0, 1.0, theme.divider);
-    canvas.fill_hline(layout.shell.x + 1.0, layout.footer.y.round(), layout.shell.w - 2.0, 1.0, theme.divider);
+    // Flat obsidian matte F10 shell matching rs-studio-overlays-kit.html (.f10-shell).
+    super::studio_perf::paint_boxed_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY, [50, 50, 58], true);
+    let inner_x = layout.shell.x + 1.0;
+    let inner_w = (layout.shell.w - 2.0).max(0.0);
+    let header_bot = layout.header.bottom().round();
+    let footer_top = layout.footer.y.round();
+    let beam_h = (2.0 * s).max(2.0);
+    // Header (#0A0A0B), body/inspector (#0D0D10), footer (#0A0A0B).
+    canvas.fill_rounded_rect(Rect::new(inner_x, layout.shell.y + beam_h, inner_w, (header_bot - layout.shell.y - beam_h).max(0.0)), 0.0, [10, 10, 11, 248]);
+    canvas.fill_rounded_rect(Rect::new(inner_x, header_bot, inner_w, (footer_top - header_bot).max(0.0)), 0.0, [13, 13, 16, 240]);
+    canvas.fill_rounded_rect(Rect::new(inner_x, footer_top, inner_w, (layout.shell.bottom() - 1.0 - footer_top).max(0.0)), 0.0, [10, 10, 11, 248]);
+    // Crisp 1px #2C2C31 section dividers.
+    canvas.fill_hline(inner_x, header_bot, inner_w, 1.0, [44, 44, 49, 255]);
+    canvas.fill_hline(inner_x, footer_top, inner_w, 1.0, [44, 44, 49, 255]);
+    let split_x = (layout.left_card.right() + (layout.right_inspector.x - layout.left_card.right()) * 0.5).round();
+    if split_x > layout.shell.x + 1.0 && split_x < layout.shell.right() - 1.0 {
+        canvas.fill_rounded_rect(Rect::new(split_x, header_bot, 1.0, (footer_top - header_bot).max(0.0)), 0.0, [44, 44, 49, 255]);
+    }
 
     let mut guard = BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some(BackdropCache {
@@ -1025,23 +1038,39 @@ fn paint_menu(model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) -> Can
 
 fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
-    let p = &theme.palette;
     let cy = layout.header.center_y() + 1.0 * s;
 
-    // Chrome R&S Studio script logo.
-    let logo_h = 40.0 * s;
+    // Chrome R&S Studio script logo + solid white [F10] tag.
+    let logo_h = 34.0 * s;
     let logo_w = logo_h * (RS_LOGO_W as f32 / RS_LOGO_H as f32);
     let logo_rect = Rect::new(layout.shell.x + 22.0 * s, cy - logo_h * 0.5, logo_w, logo_h);
     canvas.draw_premul_rgba_bilinear(logo_rect, RS_LOGO_W, RS_LOGO_H, rs_logo_pixels());
+    let f10_txt = "F10";
+    let (fw10, fh10) = Canvas::measure_text(FontStyle::Mono, 10.5 * s, f10_txt);
+    let f10_tag = Rect::new(logo_rect.right() + 10.0 * s, cy - 10.0 * s, fw10 + 12.0 * s, 20.0 * s);
+    canvas.fill_rounded_rect(f10_tag, 0.0, [244, 244, 242, 255]);
+    canvas.draw_text(
+        f10_tag.x + f10_tag.w * 0.5,
+        f10_tag.center_y() - fh10 * 0.5,
+        FontStyle::Mono,
+        10.5 * s,
+        [10, 10, 11, 255],
+        TextAlign::Center,
+        f10_txt,
+    );
 
-    // Text tabs: the active one in white over a slim horizon-gradient line.
-    let tab_font = 13.5 * s;
+    // Uppercase tabs: full-width 2px Sunset underline matching .f10-tab.is-active.
+    let tab_font = 12.0 * s;
     for (i, (name, &rect)) in model.tabs.iter().zip(&layout.tab_rects).enumerate() {
         let active = i == model.active_tab;
         let hovered = model.hovered_tab == Some(i) && !active;
-        let style = FontStyle::UiBold;
-        let fg = if active || hovered { p.fg } else { p.fg_muted };
-        let (tw, th) = Canvas::measure_text(style, tab_font, name);
+        let style = FontStyle::Display;
+        let upper = name.to_uppercase();
+        let fg = if active || hovered { [244, 244, 242] } else { [161, 161, 170] };
+        let (_, th) = Canvas::measure_text(style, tab_font, &upper);
+        if active {
+            canvas.fill_rounded_rect(rect, 0.0, [244, 244, 242, 10]);
+        }
         canvas.draw_text(
             rect.x + rect.w * 0.5,
             rect.center_y() - th * 0.5 - 1.0 * s,
@@ -1049,37 +1078,41 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
             tab_font,
             rgba(fg, 255),
             TextAlign::Center,
-            name,
+            &upper,
         );
         if active {
             let line_h = (2.0 * s).max(2.0);
-            let line = Rect::new(rect.x + (rect.w - tw) * 0.5, rect.bottom() - line_h, tw, line_h);
+            let line = Rect::new(rect.x, rect.bottom() - line_h, rect.w, line_h);
             canvas.fill_rounded_rect_stops_h(line, 0.0, &theme.horizon_stops);
         }
     }
 
-    // Live FPS and frame time on the right, as plain text.
-    let right = layout.shell.right() - 24.0 * s;
+    // Live FPS and frame time inside a sharp bordered #141418 telemetry chip.
+    let right = layout.shell.right() - 22.0 * s;
     match (model.telemetry.fps, model.telemetry.frame_ms) {
         (Some(fps), Some(ms)) => {
             let ms_txt = draw_text!("{ms:.1} ms");
-            let ms_font = 12.5 * s;
-            let (mw, mh) = Canvas::measure_text(FontStyle::Numeric, ms_font, &ms_txt);
-            canvas.draw_text(right, cy - mh * 0.5, FontStyle::Numeric, ms_font, rgba(p.fg_muted, 245), TextAlign::Right, &ms_txt);
-            let unit_font = 10.5 * s;
-            let (uw, uh) = Canvas::measure_text(FontStyle::UiBold, unit_font, "FPS");
-            let unit_x = right - mw - 14.0 * s - uw;
-            let unit_rgb = if theme.is_light { p.accent } else { theme.accent_primary };
             let fps_txt = draw_text!("{fps:.0}");
-            let fps_font = 20.0 * s;
-            let (_, fh) = Canvas::measure_text(FontStyle::Numeric, fps_font, &fps_txt);
-            let fps_y = cy - fh * 0.5;
-            canvas.draw_text(unit_x, fps_y + fh - uh - 3.0 * s, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
-            canvas.draw_text(unit_x - 5.0 * s, fps_y, FontStyle::Numeric, fps_font, rgba(p.fg, 255), TextAlign::Right, &fps_txt);
+            let (mw, mh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, &ms_txt);
+            let (uw, uh) = Canvas::measure_text(FontStyle::Mono, 10.0 * s, "FPS");
+            let (fw, fh) = Canvas::measure_text(FontStyle::Numeric, 18.0 * s, &fps_txt);
+            let chip_w = fw + 5.0 * s + uw + 12.0 * s + mw + 24.0 * s;
+            let chip_h = 30.0 * s;
+            let chip = Rect::new(right - chip_w, cy - chip_h * 0.5, chip_w, chip_h);
+            canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, 255]);
+            canvas.stroke_rounded_rect(chip, 0.0, 1.0, [42, 42, 50, 255]);
+            let fx = chip.x + 12.0 * s;
+            canvas.draw_text(fx, chip.center_y() - fh * 0.5, FontStyle::Numeric, 18.0 * s, [244, 244, 242, 255], TextAlign::Left, &fps_txt);
+            canvas.draw_text(fx + fw + 5.0 * s, chip.center_y() - uh * 0.5 + 2.0 * s, FontStyle::Mono, 10.0 * s, rgba(theme.accent_primary, 255), TextAlign::Left, "FPS");
+            canvas.draw_text(chip.right() - 12.0 * s, chip.center_y() - mh * 0.5, FontStyle::Mono, 11.5 * s, [161, 161, 170, 255], TextAlign::Right, &ms_txt);
         }
         _ => {
-            let (_, th) = Canvas::measure_text(FontStyle::UiSemi, 12.0 * s, "Settings");
-            canvas.draw_text(right, cy - th * 0.5, FontStyle::UiSemi, 12.0 * s, rgba(p.fg_muted, 240), TextAlign::Right, "Settings");
+            let lbl = "SETTINGS";
+            let (tw, th) = Canvas::measure_text(FontStyle::Mono, 11.0 * s, lbl);
+            let chip = Rect::new(right - tw - 20.0 * s, cy - 13.0 * s, tw + 20.0 * s, 26.0 * s);
+            canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, 255]);
+            canvas.stroke_rounded_rect(chip, 0.0, 1.0, [42, 42, 50, 255]);
+            canvas.draw_text(chip.x + chip.w * 0.5, chip.center_y() - th * 0.5, FontStyle::Mono, 11.0 * s, [161, 161, 170, 255], TextAlign::Center, lbl);
         }
     }
 }
@@ -1107,10 +1140,12 @@ fn paint_telemetry_ribbon(
         let (lw, lh) = Canvas::measure_text(FontStyle::UiSemi, font_lbl, "VRAM");
         let (vw, vh) = Canvas::measure_text(FontStyle::Numeric, font_val, &val_txt);
         let bar_w = 56.0 * s;
-        let pill_w = 12.0 * s + lw + 7.0 * s + vw + 10.0 * s + bar_w + 12.0 * s;
-        let rect = Rect::new(x - 12.0 * s, py, pill_w, pill_h);
+        let pill_w = 10.0 * s + lw + 6.0 * s + vw + 10.0 * s + bar_w + 10.0 * s;
+        let rect = Rect::new(x, py, pill_w, pill_h);
+        canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, 255]);
+        canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, 255]);
 
-        let mut cx = rect.x + 12.0 * s;
+        let mut cx = rect.x + 10.0 * s;
         canvas.draw_text(
             cx,
             rect.center_y() - lh * 0.5,
@@ -1216,18 +1251,19 @@ fn draw_status_chip(
     theme: &GlassTheme,
     tinted: bool,
 ) -> f32 {
-    let font = 12.0 * s;
-    let (tw, th) = Canvas::measure_text(FontStyle::Numeric, font, label);
-    let w = 12.0 * s + 6.0 * s + 7.0 * s + tw + 12.0 * s;
+    let font = 11.5 * s;
+    let (tw, th) = Canvas::measure_text(FontStyle::Mono, font, label);
+    let w = 9.0 * s + tw + 9.0 * s;
     let rect = Rect::new(x, y, w, h);
-    let _ = tinted;
-    let dot_x = rect.x + 12.0 * s;
-    canvas.fill_circle(dot_x, rect.center_y(), 3.0 * s, rgba(dot_rgb, 255));
-    let fg = theme.palette.fg;
+    let bg = if tinted { rgba(dot_rgb, 26) } else { [20, 20, 24, 255] };
+    let border = if tinted { rgba(dot_rgb, 110) } else { [42, 42, 50, 255] };
+    canvas.fill_rounded_rect(rect, 0.0, bg);
+    canvas.stroke_rounded_rect(rect, 0.0, 1.0, border);
+    let fg = if tinted && !theme.is_light { blend(theme.palette.fg, dot_rgb, 0.25) } else { theme.palette.fg };
     canvas.draw_text(
-        dot_x + 9.0 * s,
+        rect.x + 9.0 * s,
         rect.center_y() - th * 0.5,
-        FontStyle::Numeric,
+        FontStyle::Mono,
         font,
         rgba(fg, 255),
         TextAlign::Left,
@@ -1236,9 +1272,9 @@ fn draw_status_chip(
     w
 }
 
-fn draw_glass_card(canvas: &mut Canvas, rect: Rect, radius: f32, theme: &GlassTheme) {
-    use super::studio_perf::faded;
-    canvas.fill_rounded_rect(rect, radius, faded(theme.card_bottom, 0.45));
+fn draw_glass_card(canvas: &mut Canvas, rect: Rect, _radius: f32, _theme: &GlassTheme) {
+    canvas.fill_rounded_rect(rect, 0.0, [13, 13, 16, 225]);
+    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [34, 34, 40, 255]);
 }
 
 fn paint_settings_card(
@@ -1329,25 +1365,18 @@ fn paint_settings_card(
 
     // Setting rows.
     let label_font = 14.0 * s;
-    let val_font = 13.0 * s;
     let when_font = 11.0 * s;
     let mut slider_iter = layout.sliders.iter();
 
     for (i, (row, &rect)) in model.rows.iter().zip(&layout.row_rects).enumerate() {
-        let row_r = metrics::RADIUS_TILE * s;
+        canvas.fill_hline(rect.x, rect.bottom().round(), rect.w, 1.0, [23, 23, 28, 255]);
         if row.selected {
-            canvas.fill_rounded_rect(rect, 0.0, theme.row_sel_left);
-            // Sharp vertical Neo-Graphite active indicator bar.
-            let bar_w = 2.5 * s;
-            let bar_h = rect.h - 8.0 * s;
-            canvas.fill_rounded_rect_grad_v(
-                Rect::new(rect.x + 2.0 * s, rect.center_y() - bar_h * 0.5, bar_w, bar_h),
-                0.0,
-                theme.horizon_stops[0].1,
-                theme.horizon_stops[4].1,
-            );
+            canvas.fill_rounded_rect(rect, 0.0, [244, 244, 242, 17]);
+            // Full-height solid white 3px active indicator bar (.f10-row.is-selected::before).
+            let bar_w = (3.0 * s).max(2.0);
+            canvas.fill_rounded_rect(Rect::new(rect.x, rect.y, bar_w, rect.h), 0.0, [244, 244, 242, 255]);
         } else if row.hovered {
-            canvas.fill_rounded_rect(rect, row_r, theme.row_hover);
+            canvas.fill_rounded_rect(rect, 0.0, [244, 244, 242, 8]);
         }
 
         // Setting Label (left column).
@@ -1373,32 +1402,11 @@ fn paint_settings_card(
             RowControl::Toggle { on, is_default } => {
                 if let Some(sw_rect) = layout.toggle_rects.get(i).and_then(|o| *o) {
                     canvas.draw_pill_switch(sw_rect, *on, row.selected, theme);
-                    let state_txt = if *on {
-                        super::i18n_vi::tr_ui("ON")
-                    } else {
-                        super::i18n_vi::tr_ui("OFF")
-                    };
-                    let state_rgb = if *on {
-                        if theme.is_light { p.ok } else { p.fg }
-                    } else {
-                        p.fg_muted
-                    };
-                    let (stw, sth) = Canvas::measure_text(FontStyle::Numeric, 11.5 * s, state_txt);
-                    let st_x = sw_rect.x - 10.0 * s - stw;
-                    canvas.draw_text(
-                        st_x,
-                        rect.center_y() - sth * 0.5,
-                        FontStyle::Numeric,
-                        11.5 * s,
-                        rgba(state_rgb, 255),
-                        TextAlign::Left,
-                        state_txt,
-                    );
                     if *is_default {
                         let def_txt = super::i18n_vi::tr_ui("default");
                         let (_, dh) = Canvas::measure_text(FontStyle::Ui, 11.0 * s, def_txt);
                         canvas.draw_text(
-                            st_x - 8.0 * s,
+                            sw_rect.x - 10.0 * s,
                             rect.center_y() - dh * 0.5,
                             FontStyle::Ui,
                             11.0 * s,
@@ -1465,25 +1473,25 @@ fn paint_settings_card(
             }
             RowControl::SegmentedEdit { value } => {
                 let pill_h = 25.0 * s;
-                let max_w = (ctrl_x1 - ctrl_x0).max(80.0 * s);
-                let (vw, vh) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
-                let pill_w = (vw + 54.0 * s).clamp(112.0 * s, max_w);
+                let cell_w = 24.0 * s;
+                let max_w = (ctrl_x1 - ctrl_x0).max(96.0 * s);
+                let (vw, vh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, value);
+                let pill_w = (vw + cell_w * 2.0 + 24.0 * s).clamp(132.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect(
-                    pill,
-                    0.0,
-                    if theme.is_light { rgba(p.surface, 245) } else { rgba(p.surface, 245) },
-                );
-                canvas.stroke_rounded_rect(
-                    pill,
-                    0.0,
-                    1.0,
-                    if row.selected { theme.border_focus } else { theme.border_card },
-                );
-                let chev_size = 7.5 * s;
-                let chev_color = if row.selected { p.fg } else { p.fg_muted };
+                // .f10-segedit: #0E0E12 body, 1px #F4F4F2 border, square #1C1C22 < > cells.
+                canvas.fill_rounded_rect(pill, 0.0, [14, 14, 18, 255]);
+                let left_cell = Rect::new(pill.x, pill.y, cell_w, pill.h);
+                let right_cell = Rect::new(pill.right() - cell_w, pill.y, cell_w, pill.h);
+                canvas.fill_rounded_rect(left_cell, 0.0, [28, 28, 34, 255]);
+                canvas.fill_rounded_rect(right_cell, 0.0, [28, 28, 34, 255]);
+                let border = if row.selected { [244, 244, 242, 255] } else { [50, 50, 58, 255] };
+                canvas.stroke_rounded_rect(pill, 0.0, 1.0, border);
+                canvas.fill_rounded_rect(Rect::new(left_cell.right(), pill.y, 1.0, pill.h), 0.0, border);
+                canvas.fill_rounded_rect(Rect::new(right_cell.x, pill.y, 1.0, pill.h), 0.0, border);
+                let chev_size = 7.0 * s;
+                let chev_color = if row.selected { [244, 244, 242] } else { [161, 161, 170] };
                 canvas.draw_chevron(
-                    pill.x + 14.0 * s,
+                    left_cell.x + left_cell.w * 0.5,
                     pill.center_y(),
                     chev_size,
                     false,
@@ -1491,33 +1499,32 @@ fn paint_settings_card(
                     rgba(chev_color, 255),
                 );
                 canvas.draw_chevron(
-                    pill.right() - 14.0 * s,
+                    right_cell.x + right_cell.w * 0.5,
                     pill.center_y(),
                     chev_size,
                     true,
                     1.6 * s,
                     rgba(chev_color, 255),
                 );
-                let inner_max = (pill.w - 42.0 * s).max(16.0);
-                let (tw, _) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
-                if tw <= inner_max {
+                let inner_max = (pill.w - cell_w * 2.0 - 12.0 * s).max(16.0);
+                if vw <= inner_max {
                     canvas.draw_text(
                         pill.x + pill.w * 0.5,
                         pill.center_y() - vh * 0.5,
-                        FontStyle::UiBold,
-                        val_font,
-                        rgba(p.fg, 255),
+                        FontStyle::Mono,
+                        11.5 * s,
+                        [244, 244, 242, 255],
                         TextAlign::Center,
                         value,
                     );
                 } else {
                     canvas.draw_text_ellipsis(
-                        pill.x + 22.0 * s,
+                        left_cell.right() + 6.0 * s,
                         pill.center_y() - vh * 0.5,
                         inner_max,
-                        FontStyle::UiBold,
-                        val_font,
-                        rgba(p.fg, 255),
+                        FontStyle::Mono,
+                        11.5 * s,
+                        [244, 244, 242, 255],
                         value,
                     );
                 }
@@ -1526,15 +1533,14 @@ fn paint_settings_card(
                 let pill_h = 24.0 * s;
                 let pill_w = (ctrl_x1 - ctrl_x0).min(196.0 * s);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect(pill, 0.0, rgba(p.warn, 38));
-                canvas.stroke_rounded_rect(pill, 0.0, 1.0, rgba(p.warn, 140));
-                let (_, vh) = Canvas::measure_text(FontStyle::UiSemi, 12.0 * s, prompt);
+                canvas.fill_rounded_rect(pill, 0.0, [244, 244, 242, 255]);
+                let (_, vh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, prompt);
                 canvas.draw_text(
                     pill.x + pill.w * 0.5,
                     pill.center_y() - vh * 0.5,
-                    FontStyle::UiSemi,
-                    12.0 * s,
-                    rgba(p.warn, 255),
+                    FontStyle::Mono,
+                    11.5 * s,
+                    [10, 10, 11, 255],
                     TextAlign::Center,
                     prompt,
                 );
@@ -1542,50 +1548,52 @@ fn paint_settings_card(
             RowControl::EnvLocked { value } => {
                 let pill_h = 23.0 * s;
                 let max_w = (ctrl_x1 - ctrl_x0).max(60.0 * s);
-                let (vw, vh) = Canvas::measure_text(FontStyle::UiSemi, 12.5 * s, value);
-                let pill_w = (vw + 34.0 * s).min(max_w);
+                let (vw, vh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, value);
+                let pill_w = (vw + 22.0 * s).min(max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                let pill_r = metrics::RADIUS_INNER * s;
-                canvas.fill_rounded_rect(pill, pill_r, rgba(p.warn, if theme.is_light { 24 } else { 32 }));
-                canvas.fill_circle(pill.x + 11.0 * s, pill.center_y(), 2.8 * s, rgba(p.warn, 255));
+                canvas.fill_rounded_rect(pill, 0.0, rgba(p.warn, 28));
+                canvas.stroke_rounded_rect(pill, 0.0, 1.0, rgba(p.warn, 160));
                 canvas.draw_text_ellipsis(
-                    pill.x + 19.0 * s,
+                    pill.x + 10.0 * s,
                     pill.center_y() - vh * 0.5,
-                    (pill.w - 28.0 * s).max(10.0),
-                    FontStyle::UiSemi,
-                    12.5 * s,
+                    (pill.w - 18.0 * s).max(10.0),
+                    FontStyle::Mono,
+                    11.5 * s,
                     rgba(p.warn, 255),
                     value,
                 );
             }
             RowControl::Choice { value } => {
-                let pill_h = 23.0 * s;
+                let pill_h = 24.0 * s;
                 let max_w = (ctrl_x1 - ctrl_x0).max(60.0 * s);
-                let style = if row.selected { FontStyle::UiSemi } else { FontStyle::Ui };
-                let (vw, vh) = Canvas::measure_text(style, val_font, value);
-                let pill_w = (vw + 24.0 * s).clamp(58.0 * s, max_w);
+                let (vw, vh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, value);
+                let pill_w = (vw + 22.0 * s).clamp(64.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                if row.selected {
-                    canvas.fill_rounded_rect(pill, metrics::RADIUS_INNER * s, super::studio_perf::faded(theme.border_focus, 0.22));
-                }
-                let val_rgb = if row.selected { p.fg } else { blend(p.fg, p.fg_muted, 0.25) };
-                if vw <= pill.w - 18.0 * s {
+                canvas.fill_rounded_rect(pill, 0.0, [20, 20, 24, 255]);
+                canvas.stroke_rounded_rect(
+                    pill,
+                    0.0,
+                    1.0,
+                    if row.selected { [244, 244, 242, 255] } else { [50, 50, 58, 255] },
+                );
+                let val_rgb = if row.selected { [244, 244, 242] } else { [212, 212, 216] };
+                if vw <= pill.w - 16.0 * s {
                     canvas.draw_text(
                         pill.x + pill.w * 0.5,
                         pill.center_y() - vh * 0.5,
-                        style,
-                        val_font,
+                        FontStyle::Mono,
+                        11.5 * s,
                         rgba(val_rgb, 255),
                         TextAlign::Center,
                         value,
                     );
                 } else {
                     canvas.draw_text_ellipsis(
-                        pill.x + 10.0 * s,
+                        pill.x + 8.0 * s,
                         pill.center_y() - vh * 0.5,
-                        (pill.w - 18.0 * s).max(10.0),
-                        style,
-                        val_font,
+                        (pill.w - 16.0 * s).max(10.0),
+                        FontStyle::Mono,
+                        11.5 * s,
                         rgba(val_rgb, 255),
                         value,
                     );
@@ -1620,7 +1628,7 @@ fn paint_settings_card(
         }
     }
 
-    // Slim rounded scrollbar track + thumb when the page scrolls past VISIBLE_ROWS.
+    // Sharp 0px scrollbar track + thumb when the page scrolls past VISIBLE_ROWS.
     if model.total_items > VISIBLE_ROWS {
         let track_x = card.right() - 8.5 * s;
         let track_y = card.y + head_h + 10.0 * s;
@@ -1628,19 +1636,18 @@ fn paint_settings_card(
         let track_w = 3.5 * s;
         canvas.fill_rounded_rect(
             Rect::new(track_x, track_y, track_w, track_h),
-            track_w * 0.5,
-            theme.divider,
+            0.0,
+            [30, 30, 36, 255],
         );
         let visible_frac = (VISIBLE_ROWS as f32 / model.total_items as f32).clamp(0.14, 1.0);
         let thumb_h = (track_h * visible_frac).max(24.0 * s);
         let max_scroll = model.total_items.saturating_sub(VISIBLE_ROWS).max(1) as f32;
         let pos_frac = (model.scroll_top as f32 / max_scroll).clamp(0.0, 1.0);
         let thumb_y = track_y + (track_h - thumb_h) * pos_frac;
-        canvas.fill_rounded_rect_grad_v(
+        canvas.fill_rounded_rect(
             Rect::new(track_x, thumb_y, track_w, thumb_h),
-            track_w * 0.5,
-            rgba(theme.accent_primary, 220),
-            rgba(theme.accent_warm, 220),
+            0.0,
+            [113, 113, 122, 255],
         );
     }
 }
@@ -1730,9 +1737,10 @@ fn paint_inspector_card(
         return;
     };
 
-    // Option Title
-    let title_font = 18.0 * s;
-    let (_, th) = Canvas::measure_text(FontStyle::Display, title_font, &sel.label);
+    // Option Title (uppercase matching .insp-title)
+    let title_font = 17.5 * s;
+    let title_up = sel.label.to_uppercase();
+    let (_, th) = Canvas::measure_text(FontStyle::Display, title_font, &title_up);
     canvas.draw_text_ellipsis(
         card.x + pad_x,
         y,
@@ -1740,7 +1748,7 @@ fn paint_inspector_card(
         FontStyle::Display,
         title_font,
         rgba(p.fg, 255),
-        &sel.label,
+        &title_up,
     );
     y += th + 10.0 * s;
 
@@ -1822,7 +1830,7 @@ fn paint_inspector_card(
         y += line_h;
     }
 
-    // Apply-timing callout box anchored cleanly to bottom of Card 1.
+    // Apply-timing callout box anchored cleanly to bottom of Card 1 (sharp 0px + 3px left stripe).
     let eff_rect = Rect::new(
         card.x + pad_x,
         card.bottom() - 14.0 * s - effect_box_h,
@@ -1830,16 +1838,12 @@ fn paint_inspector_card(
         effect_box_h,
     );
     let eff_rgb = tone_rgb(model.effect_tone, theme);
+    canvas.fill_rounded_rect(eff_rect, 0.0, [20, 20, 24, 255]);
+    let eff_stripe = (3.0 * s).max(2.0);
     canvas.fill_rounded_rect(
-        eff_rect,
-        10.0 * s,
-        rgba(eff_rgb, if theme.is_light { 22 } else { 28 }),
-    );
-    // Left vertical tint accent inside effect callout.
-    canvas.fill_rounded_rect(
-        Rect::new(eff_rect.x + 1.0, eff_rect.y + 8.0 * s, 3.0 * s, eff_rect.h - 16.0 * s),
-        1.5 * s,
-        rgba(eff_rgb, 240),
+        Rect::new(eff_rect.x, eff_rect.y, eff_stripe, eff_rect.h),
+        0.0,
+        rgba(eff_rgb, 255),
     );
     let eff_text = if model.selected_effect.is_empty() {
         super::i18n_vi::tr_ui("Saved automatically to settings.ini.")
@@ -1896,9 +1900,9 @@ fn paint_advisor_card(
         adv_eye,
     );
 
-    // Compact severity chip on top-right of card.
-    let (bw, bh) = Canvas::measure_text(FontStyle::Numeric, 10.5 * s, badge);
-    let chip_w = bw + 22.0 * s;
+    // Sharp severity tag on top-right of card (0px + 1px semantic border).
+    let (bw, bh) = Canvas::measure_text(FontStyle::Mono, 10.0 * s, badge);
+    let chip_w = bw + 14.0 * s;
     let chip_h = 20.0 * s;
     let chip = Rect::new(
         card.right() - pad_x - chip_w,
@@ -1906,15 +1910,15 @@ fn paint_advisor_card(
         chip_w,
         chip_h,
     );
-    canvas.fill_rounded_rect(chip, chip_h * 0.5, rgba(lim_rgb, if theme.is_light { 26 } else { 38 }));
-    canvas.fill_circle(chip.x + 8.0 * s, chip.center_y(), 2.5 * s, rgba(lim_rgb, 255));
+    canvas.fill_rounded_rect(chip, 0.0, rgba(lim_rgb, 28));
+    canvas.stroke_rounded_rect(chip, 0.0, 1.0, rgba(lim_rgb, 180));
     canvas.draw_text(
-        chip.x + 15.0 * s,
+        chip.x + chip.w * 0.5,
         chip.center_y() - bh * 0.5,
-        FontStyle::Numeric,
-        10.5 * s,
+        FontStyle::Mono,
+        10.0 * s,
         rgba(if theme.is_light { p.fg } else { blend(p.fg, lim_rgb, 0.30) }, 255),
-        TextAlign::Left,
+        TextAlign::Center,
         badge,
     );
 
@@ -2043,12 +2047,10 @@ fn paint_status_card(
     let eye_font = 10.5 * s;
     let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, heading);
     if restart {
-        // A warning band behind the heading: the choice is saved, not running.
-        canvas.fill_rounded_rect(
-            Rect::new(card.x + pad_x - 6.0 * s, y - 3.0 * s, content_w + 12.0 * s, eh + 6.0 * s),
-            6.0 * s,
-            rgba(p.warn, if theme.is_light { 40 } else { 52 }),
-        );
+        // Sharp warning band with 3px amber left stripe: choice is saved, not running.
+        let band = Rect::new(card.x + pad_x - 6.0 * s, y - 3.0 * s, content_w + 12.0 * s, eh + 6.0 * s);
+        canvas.fill_rounded_rect(band, 0.0, rgba(p.warn, 36));
+        canvas.fill_rounded_rect(Rect::new(band.x, band.y, (3.0 * s).max(2.0), band.h), 0.0, rgba(p.warn, 255));
     }
     canvas.draw_text(
         card.x + pad_x,
@@ -2126,11 +2128,12 @@ fn draw_mini_tile(
     theme: &GlassTheme,
 ) {
     let p = &theme.palette;
-    canvas.fill_rounded_rect(rect, metrics::RADIUS_TILE * s, super::studio_perf::faded(theme.pill_rail_bg, 0.5));
+    canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, 255]);
+    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, 255]);
     canvas.draw_text(
         rect.x + 11.0 * s,
         rect.y + 5.0 * s,
-        FontStyle::UiBold,
+        FontStyle::Mono,
         9.0 * s,
         rgba(p.fg_subtle, 245),
         TextAlign::Left,
@@ -2140,8 +2143,8 @@ fn draw_mini_tile(
         rect.x + 11.0 * s,
         rect.y + 18.5 * s,
         (rect.w - 20.0 * s).max(12.0),
-        FontStyle::Numeric,
-        12.0 * s,
+        FontStyle::Mono,
+        11.5 * s,
         rgba(p.fg, 255),
         v,
     );
@@ -2195,13 +2198,15 @@ fn paint_footer(
             break;
         }
         let cap = Rect::new(x, cy - cap_h * 0.5, cap_w, cap_h);
-        canvas.fill_rounded_rect(cap, metrics::RADIUS_INNER * s, theme.keycap_bg);
+        // .keycap: sharp 0px #1C1C22 bg + 1px #3C3C44 border.
+        canvas.fill_rounded_rect(cap, 0.0, [28, 28, 34, 255]);
+        canvas.stroke_rounded_rect(cap, 0.0, 1.0, [60, 60, 68, 255]);
         canvas.draw_text(
             cap.x + cap.w * 0.5,
             cap.center_y() - kh * 0.5,
             FontStyle::Mono,
             key_font,
-            rgba(p.fg, 250),
+            [244, 244, 242, 255],
             TextAlign::Center,
             &hint.key,
         );

@@ -991,7 +991,7 @@ fn tune_graphics_for_vram_tier(values: &mut Values, profile_id: &str, tier: Vram
         VramTier::Gb12 => {
             // Benchmarked golden 12 GB profile (RTX 3080 Ti / RTX 4070 / 4070 SUPER class).
             if matches!(profile_id, "ps5_pro" | "ultra") {
-                values.insert("texture_streaming_quality".into(), "medium".into());
+                values.insert("texture_streaming_quality".into(), "high".into());
                 values.insert("bvh_quality".into(), "high".into());
                 values.insert("ped_max_texture_quality".into(), "high".into());
                 values.insert("ped_prop_max_texture_quality".into(), "high".into());
@@ -1449,7 +1449,13 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
     let low_vram_console = vram_bytes > 0 && vram_bytes < MID_8G_VRAM_MAX_BYTES;
     if id == "ps5_pro" {
         let mut v = ps5_pro_values_for(gpu);
-        v.insert("upscaler_sharpening".into(), "0.2".into());
+        let tier = VramTier::from_bytes(vram_bytes);
+        let sharp = if matches!(tier, VramTier::Gb12 | VramTier::Gb16 | VramTier::Gb24Plus) {
+            "0.4"
+        } else {
+            "0.2"
+        };
+        v.insert("upscaler_sharpening".into(), sharp.into());
         v.insert("upscaler_sharpener".into(), "rcas".into());
         return Ok((v, if low_vram_console { "series-s" } else { "series-x" }));
     }
@@ -1508,6 +1514,10 @@ pub(crate) fn hardware_profile_values_for(id: &str, gpu: Option<GpuPresetProfile
         }
     }
     let tier = VramTier::from_bytes(vram_bytes);
+    if id == "ultra" && matches!(tier, VramTier::Gb12 | VramTier::Gb16 | VramTier::Gb24Plus) {
+        values.insert("upscaler_sharpening".into(), "0.4".into());
+        values.insert("upscaler_sharpener".into(), "rcas".into());
+    }
     tune_graphics_for_vram_tier(&mut values, id, tier);
     Ok((values, console))
 }
@@ -2475,9 +2485,9 @@ mod tests {
             (VENDOR_NVIDIA, 0, "dlss", "off", "medium"),
             (VENDOR_NVIDIA, 10 << 30, "dlss", "off", "medium"),
             (VENDOR_NVIDIA, (11 << 30) - 1, "dlss", "off", "medium"),
-            (VENDOR_NVIDIA, 11 << 30, "dlss", "on", "medium"),
-            (VENDOR_NVIDIA, 12 << 30, "dlss", "on", "medium"),
-            (VENDOR_INTEL, (14 << 30) - 1, "xess", "off", "medium"),
+            (VENDOR_NVIDIA, 11 << 30, "dlss", "on", "high"),
+            (VENDOR_NVIDIA, 12 << 30, "dlss", "on", "high"),
+            (VENDOR_INTEL, (14 << 30) - 1, "xess", "off", "high"),
             (VENDOR_AMD, 14 << 30, "fsr", "off", "high"),
             (0xffff, 16 << 30, "fsr", "off", "high"),
         ] {
@@ -2872,7 +2882,8 @@ mod tests {
         assert_eq!(vals["ped_max_texture_quality"], "high");
         assert_eq!(vals["ped_prop_max_texture_quality"], "high");
         assert_eq!(vals["vehicle_max_texture_quality"], "high");
-        assert_eq!(vals["texture_streaming_quality"], "medium");
+        assert_eq!(vals["texture_streaming_quality"], "high");
+        assert_eq!(vals["upscaler_sharpening"], "0.4");
         assert_eq!(cfg.launch.stream_budget, Some(4608));
         assert_eq!(cfg.launch.card_budget, None);
         assert_eq!(cfg.launch.kept_mips_mb, Some(256));

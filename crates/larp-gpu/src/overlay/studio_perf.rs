@@ -954,33 +954,38 @@ pub(super) fn faded([r, g, b, a]: [u8; 4], factor: f32) -> [u8; 4] {
     [r, g, b, (f32::from(a) * factor).round().clamp(0.0, 255.0) as u8]
 }
 
-/// The shared R&S Studio shell: soft shadow, translucent midnight glass, a faint
-/// warm glow and the signature horizon beam on top. No outline.
-pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &GlassTheme, opacity: f32) {
+/// The shared R&S Studio shell: soft shadow, flat obsidian matte surface,
+/// crisp 1px `#2F2F37` border, and optional full-width 2px Sunset top beam.
+pub(super) fn paint_boxed_shell(
+    canvas: &mut Canvas,
+    shell: Rect,
+    s: f32,
+    theme: &GlassTheme,
+    opacity: f32,
+    border_rgb: [u8; 3],
+    beam: bool,
+) {
     let radius = 0.0;
     canvas.drop_shadow_rounded_rect(
         shell,
         radius,
-        8.0 * s,
-        2.0 * s,
+        10.0 * s,
+        3.0 * s,
         theme.shadow_rgb,
-        (theme.shadow_alpha * 0.55).min(0.40) * (opacity / GLASS_OPACITY).min(1.0),
+        (theme.shadow_alpha * 0.65).min(0.55) * (opacity / GLASS_OPACITY).min(1.0),
     );
-    match theme.shell_vice {
-        Some(stops) => {
-            let stops = stops.map(|(t, c)| (t, faded(c, opacity * (220.0 / 255.0))));
-            canvas.fill_rounded_rect_stops_angle(shell, radius, 165.0, &stops);
-        }
-        None => canvas.fill_rounded_rect_grad_v(
-            shell,
-            radius,
-            faded(theme.shell_top, opacity),
-            faded(theme.shell_bottom, opacity),
-        ),
+    let alpha = (opacity / GLASS_OPACITY * 242.0).round().clamp(190.0, 250.0) as u8;
+    canvas.fill_rounded_rect(shell, radius, [10, 10, 12, alpha]);
+    canvas.stroke_rounded_rect(shell, radius, 1.0, rgba(border_rgb, 255));
+    if beam {
+        let beam_h = (2.0 * s).max(2.0);
+        let top = Rect::new(shell.x, shell.y, shell.w, beam_h);
+        canvas.fill_rounded_rect_stops_h(top, 0.0, &theme.horizon_stops);
     }
-    let beam_h = (2.0 * s).max(2.0);
-    let beam = Rect::new(shell.x, shell.y, shell.w, beam_h);
-    canvas.fill_rounded_rect_stops_h(beam, 0.0, &theme.horizon_stops);
+}
+
+pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &GlassTheme, opacity: f32) {
+    paint_boxed_shell(canvas, shell, s, theme, opacity, [47, 47, 55], true);
 }
 
 fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
@@ -1285,12 +1290,14 @@ fn paint_graph(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gla
     let (top_ms, median_ms) = graph_scale_and_median(&snap.frame_times_ms);
     let guide = rgba(p.fg_subtle, if theme.is_light { 90 } else { 55 });
     let guides = [(16.667, guide), (33.333, guide)];
-    // Steady frames in the metric blue (or the theme's neon gradient);
-    // hitches brighten (amber on the neon line).
+    // Recessed #070709 graph well with crisp 1px #1E1E24 border (0px radius).
+    c.fill_rounded_rect(r, 0.0, [7, 7, 9, 255]);
+    c.stroke_rounded_rect(r, 0.0, 1.0, [30, 30, 36, 255]);
     let hitch = if theme.graph_stops.is_some() { theme.accent_warm } else { blend(theme.metric, p.fg, 0.55) };
+    let inner = Rect::new(r.x + 1.0, r.y + 1.0, (r.w - 2.0).max(1.0), (r.h - 2.0).max(1.0));
     c.draw_frametime_graph(
-        r,
-        2.0 * s,
+        inner,
+        0.0,
         &snap.frame_times_ms,
         GRAPH_SLOTS,
         top_ms,
@@ -1303,10 +1310,9 @@ fn paint_graph(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gla
         p.fg,
         theme.graph_stops.as_ref().map(|s| s.as_slice()),
     );
-    c.fill_hline(r.x, r.bottom().round(), r.w, 1.0, theme.divider);
     let lf = 8.5 * s;
     let label = draw_text!("{top_ms:.0} ms");
-    c.draw_text(r.right(), r.y, FontStyle::Numeric, lf, rgba(p.fg_subtle, 200), TextAlign::Right, &label);
+    c.draw_text(r.right() - 4.0 * s, r.y + 3.0 * s, FontStyle::Numeric, lf, rgba(p.fg_subtle, 210), TextAlign::Right, &label);
 }
 
 fn fps_of(ms: Option<f32>) -> DrawText {
@@ -1377,20 +1383,24 @@ fn tag_title(tag: &str) -> DrawText {
 
 fn paint_limiter(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &GlassTheme) {
     let p = &theme.palette;
-    let sev = severity_rgb(lim.severity, theme);
-    let radius = 8.0 * s;
-    c.fill_rounded_rect(r, radius, rgba(sev, if theme.is_light { 22 } else { 26 }));
+    let (sev, bg_a, text_tint) = match lim.severity {
+        LimiterSeverity::Danger => ([239, 68, 68], 36u8, [254, 202, 202]),
+        LimiterSeverity::Info => ([245, 158, 11], 30u8, [253, 230, 138]),
+    };
+    let _ = theme;
+    c.fill_rounded_rect(r, 0.0, rgba(sev, bg_a));
+    c.fill_hline(r.x, r.y, r.w, 1.0, [42, 42, 50, 255]);
+    let stripe_w = (3.0 * s).max(2.0);
+    c.fill_rounded_rect(Rect::new(r.x, r.y, stripe_w, r.h), 0.0, rgba(sev, 255));
 
-    let x = r.x + 11.0 * s;
+    let tx = r.x + stripe_w + 9.0 * s;
     let mut line = r.y + 13.0 * s;
-    c.fill_circle(x + 2.5 * s, line, 3.0 * s, rgba(sev, 255));
-    let tx = x + 12.0 * s;
     let max_w = (r.right() - 10.0 * s - tx).max(8.0);
     let title = lim.display_tag();
     let tf = 11.0 * s;
     let (tw, _) = Canvas::measure_text(FontStyle::UiBold, tf, &title);
     c.draw_text(tx, text_top(line, FontStyle::UiBold, tf, &title), FontStyle::UiBold, tf, rgba(p.fg, 255), TextAlign::Left, &title);
-    let head_rgb = rgba(blend(p.fg_muted, sev, 0.25), 245);
+    let head_rgb = rgba(text_tint, 245);
     if limiter_headline_inline(lim, r.w / s) {
         let hx = tx + tw + 8.0 * s;
         let hf = 10.5 * s;
@@ -1403,25 +1413,29 @@ fn paint_limiter(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &Gla
     for tip in tip_lines(lim) {
         line += 15.0 * s;
         let f = 10.0 * s;
-        c.draw_text_ellipsis(tx, text_top(line, FontStyle::Ui, f, tip), max_w, FontStyle::Ui, f, rgba(p.fg_muted, 235), tip);
+        c.draw_text_ellipsis(tx, text_top(line, FontStyle::Ui, f, tip), max_w, FontStyle::Ui, f, rgba(text_tint, 225), tip);
     }
 }
 
-fn paint_simple_alert(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &GlassTheme) {
-    let p = &theme.palette;
-    let sev = severity_rgb(lim.severity, theme);
-    c.fill_rounded_rect(r, 7.0 * s, rgba(sev, if theme.is_light { 22 } else { 28 }));
+fn paint_simple_alert(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, _theme: &GlassTheme) {
+    let (sev, bg_a, text_tint) = match lim.severity {
+        LimiterSeverity::Danger => ([239, 68, 68], 36u8, [254, 202, 202]),
+        LimiterSeverity::Info => ([245, 158, 11], 30u8, [253, 230, 138]),
+    };
+    c.fill_rounded_rect(r, 0.0, rgba(sev, bg_a));
+    c.fill_hline(r.x, r.y, r.w, 1.0, [42, 42, 50, 255]);
+    let stripe_w = (3.0 * s).max(2.0);
+    c.fill_rounded_rect(Rect::new(r.x, r.y, stripe_w, r.h), 0.0, rgba(sev, 255));
     let cy = r.center_y();
-    c.fill_circle(r.x + 10.0 * s, cy, 2.8 * s, rgba(sev, 255));
     let f = 10.0 * s;
     let text = draw_text!("{} \u{00B7} {}", lim.display_tag(), lim.headline);
     c.draw_text_ellipsis(
-        r.x + 19.0 * s,
+        r.x + stripe_w + 9.0 * s,
         text_top(cy, FontStyle::UiSemi, f, &text),
-        r.w - 27.0 * s,
+        r.w - stripe_w - 16.0 * s,
         FontStyle::UiSemi,
         f,
-        rgba(p.fg, 250),
+        rgba(text_tint, 255),
         &text,
     );
 }
@@ -1500,14 +1514,14 @@ fn paint_vram(c: &mut Canvas, r: Rect, s: f32, vram: &VramInfo, full: bool, them
             (frac, shade)
         })
         .collect();
-    let bar = Rect::new(r.x, r.y + 21.0 * s, r.w, (6.0 * s).max(4.0));
+    let bar = Rect::new(r.x, r.y + 21.0 * s, r.w, (8.0 * s).max(6.0));
     c.draw_segmented_bar(
         bar,
         &segments,
-        theme.meter_track,
+        [30, 30, 36, 255],
         [0, 0, 0, 0],
-        vram.target_mark_frac.map(|f| (f, rgba(p.fg, 170))),
-        vram.budget_mark_frac.map(|f| (f, rgba(p.danger, 235))),
+        vram.target_mark_frac.map(|f| (f, rgba(p.fg, 235))),
+        vram.budget_mark_frac.map(|f| (f, rgba(p.danger, 255))),
     );
 
     let top = bar.bottom() + 9.0 * s;
@@ -1519,8 +1533,8 @@ fn paint_vram(c: &mut Canvas, r: Rect, s: f32, vram: &VramInfo, full: bool, them
         let x = r.x + (i % 2) as f32 * (col_w + gap);
         let cy = top + row as f32 * 15.0 * s + 7.0 * s;
         let shade = shade_of(entry, i);
-        let sq = 6.0 * s;
-        c.fill_rounded_rect(Rect::new(x, cy - sq * 0.5, sq, sq), 1.5 * s, rgba(shade, 255));
+        let sq = 7.0 * s;
+        c.fill_rounded_rect(Rect::new(x, cy - sq * 0.5, sq, sq), 0.0, rgba(shade, 255));
         let warn = entry.is_no_pool && elevated;
         let name = if entry.is_no_pool { "Untracked" } else { entry.name };
         let value = draw_text!("{:.1}", gb(entry.bytes));
@@ -1849,7 +1863,8 @@ pub(crate) fn render_pipeline_progress_for_output(
     }
     .unwrap_or_else(|| {
         let mut c = Canvas::new(canvas_w, canvas_h);
-        paint_shell(&mut c, shell, scale, theme, GLASS_OPACITY);
+        // .pipe-bar: obsidian 0px + 1px #32323A border (no top Sunset beam).
+        paint_boxed_shell(&mut c, shell, scale, theme, GLASS_OPACITY, [50, 50, 58], false);
         let logo = draw_logo(&mut c, x - s(1.0), title_cy, s(15.0));
         let tx = logo.right() + s(9.0);
         c.fill_hline(tx - s(5.0), title_cy - s(5.0), 1.0, s(10.0), theme.divider);
@@ -1889,11 +1904,11 @@ pub(crate) fn render_pipeline_progress_for_output(
         &pct_txt,
     );
 
-    // 3. Slim bar: the R&S Studio horizon gradient over a quiet track.
-    let bar_h = s(4.0).max(3.0);
+    // 3. Sharp 3px Sunset bar over #26262E track (.pipe-track / .pipe-fill).
+    let bar_h = s(3.0).max(2.5);
     let bar = Rect::new(x, shell.y + s(11.0 + 16.0 + 8.0), w, bar_h);
     let bar_r = 0.0;
-    canvas.fill_rounded_rect(bar, bar_r, theme.meter_track);
+    canvas.fill_rounded_rect(bar, bar_r, [38, 38, 46, 255]);
     let fill_w = (w * prog.fraction).round();
     if fill_w >= 1.0 {
         canvas.push_clip(Rect::new(bar.x, bar.y - 1.0, fill_w.min(w), bar.h + 2.0));
@@ -2039,9 +2054,9 @@ pub(crate) fn render_alert_for_output(
     let hf = 9.0;
     let (title_w, _) = Canvas::measure_text(FontStyle::UiSemi, tf, &title);
     let detail_w = detail.as_deref().map_or(0.0, |d| Canvas::measure_text(FontStyle::Ui, df, d).0);
-    let hint_w = hint.as_deref().map_or(0.0, |h| Canvas::measure_text(FontStyle::Ui, hf, h).0 + 16.0);
-    let text_x = 14.0 + 12.0;
-    let logical_w = (text_x + title_w.max(detail_w) + hint_w + 14.0).clamp(160.0, 560.0).ceil();
+    let hint_w = hint.as_deref().map_or(0.0, |h| Canvas::measure_text(FontStyle::Mono, hf, h).0 + 24.0);
+    let text_x = 14.0;
+    let logical_w = (text_x + title_w.max(detail_w) + hint_w + 14.0).clamp(160.0, 620.0).ceil();
     let logical_h = if detail.is_some() { 46.0 } else { 28.0 };
     let (scale, inset) = compute_scale(logical_w, logical_h, out_w, out_h, dpi, client_height, 100)?;
     let s = |v: f32| v * scale;
@@ -2051,13 +2066,14 @@ pub(crate) fn render_alert_for_output(
     let canvas_w = ((shell.w + 2.0 * pad) as u32).min(out_w);
     let canvas_h = ((shell.h + 2.0 * pad) as u32).min(out_h);
     let mut c = Canvas::new(canvas_w, canvas_h);
-    paint_shell(&mut c, shell, scale, theme, GLASS_OPACITY);
+    // .f11-alert: sharp 0px obsidian + 1px #32323A border + 3px left semantic stripe (no top beam).
+    paint_boxed_shell(&mut c, shell, scale, theme, GLASS_OPACITY, [50, 50, 58], false);
+    let stripe_w = s(3.0).max(3.0);
+    c.fill_rounded_rect(Rect::new(shell.x, shell.y, stripe_w, shell.h), 0.0, rgba(accent, 255));
 
-    let x = shell.x + s(14.0);
-    let tx = shell.x + s(text_x);
+    let tx = shell.x + s(14.0);
     let right = shell.right() - s(14.0);
     let line1 = shell.y + if detail.is_some() { s(17.0) } else { shell.h * 0.5 };
-    c.fill_circle(x + s(3.0), line1, s(3.2), rgba(accent, 255));
     let hint_room = if detail.is_none() { s(hint_w) } else { 0.0 };
     c.draw_text_ellipsis(
         tx,
@@ -2073,22 +2089,49 @@ pub(crate) fn render_alert_for_output(
         c.draw_text_ellipsis(
             tx,
             text_top(line2, FontStyle::Ui, s(df), detail),
-            right - tx - s(hint_w),
+            right - tx - s(hint_w + 18.0),
             FontStyle::Ui,
             s(df),
             rgba(p.fg_muted, 240),
             detail,
         );
         if let Some(hint) = hint.as_deref() {
-            c.draw_text(
-                right,
-                text_top(line2, FontStyle::Ui, s(hf), hint),
-                FontStyle::Ui,
-                s(hf),
-                rgba(p.fg_subtle, 220),
-                TextAlign::Right,
-                hint,
-            );
+            // Solid white [F11] dismiss chip + muted suffix when present.
+            let (key, rest) = if let Some(after) = hint.strip_prefix("F11") {
+                ("F11", after.trim())
+            } else {
+                ("", hint)
+            };
+            let mut rx = right;
+            if !rest.is_empty() {
+                let (rw, _) = Canvas::measure_text(FontStyle::Mono, s(hf), rest);
+                c.draw_text(
+                    rx,
+                    text_top(line2, FontStyle::Mono, s(hf), rest),
+                    FontStyle::Mono,
+                    s(hf),
+                    rgba(p.fg_muted, 235),
+                    TextAlign::Right,
+                    rest,
+                );
+                rx -= rw + s(6.0);
+            }
+            if !key.is_empty() {
+                let (kw, _) = Canvas::measure_text(FontStyle::Mono, s(hf), key);
+                let chip_w = kw + s(10.0);
+                let chip_h = s(16.0);
+                let chip = Rect::new(rx - chip_w, line2 - chip_h * 0.5, chip_w, chip_h);
+                c.fill_rounded_rect(chip, 0.0, [244, 244, 242, 255]);
+                c.draw_text(
+                    chip.x + chip.w * 0.5,
+                    text_top(chip.center_y(), FontStyle::Mono, s(hf), key),
+                    FontStyle::Mono,
+                    s(hf),
+                    [10, 10, 11, 255],
+                    TextAlign::Center,
+                    key,
+                );
+            }
         }
     }
     Some((c, inset))

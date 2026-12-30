@@ -278,6 +278,11 @@ impl Show {
         self.glass(&mut c, card, &pose);
 
         c.push_clip(card);
+        // Sharp #141418 icon frame matching rs-studio-overlays-kit.html (.trophy-icon).
+        let box_side = 52.0 * s;
+        let icon_box = Rect::new(card.x + 20.0 * s, card.center_y() - box_side * 0.5, box_side, box_side);
+        c.fill_rounded_rect(icon_box, 0.0, [20, 20, 24, 255]);
+        c.stroke_rounded_rect(icon_box, 0.0, s.max(1.0), [44, 44, 52, 255]);
         let left = card.x + (CLOSED_W + 4.0 + pose.text_right) * s;
         place(&mut c, &self.text, [left, card.y], 1.0, pose.text, None);
         let half = [self.chip.width as f32 * 0.5, self.chip.height as f32 * 0.5];
@@ -285,10 +290,10 @@ impl Show {
         place(&mut c, &self.chip, [middle[0] - half[0] * pose.chip_size, middle[1] - half[1] * pose.chip_size], pose.chip_size, pose.chip, None);
         c.pop_clip();
 
-        // (The cup and its light may stand out of the card.)
+        // Crisp trophy icon centered inside the 52x52 framed box (no soft halo).
         let middle = [card.x + 46.0 * s, card.y + 45.0 * s];
         let around = |of: &Canvas, down: f32| [middle[0] - of.width as f32 * 0.5 * pose.cup_size, middle[1] + down - of.height as f32 * 0.5 * pose.cup_size];
-        place(&mut c, &self.glow, around(&self.glow, 4.0 * s), pose.cup_size, 0.6, None);
+        let _ = &self.glow;
         place(&mut c, &self.cup, around(&self.cup, 0.0), pose.cup_size, 1.0, pose.shine);
         let sparks: &[[f32; 4]] = if self.rich {
             &[[76.0, 24.0, 9.0, 0.62], [18.0, 38.0, 6.5, 0.74], [84.0, 64.0, 5.5, 0.86], [28.0, 78.0, 7.0, 1.0], [64.0, 12.0, 6.0, 1.12]]
@@ -308,29 +313,14 @@ impl Show {
         ([c.width, c.height], c.pixels)
     }
 
-    /// The card: the launcher's evening sky, two lights in it, the horizon
-    /// line along its top, a fine edge, and the light that runs over it.
+    /// Sharp obsidian card with a 1px #34343C border and an animated 2px
+    /// bottom accent bar (Sunset for standard, #F59E0B gold for rich trophies).
     fn glass(&self, c: &mut Canvas, card: Rect, pose: &Pose) {
         let (s, th) = (self.s, self.theme);
-        const OPACITY: f32 = 0.93;
-        let sky: [(f32, [f32; 3]); 3] = match th.shell_vice {
-            Some(stops) => stops.map(|(at, [r, g, b, _])| (at, [r, g, b].map(f32::from))),
-            None => {
-                let [top, bottom] = [th.shell_top, th.shell_bottom].map(|[r, g, b, _]| [r, g, b].map(f32::from));
-                [(0.0, top), (0.55, mix(top, bottom, 0.55)), (1.0, bottom)]
-            }
-        };
-        let near = if self.rich { th.accent_warm } else { th.accent_primary }.map(f32::from);
-        let far = th.accent_warm.map(f32::from);
-        let edge = [th.border_outer[0], th.border_outer[1], th.border_outer[2]].map(f32::from);
-        let lights = if th.is_light { 0.4 } else { 1.0 };
-        let (dx, dy) = (165f32.to_radians().sin(), -165f32.to_radians().cos());
-        let half = (card.w * dx + card.h * dy) * 0.5;
-        let [mx, my] = [card.x + card.w * 0.5, card.center_y()];
-        let glow = |x: f32, y: f32, rx: f32, ry: f32| {
-            let far = (x / rx).powi(2) + (y / ry).powi(2);
-            if far < 1.0 { (1.0 - far).powi(2) } else { 0.0 }
-        };
+        const OPACITY: f32 = 0.96;
+        let base = [10.0, 10.0, 11.0];
+        let edge = [52.0, 52.0, 60.0];
+        let gold = [245.0, 158.0, 11.0];
         let thick = s.max(1.0);
         let from = [card.x, card.y].map(|v| v.floor().max(0.0) as u32);
         let to = [(card.right().ceil().max(0.0) as u32).min(c.width), (card.bottom().ceil().max(0.0) as u32).min(c.height)];
@@ -343,26 +333,24 @@ impl Show {
                     continue;
                 }
                 let [ix, iy] = [px - card.x, py - card.y];
-                let t = (((px - mx) * dx + (py - my) * dy + half) / (2.0 * half)).clamp(0.0, 1.0);
-                let mut rgb = if t < sky[1].0 {
-                    mix(sky[0].1, sky[1].1, t / sky[1].0)
-                } else {
-                    mix(sky[1].1, sky[2].1, (t - sky[1].0) / (1.0 - sky[1].0))
-                };
-                rgb = mix(rgb, near, lights * 0.34 * glow(ix - 46.0 * s, iy - 36.0 * s, 130.0 * s, 78.0 * s));
-                rgb = mix(rgb, far, lights * 0.24 * glow(ix - 0.96 * card.w, iy - 1.08 * card.h, 190.0 * s, 80.0 * s));
+                let mut rgb = base;
                 if let Some(run) = pose.sweep {
                     let at = (-60.0 + run * (self.full_w + 120.0)) * s;
                     let off = (ix - at + (iy - 0.5 * card.h) * 0.32).abs() / (36.0 * s);
-                    rgb = mix(rgb, [255.0; 3], 0.14 * (1.0 - off).max(0.0));
+                    rgb = mix(rgb, [255.0; 3], 0.12 * (1.0 - off).max(0.0));
                 }
-                rgb = mix(rgb, edge, f32::from(th.border_outer[3]) / 255.0 * (thick + 0.5 + out).clamp(0.0, 1.0));
+                rgb = mix(rgb, edge, (thick + 0.5 + out).clamp(0.0, 1.0));
                 let mut covers = OPACITY;
-                // (The line grows from the left, its colours with it.)
-                let line = (2.5 * s - iy + 0.5).clamp(0.0, 1.0);
+                // Animated 2px bottom bar (Sunset standard / #F59E0B gold rich).
+                let dist_bottom = card.h - iy;
+                let line = (2.5 * s - dist_bottom + 0.5).clamp(0.0, 1.0);
                 let long = card.w * pose.line;
                 if line > 0.0 && ix < long {
-                    let [r, g, b, a] = stop_at(&th.horizon_stops, ix / long);
+                    let [r, g, b, a] = if self.rich {
+                        [gold[0], gold[1], gold[2], 1.0]
+                    } else {
+                        stop_at(&th.horizon_stops, ix / long)
+                    };
                     let a = a * line * (long - ix).min(1.0);
                     rgb = mix(rgb, [r, g, b], a);
                     covers += (1.0 - covers) * a;
@@ -412,36 +400,29 @@ fn text(notice: &Notice, wide: f32, s: f32, theme: &GlassTheme) -> Canvas {
     c
 }
 
-/// What it is worth, in the launcher's lit edge of blue, pink and gold.
-fn chip(notice: &Notice, s: f32, theme: &GlassTheme) -> Canvas {
-    const NUMBER: f32 = 16.5;
-    const UNIT: f32 = 12.0;
-    let (number_w, number_h) = Canvas::measure_text(FontStyle::Display, NUMBER * s, &notice.worth);
-    let (unit_w, unit_h) = Canvas::measure_text(FontStyle::Display, UNIT * s, &notice.unit);
-    let between = if notice.unit.is_empty() { 0.0 } else { 4.0 * s };
-    let width = (number_w + between + unit_w + 27.0 * s).max(CHIP_H * s).ceil();
+/// Solid sharp Gamerscore block matching rs-studio-overlays-kit.html (.trophy-score):
+/// #F4F4F2 white for standard trophies, #F59E0B gold for rich trophies, #0A0A0B text.
+fn chip(notice: &Notice, s: f32, _theme: &GlassTheme) -> Canvas {
+    const NUMBER: f32 = 14.5;
+    const UNIT: f32 = 11.5;
+    let (number_w, number_h) = Canvas::measure_text(FontStyle::Mono, NUMBER * s, &notice.worth);
+    let (unit_w, unit_h) = Canvas::measure_text(FontStyle::Mono, UNIT * s, &notice.unit);
+    let between = if notice.unit.is_empty() { 0.0 } else { 3.5 * s };
+    let width = (number_w + between + unit_w + 20.0 * s).max(CHIP_H * s).ceil();
     let mut c = Canvas::new(width as u32, (CHIP_H * s).ceil() as u32);
     let whole = Rect::new(0.0, 0.0, width, CHIP_H * s);
-    let edge = theme.graph_stops.unwrap_or([
-        (0.0, rgba(theme.accent_cool, 255)),
-        (0.55, rgba(theme.accent_primary, 255)),
-        (1.0, rgba(theme.accent_warm, 255)),
-    ]);
-    c.fill_rounded_rect_stops_angle(whole, 11.0 * s, 120.0, &edge);
-    let e = 1.6 * s;
-    let inner = Rect::new(e, e, whole.w - 2.0 * e, whole.h - 2.0 * e);
-    let [r, g, b, _] = theme.shell_vice.map_or(theme.shell_top, |sky| sky[0].1);
-    // (A golden one lets more of the edge's light through.)
-    c.fill_rounded_rect(inner, 11.0 * s - e, [r, g, b, if notice.rich { 190 } else { 238 }]);
+    let bg = if notice.rich { [245, 158, 11, 255] } else { [244, 244, 242, 255] };
+    let fg = [10, 10, 11, 255];
+    c.fill_rounded_rect(whole, 0.0, bg);
     let left = (width - number_w - between - unit_w) * 0.5;
     let middle = CHIP_H * s * 0.5;
-    c.draw_text(left, middle - number_h * 0.5, FontStyle::Display, NUMBER * s, rgba(theme.palette.fg, 255), TextAlign::Left, &notice.worth);
+    c.draw_text(left, middle - number_h * 0.5, FontStyle::Mono, NUMBER * s, fg, TextAlign::Left, &notice.worth);
     c.draw_text(
         left + number_w + between,
-        middle - unit_h * 0.5 + 1.2 * s,
-        FontStyle::Display,
+        middle - unit_h * 0.5 + 0.8 * s,
+        FontStyle::Mono,
         UNIT * s,
-        rgba(theme.accent_warm, 255),
+        fg,
         TextAlign::Left,
         &notice.unit,
     );

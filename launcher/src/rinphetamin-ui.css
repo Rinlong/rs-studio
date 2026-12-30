@@ -8519,15 +8519,18 @@ html[data-game-running="true"] :is(.top-tab-glass, .studio-shell .seg-glass-thum
 /* Home Hero Grid & Full PC Hardware HUD */
 .rs-graphite-shell .ps5-hub-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(350px, 430px);
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 420px);
   align-items: end;
-  gap: 28px;
+  gap: 24px;
   padding-bottom: 12px;
+}
+.rs-graphite-shell .ps5-hub-left {
+  min-width: 0;
 }
 .rs-graphite-shell .ps5-cta-row {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 6px;
 }

@@ -1022,7 +1022,7 @@ impl Canvas {
         }
     }
 
-    /// Sharp square toggle switch (`on` / `off`).
+    /// Dual-cell `[OFF | ON]` / `[TẮT | BẬT]` switch matching rs-studio-overlays-kit.html (.f10-switch).
     pub(crate) fn draw_pill_switch(
         &mut self,
         rect: Rect,
@@ -1030,56 +1030,74 @@ impl Canvas {
         focused: bool,
         theme: &GlassTheme,
     ) {
-        let r = 0.0;
+        let half_w = (rect.w * 0.5).floor();
+        let off_rect = Rect::new(rect.x, rect.y, half_w, rect.h);
+        let on_rect = Rect::new(rect.x + half_w, rect.y, rect.w - half_w, rect.h);
+        let off_lbl = super::i18n_vi::tr_ui("OFF");
+        let on_lbl = super::i18n_vi::tr_ui("ON");
+        let font = (rect.h * 0.44).clamp(8.5, 11.5);
+
+        self.fill_rounded_rect(rect, 0.0, [10, 10, 12, 255]);
         if on {
-            self.fill_rounded_rect(
-                rect,
-                r,
-                [theme.toggle_on_start[0], theme.toggle_on_start[1], theme.toggle_on_start[2], 255],
-            );
-            let border = if focused { [255, 255, 255, 255] } else { [244, 244, 242, 200] };
-            self.stroke_rounded_rect(rect, r, 1.0, border);
+            self.fill_rounded_rect(on_rect, 0.0, [244, 244, 242, 255]);
         } else {
-            self.fill_rounded_rect(rect, r, theme.toggle_off_bg);
-            let border = if focused { theme.border_focus } else { theme.border_card };
-            self.stroke_rounded_rect(rect, r, 1.0, border);
+            self.fill_rounded_rect(off_rect, 0.0, [38, 38, 46, 255]);
         }
-        let pad = (rect.h * 0.14).max(2.0);
-        let side = (rect.h - pad * 2.0).max(4.0);
-        let knob_x = if on { rect.right() - pad - side } else { rect.x + pad };
-        let thumb_rgb = if on {
-            theme.toggle_thumb
-        } else {
-            blend(theme.palette.fg_muted, theme.palette.fg, if focused { 0.7 } else { 0.35 })
-        };
-        self.fill_rounded_rect(Rect::new(knob_x, rect.y + pad, side, side), 0.0, [thumb_rgb[0], thumb_rgb[1], thumb_rgb[2], 255]);
+        let border = if focused { [244, 244, 242, 255] } else { theme.border_card };
+        self.stroke_rounded_rect(rect, 0.0, 1.0, border);
+        self.fill_rounded_rect(Rect::new(rect.x + half_w, rect.y, 1.0, rect.h), 0.0, border);
+
+        let off_fg = if on { [82, 82, 91, 255] } else { [244, 244, 242, 255] };
+        let on_fg = if on { [10, 10, 11, 255] } else { [82, 82, 91, 255] };
+        let (_, oh) = Self::measure_text(FontStyle::Mono, font, off_lbl);
+        let (_, nh) = Self::measure_text(FontStyle::Mono, font, on_lbl);
+        self.draw_text(
+            off_rect.x + off_rect.w * 0.5,
+            off_rect.center_y() - oh * 0.5,
+            FontStyle::Mono,
+            font,
+            off_fg,
+            TextAlign::Center,
+            off_lbl,
+        );
+        self.draw_text(
+            on_rect.x + on_rect.w * 0.5,
+            on_rect.center_y() - nh * 0.5,
+            FontStyle::Mono,
+            font,
+            on_fg,
+            TextAlign::Center,
+            on_lbl,
+        );
     }
 
-    /// Flat square slider track and thumb (no glow ring).
+    /// Flat 3px slider track and sharp 10x14 vertical thumb matching rs-studio-overlays-kit.html.
     pub(crate) fn draw_slider(
         &mut self,
         track: Rect,
         fraction: f32,
         focused: bool,
-        theme: &GlassTheme,
+        _theme: &GlassTheme,
     ) {
         let frac = fraction.clamp(0.0, 1.0);
-        let r = 0.0;
-        self.fill_rounded_rect(track, r, theme.slider_track);
-        let fill_w = (track.w * frac).max(if frac > 0.0 { 2.0 } else { 0.0 });
+        let th = track.h.min(3.5).max(2.5);
+        let rail = Rect::new(track.x, track.center_y() - th * 0.5, track.w, th);
+        self.fill_rounded_rect(rail, 0.0, [44, 44, 49, 255]);
+        let fill_w = (rail.w * frac).max(if frac > 0.0 { 2.0 } else { 0.0 });
         if fill_w > 0.5 {
             self.fill_rounded_rect(
-                Rect::new(track.x, track.y, fill_w.min(track.w), track.h),
+                Rect::new(rail.x, rail.y, fill_w.min(rail.w), rail.h),
                 0.0,
-                [theme.slider_fill_start[0], theme.slider_fill_start[1], theme.slider_fill_start[2], 255],
+                [244, 244, 242, 255],
             );
         }
-        let tx = track.x + track.w * frac;
-        let ty = track.center_y();
-        let side = (track.h * 2.1).max(10.0);
-        let thumb = Rect::new(tx - side * 0.5, ty - side * 0.5, side, side);
+        let tx = rail.x + rail.w * frac;
+        let ty = rail.center_y();
+        let tw = (th * 3.2).clamp(8.0, 13.0);
+        let thumb_h = (th * 4.5).clamp(12.0, 18.0);
+        let thumb = Rect::new(tx - tw * 0.5, ty - thumb_h * 0.5, tw, thumb_h);
         self.fill_rounded_rect(thumb, 0.0, [244, 244, 242, 255]);
-        let ring = if focused { [255, 255, 255, 255] } else { [66, 66, 74, 255] };
+        let ring = if focused { [255, 255, 255, 255] } else { [10, 10, 11, 255] };
         self.stroke_rounded_rect(thumb, 0.0, 1.0, ring);
     }
 

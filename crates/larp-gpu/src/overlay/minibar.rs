@@ -25,11 +25,16 @@ const BETWEEN: f32 = 4.0;
 const MOST_WIDE: f32 = 0.60;
 
 /// Always dark, whatever the theme: it lies over bright skies too.
-const GROUND: [u8; 3] = [9, 10, 16];
-const VALUE: [u8; 4] = [246, 247, 252, 255];
-const LABEL: [u8; 4] = [168, 178, 202, 255];
-const DANGER: [u8; 4] = [255, 112, 112, 255];
-const LINE: [u8; 4] = [255, 255, 255, 60];
+const GROUND: [u8; 3] = [10, 10, 11];
+const VALUE: [u8; 4] = [244, 244, 242, 255];
+const LABEL: [u8; 4] = [133, 133, 143, 255];
+const DANGER: [u8; 4] = [254, 202, 202, 255];
+const DANGER_BG: [u8; 4] = [239, 68, 68, 56];
+const LINE: [u8; 4] = [35, 35, 41, 255];
+const BORDER: [u8; 4] = [44, 44, 49, 255];
+const FPS_BG: [u8; 4] = [244, 244, 242, 255];
+const FPS_LABEL: [u8; 4] = [63, 63, 70, 255];
+const FPS_VALUE: [u8; 4] = [10, 10, 11, 255];
 const HALO: [u8; 4] = [0, 0, 0, 200];
 
 fn set_off(name: &str) -> bool {
@@ -199,38 +204,53 @@ pub(super) fn render(
 
 fn paint(items: &[Item], [w, h]: [f32; 2], s: f32, theme: &GlassTheme) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
-    // The opacity of F9's settings, a little stronger than the panel's glass: there is little around these letters.
+    // Sharp Neo-Graphite obsidian strip matching rs-studio-overlays-kit.html.
     let [r, g, b] = GROUND;
-    let covers = (super::panel_opacity() * 1.1 * 255.0).round().clamp(0.0, 255.0) as u8;
+    let covers = (super::panel_opacity() * 1.15 * 255.0).round().clamp(215.0, 255.0) as u8;
     c.fill_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, [r, g, b, covers]);
     let [ar, ag, ab] = if theme.is_light { [0x7d, 0xd3, 0xfc] } else { theme.accent_primary };
     let one = s.round().max(1.0);
     let mut x = PAD * s;
     for (i, item) in items.iter().enumerate() {
-        if i > 0 {
-            x += AROUND * s;
-            let line = Rect::new(x.round(), (h * 0.26).round(), one, (h * 0.48).round());
-            c.fill_rounded_rect(line, 0.0, LINE);
-            x += AROUND * s;
-        }
         let [label, value] = widths(item, s);
-        let mut put = |x: f32, style: FontStyle, size: f32, text: &str, colour: [u8; 4]| {
+        let cell_x0 = if i == 0 { 0.0 } else { (x + AROUND * s).round() };
+        if i > 0 {
+            x += AROUND * s * 2.0;
+        }
+        let cell_x1 = if i + 1 == items.len() { w } else { (x + label + value + AROUND * s).round() };
+        let cell_rect = Rect::new(cell_x0, 0.0, (cell_x1 - cell_x0).max(0.0), h);
+        let is_fps = i == 0 && item.label == "FPS";
+        if is_fps {
+            c.fill_rounded_rect(cell_rect, 0.0, FPS_BG);
+        } else if item.tone == Tone::Danger {
+            c.fill_rounded_rect(cell_rect, 0.0, DANGER_BG);
+        }
+        if i > 0 {
+            c.fill_rounded_rect(Rect::new(cell_x0, 0.0, one, h), 0.0, LINE);
+        }
+        let mut put = |x: f32, style: FontStyle, size: f32, text: &str, colour: [u8; 4], halo: bool| {
             let y = ((h - Canvas::measure_text(style, size, text).1) * 0.5).round();
-            // (A dark edge, for when the player wants the ground faint.)
-            c.draw_text(x.round() + one, y + one, style, size, HALO, TextAlign::Left, text);
+            if halo {
+                c.draw_text(x.round() + one, y + one, style, size, HALO, TextAlign::Left, text);
+            }
             c.draw_text(x.round(), y, style, size, colour, TextAlign::Left, text);
         };
         if !item.label.is_empty() {
-            put(x, FontStyle::UiBold, LABEL_FONT * s, item.label, LABEL);
+            put(x, FontStyle::UiBold, LABEL_FONT * s, item.label, if is_fps { FPS_LABEL } else { LABEL }, !is_fps);
         }
-        let colour = match item.tone {
-            Tone::Plain => VALUE,
-            Tone::Accent => [ar, ag, ab, 255],
-            Tone::Danger => DANGER,
+        let colour = if is_fps {
+            FPS_VALUE
+        } else {
+            match item.tone {
+                Tone::Plain => VALUE,
+                Tone::Accent => [ar, ag, ab, 255],
+                Tone::Danger => DANGER,
+            }
         };
-        put(x + label, FontStyle::Numeric, FONT * s, &item.value, colour);
+        put(x + label, FontStyle::Numeric, FONT * s, &item.value, colour, !is_fps);
         x += label + value;
     }
+    c.stroke_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, one, BORDER);
     c
 }
 
