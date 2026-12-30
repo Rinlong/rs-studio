@@ -118,6 +118,7 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 static RUN: OnceLock<Mutex<Run>> = OnceLock::new();
 static DIRECT_LEGACY: AtomicBool = AtomicBool::new(true);
 static CLOSED: AtomicBool = AtomicBool::new(false);
+static FORCED: AtomicBool = AtomicBool::new(false);
 
 struct Run {
     _owner: File,
@@ -300,6 +301,11 @@ pub fn ask(on: Option<bool>) {
         EPOCH.store(0, Relaxed);
         ACTIVE_SCALE.store(0, Relaxed);
     }
+}
+
+/// Bypass VRAM pressure guardrails when the player explicitly selects `force on`.
+pub fn ask_force(on: bool) {
+    FORCED.store(on, Relaxed);
 }
 
 pub fn asked() -> bool {
@@ -1860,7 +1866,7 @@ pub(crate) fn present(
     let mut presenter = held(&STATE);
     let frame = crate::frame::current();
     let running = presenter.state.is_some();
-    if guardrails() && presenter.memory_blocked(
+    if guardrails() && !FORCED.load(Relaxed) && presenter.memory_blocked(
         running,
         frame,
         crate::cardmem::pressure_level(),
@@ -2041,7 +2047,7 @@ fn make(host: &Host, s: &mut State, made: Made, format: DXGI_FORMAT, evidence: &
         s.retire_made();
         s.reap();
         if !fits {
-            return if guardrails() {
+            return if guardrails() && !FORCED.load(Relaxed) {
                 pause(MEMORY)
             } else {
                 give_up("Insufficient local GPU memory for Neural Rendering".into())

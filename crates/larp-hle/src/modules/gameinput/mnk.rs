@@ -1175,7 +1175,11 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         let target_btn = BUTTONS.iter().find(|(name, _)| name.eq_ignore_ascii_case(out)).map(|(_, bit)| *bit);
         let target_axis = AXES.iter().position(|s| s.eq_ignore_ascii_case(out));
         if !target_is_sprint && target_btn.is_none() && target_axis.is_none() {
-            tracing::warn!(line = i + 1, key = out, "bindings.ini: ignoring unknown key");
+            if matches!(out, "GasRiseMs" | "AircraftRollLeft" | "AircraftRollRight" | "AircraftFire") {
+                tracing::debug!(line = i + 1, key = out, "bindings.ini: ignoring native-only key on Classic");
+            } else {
+                tracing::warn!(line = i + 1, key = out, "bindings.ini: ignoring unknown key");
+            }
             continue;
         }
         has_actions = true;

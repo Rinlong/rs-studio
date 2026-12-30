@@ -1340,4 +1340,6 @@ export default {
   "Upscaler": "Nâng độ phân giải",
   "Preset PS5 Pro": "Preset PS5 Pro",
   "Ung ho R&S Studio": "Ủng hộ R&S Studio",
+  "OptiScaler XeFG multiplier controls 2×–6× when enabled.": "Hệ số nhân OptiScaler XeFG điều khiển mức 2×–6× khi đang bật.",
+  "Optimize heavy RT/Upscale (1-click)": "Tối ưu RT/Upscale nặng (1-click)",
 }

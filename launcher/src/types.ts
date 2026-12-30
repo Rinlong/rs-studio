@@ -580,3 +580,19 @@ export interface VodkaImportReport {
   importedSections: string[]
   config: Config
 }
+
+export interface OptiScalerStatus {
+  enabled: boolean
+  multiplier: number
+  ready: boolean
+  missingRuntimes: string[]
+  blockedByFile: string | null
+  backupExists: boolean
+  activeDir: string
+}
+
+export interface OptimizeHeavyRtReply {
+  values: Values
+  config: Config
+  changes: string[]
+}

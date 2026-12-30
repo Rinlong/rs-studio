@@ -280,6 +280,111 @@ fn has_settings_backup(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<b
     reply(config::data_dir(&data_dir).and_then(|dir| settings::has_settings_backup(&dir)))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OptimizeHeavyRtReply {
+    values: Values,
+    config: Config,
+    changes: Vec<String>,
+}
+
+fn optiscaler_status_for(_state: &Launcher, cfg: &Config) -> Result<optiscaler_xefg::OptiScalerStatus> {
+    let root = process::runtime_dir(&cfg.paths.larp_exe)?;
+    let target = process::optiscaler_target_dir(&root, cfg);
+    Ok(optiscaler_xefg::inspect_status(
+        &root,
+        &target,
+        &cfg.paths.game_dir,
+        cfg.launch.optiscaler_xefg,
+        cfg.launch.optiscaler_xefg_multiplier,
+    ))
+}
+
+#[tauri::command(async)]
+fn optiscaler_status(state: State<'_, Launcher>) -> Reply<optiscaler_xefg::OptiScalerStatus> {
+    reply((|| {
+        let cfg = Config::load(&state.base)?;
+        optiscaler_status_for(&state, &cfg)
+    })())
+}
+
+#[tauri::command(async)]
+fn optiscaler_backup_and_install(state: State<'_, Launcher>) -> Reply<optiscaler_xefg::OptiScalerStatus> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        let cfg = Config::load(&state.base)?;
+        let root = process::runtime_dir(&cfg.paths.larp_exe)?;
+        let target = process::optiscaler_target_dir(&root, &cfg);
+        let sources = optiscaler_xefg::find_sources(&root, &cfg.paths.game_dir)
+            .context("Thiếu gói OptiScaler, dlssg-to-xefg hoặc Intel XeSS — hãy cài đủ trong tab Lõi trước.")?;
+        let (upscaler, rr_active) = process::optiscaler_ini_options(&cfg);
+        optiscaler_xefg::backup_foreign_and_install(
+            &target,
+            &sources,
+            cfg.launch.optiscaler_xefg_multiplier,
+            &upscaler,
+            rr_active,
+        )?;
+        optiscaler_status_for(&state, &cfg)
+    })())
+}
+
+#[tauri::command(async)]
+fn optiscaler_restore_backup(state: State<'_, Launcher>) -> Reply<optiscaler_xefg::OptiScalerStatus> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        let cfg = Config::load(&state.base)?;
+        let root = process::runtime_dir(&cfg.paths.larp_exe)?;
+        let target = process::optiscaler_target_dir(&root, &cfg);
+        optiscaler_xefg::restore_foreign_backup(&target)?;
+        optiscaler_status_for(&state, &cfg)
+    })())
+}
+
+#[tauri::command(async)]
+fn check_developer_mode() -> Reply<bool> {
+    reply(Ok(pcsetup::is_windows_developer_mode_enabled()))
+}
+
+#[tauri::command]
+fn open_developer_settings() -> Reply<()> {
+    reply((|| {
+        #[cfg(windows)]
+        {
+            process::command("cmd.exe")
+                .args(["/C", "start", "", "ms-settings:developers"])
+                .spawn()
+                .context("Opening Windows Developer settings")?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            anyhow::bail!("Windows Developer settings are only available on Windows")
+        }
+    })())
+}
+
+#[tauri::command(async)]
+fn optimize_heavy_rt_settings(
+    state: State<'_, Launcher>,
+    mut config: Config,
+) -> Reply<OptimizeHeavyRtReply> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        let dir = config::data_dir(&config.paths.data_dir)?;
+        let vram_bytes = settings::detect_gpu().map_or(0, |g| g.vram_bytes);
+        let resolution = config.launch.resolution.clone();
+        let (values, changes) =
+            settings::optimize_heavy_rt_settings(&dir, &mut config, vram_bytes, &resolution)?;
+        config.save(&state.base)?;
+        Ok(OptimizeHeavyRtReply {
+            values,
+            config,
+            changes,
+        })
+    })())
+}
+
 #[tauri::command(async)]
 fn audit_settings_warnings(
     state: State<'_, Launcher>,
@@ -295,13 +400,18 @@ fn audit_settings_warnings(
         let existing = settings::load(&dir)?;
         let gpu = settings::detect_gpu();
         let display = hardware::primary_display();
-        let optiscaler_ready = Config::load(&state.base)
-            .ok()
+        let loaded_cfg = Config::load(&state.base).ok();
+        let (optiscaler_ready, optiscaler_blocked_file) = loaded_cfg
+            .as_ref()
             .and_then(|cfg| {
-                let root = process::runtime_dir(&cfg.paths.larp_exe).ok()?;
-                Some(optiscaler_xefg::find_sources(&root, &cfg.paths.game_dir).is_some())
+                let status = optiscaler_status_for(&state, cfg).ok()?;
+                Some((status.ready, status.blocked_by_file))
             })
-            .unwrap_or(true);
+            .unwrap_or((true, None));
+        let (rt_far_objects, engine) = loaded_cfg
+            .as_ref()
+            .map(|cfg| (cfg.launch.rt_far_objects, cfg.launch.engine.clone()))
+            .unwrap_or((false, String::new()));
         Ok(settings::audit_title_settings_warnings_with_context(
             &existing,
             gpu.as_ref(),
@@ -311,7 +421,10 @@ fn audit_settings_warnings(
                 optiscaler_xefg: optiscaler_xefg.unwrap_or(false),
                 optiscaler_mult: optiscaler_mult.unwrap_or(2),
                 optiscaler_ready,
+                optiscaler_blocked_file,
                 ram_bytes: ram_bytes.unwrap_or(0),
+                rt_far_objects,
+                engine,
             },
         ))
     })())
@@ -1081,6 +1194,12 @@ fn main() {
             import_settings,
             has_settings_backup,
             audit_settings_warnings,
+            optiscaler_status,
+            optiscaler_backup_and_install,
+            optiscaler_restore_backup,
+            check_developer_mode,
+            open_developer_settings,
+            optimize_heavy_rt_settings,
             apply_ps5_pro_preset,
             apply_hardware_profile,
             apply_console_preset,

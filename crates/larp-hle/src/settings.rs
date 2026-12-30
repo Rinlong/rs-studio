@@ -375,6 +375,7 @@ fn env_value(s: &Setting, text: &str) -> Option<f64> {
         // Off, HDR10 or RenoDX HDR, by the words `larp_gpu::hdr` reads too.
         Target::Hdr => larp_gpu::hdr::parse_mode(text).map(|mode| f64::from(mode as u8)),
         Target::RayReconstruction if matches!(text.trim().to_ascii_lowercase().as_str(), "2" | "force" | "force on") => Some(2.0),
+        Target::NeuralRendering if matches!(text.trim().to_ascii_lowercase().as_str(), "2" | "force" | "force on") => Some(2.0),
         Target::RayReconstruction | Target::ScreenEffect(_) => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
@@ -454,7 +455,10 @@ fn ours(target: Target, value: Option<f64>) {
         }
         // Read once, before the replacement shaders open ([`prepare_beer`]).
         Target::BeerRr => larp_gpu::rrraw::ask_beer(value == Some(1.0)),
-        Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
+        Target::NeuralRendering => {
+            larp_gpu::dlss::nr::ask_force(value == Some(2.0));
+            larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0));
+        }
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
         Target::NrLevel(of) => {
             use larp_game::settings::NrLevel;
@@ -704,6 +708,76 @@ pub fn load(path: PathBuf) {
     install(path, file, opts);
 }
 
+/// Keys accepted by Native PC or retired versions so Classic fallback logs them at debug.
+fn is_native_or_legacy_key(key: &str) -> bool {
+    matches!(
+        key,
+        "neural_rendering_style"
+            | "panel_key"
+            | "controller_haptics_boost"
+            | "aspect_ratio"
+            | "supersampling"
+            | "stretch"
+            | "pause_bars"
+            | "cutscene_bars"
+            | "adapter"
+            | "pace"
+            | "dark_title"
+            | "skip_intro"
+            | "skip_start"
+            | "keep_awake"
+            | "pause_idle"
+            | "record_side"
+            | "screenshot_folder"
+            | "dsp_gain"
+            | "preload_workers"
+            | "mip_bias"
+            | "leave_out"
+            | "nvapi_cvv"
+            | "hud_placement"
+            | "hud_scale"
+            | "panel_side"
+            | "pad_first_person"
+            | "camera_notice"
+            | "first_person_prompt"
+            | "overlay_mode"
+            | "overlay_key"
+            | "first_person_key"
+            | "full_reflections"
+            | "hw_rt_host"
+            | "hw_rt_positions"
+            | "hw_rt_compact"
+            | "distant_rt_shadows"
+            | "shadow_lift"
+            | "water_light"
+            | "light_estimate"
+            | "neutral_probe"
+            | "reflection_estimate"
+            | "fog_cap"
+            | "mirror_light"
+            | "hdr_brightness_multiplier"
+            | "hdr_peak_nits"
+            | "dolby_vision"
+            | "color_temperature"
+            | "darkening_strength"
+            | "screen_overlay"
+            | "weather"
+            | "dlss_preset"
+            | "fsr4_int8"
+            | "nr_passes"
+            | "nr_color_tone"
+            | "corona_size"
+            | "corona_intensity"
+            | "audio_device"
+            | "audio_volume"
+            | "audio_mute_background"
+            | "audio_speakers"
+            | "audio_latency"
+            | "audio_cores"
+            | "audio_realtime"
+    )
+}
+
 /// The last valid file choice wins, with environment overrides taking
 /// precedence through `Opt::written` on both startup paths.
 fn options(path: &Path, file: &file::File) -> Vec<Opt> {
@@ -726,12 +800,21 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     }
     for e in file.entries() {
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
-            tracing::warn!(
-                "settings: {} line {}: unknown key `{}`, ignored",
-                path.display(),
-                e.line,
-                e.key
-            );
+            if is_native_or_legacy_key(e.key) {
+                tracing::debug!(
+                    "settings: {} line {}: native/legacy key `{}`, ignored on Classic",
+                    path.display(),
+                    e.line,
+                    e.key
+                );
+            } else {
+                tracing::warn!(
+                    "settings: {} line {}: unknown key `{}`, ignored",
+                    path.display(),
+                    e.line,
+                    e.key
+                );
+            }
             continue;
         };
         if o.def.at_launch() {

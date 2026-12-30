@@ -655,6 +655,8 @@ scene_levels!(
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// Ray Reconstruction that is never paused for low memory (`LARP_RR_FORCE=1`).
 pub const RR_FORCE: &str = "force on";
+/// Neural Rendering (DLSS 5) that bypasses VRAM pause and eviction guardrails.
+pub const NR_FORCE: &str = "force on";
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
@@ -1114,9 +1116,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering",
         page: Page::Picture,
         label: "Neural Rendering (DLSS 5)",
-        about: "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
+        about: "Off by default. Native Windows + upscaler. Force on bypasses VRAM guardrails (can spill VRAM or stutter). Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
         target: Target::NeuralRendering,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: &[c("off", 0.0), c("on", 1.0), c(NR_FORCE, 2.0)],
         when: When::Now,
         env: None,
     },

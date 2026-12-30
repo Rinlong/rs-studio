@@ -397,6 +397,39 @@ pub fn renew_xemfg_pair(root: &Path, config: &Config) {
 }
 
 /// Synchronizes OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS files and `OptiScaler.ini` for the current engine.
+/// Returns the directory where OptiScaler (`dxgi.dll` + `OptiScaler.ini`) lives for the selected engine.
+pub fn optiscaler_target_dir(root: &Path, config: &Config) -> PathBuf {
+    let native_dir = native::folder(&config.paths.larp_exe).filter(|dir| dir.is_dir());
+    if native::chosen(config) {
+        native_dir.unwrap_or_else(|| root.to_owned())
+    } else {
+        root.to_owned()
+    }
+}
+
+/// Resolves `(upscaler, rr_active)` for `OptiScaler.ini` generation.
+pub fn optiscaler_ini_options(config: &Config) -> (String, bool) {
+    let saved_settings = if config.paths.data_dir.is_absolute() {
+        crate::settings::load(&config.paths.data_dir).unwrap_or_default()
+    } else {
+        Values::new()
+    };
+    let upscaler = saved_settings
+        .get("upscaler")
+        .map(String::as_str)
+        .unwrap_or("dlss");
+    let upscaler_is_dlss = upscaler.is_empty()
+        || upscaler.eq_ignore_ascii_case("default")
+        || upscaler.eq_ignore_ascii_case("dlss");
+    let rr_active = upscaler_is_dlss
+        && (config.launch.rr_force
+            || matches!(
+                saved_settings.get("ray_reconstruction").map(String::as_str),
+                Some("on" | "force on")
+            ));
+    (upscaler.to_owned(), rr_active)
+}
+
 /// When enabled, installs/updates the active engine directory (Classic `root` or Native `native/`), cleans the
 /// inactive directory, and cleans any R&S Studio-marked MFG-Unlocker XeMFG files. When disabled, removes all
 /// R&S Studio-marked OptiScaler files from both directories. Returns a human-readable warning on failure.
@@ -427,29 +460,12 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
                 .to_owned(),
         );
     };
-    let saved_settings = if config.paths.data_dir.is_absolute() {
-        crate::settings::load(&config.paths.data_dir).unwrap_or_default()
-    } else {
-        Values::new()
-    };
-    let upscaler = saved_settings
-        .get("upscaler")
-        .map(String::as_str)
-        .unwrap_or("dlss");
-    let upscaler_is_dlss = upscaler.is_empty()
-        || upscaler.eq_ignore_ascii_case("default")
-        || upscaler.eq_ignore_ascii_case("dlss");
-    let rr_active = upscaler_is_dlss
-        && (config.launch.rr_force
-            || saved_settings
-                .get("ray_reconstruction")
-                .map(String::as_str)
-                == Some("on"));
+    let (upscaler, rr_active) = optiscaler_ini_options(config);
     if let Err(error) = optiscaler_xefg::install_with_options(
         active_dir,
         &sources,
         config.launch.optiscaler_xefg_multiplier,
-        upscaler,
+        &upscaler,
         rr_active,
     ) {
         return Some(format!("OptiScaler + dlssg-to-xefg could not be installed: {error:#}"));
@@ -1081,14 +1097,16 @@ fn prepare_command_with_notes(
         let unlocker = find_mfg_unlocker(root, &paths.game_dir, launch).ok().flatten();
         xemfg::cleanup(&dirs_for_mfg(), unlocker.as_deref());
     };
+    let mut optiscaler_armed = false;
     if launch.optiscaler_xefg {
-        // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
+        // Strict mutual exclusion: OptiScaler + dlssg-to-xefg suppresses MFG-Unlocker and XeMFG standalone when armed.
         if kind == Kind::Play {
             clean_xemfg();
             if let Some(warning) = sync_optiscaler_xefg(root, config) {
                 eprintln!("OptiScaler XeFG: {warning}");
-                notes.push(warning);
+                notes.push(format!("OPTISCALER_WARN: {warning}"));
             } else {
+                optiscaler_armed = true;
                 let mult = launch
                     .optiscaler_xefg_multiplier
                     .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER);
@@ -1111,19 +1129,21 @@ fn prepare_command_with_notes(
                     .env("LARP_OPTISCALER_XEFG_MULT", mult.to_string());
             }
         }
-    } else {
-        if kind == Kind::Play
-            && let Some(warning) = sync_optiscaler_xefg(root, config)
-        {
-            eprintln!("OptiScaler XeFG cleanup: {warning}");
-        }
+    } else if kind == Kind::Play
+        && let Some(warning) = sync_optiscaler_xefg(root, config)
+    {
+        eprintln!("OptiScaler XeFG cleanup: {warning}");
+    }
+    if !optiscaler_armed {
         let xemfg_parts_opt = xemfg_parts(root, &paths.game_dir, launch, &saved_settings);
-        if let Some(mult) = xess_fg_mult {
+        // When OptiScaler failed to install on an RTX 40 card, fall back to MFG-Unlocker instead of dropping to 2x.
+        let rtx40_fallback = launch.optiscaler_xefg && gpu_needs_mfg_unlocker && launch.use_mfg_unlocker;
+        if let Some(mult) = xess_fg_mult.filter(|_| !rtx40_fallback) {
             if kind == Kind::Play {
                 clean_xemfg();
                 child.env("LARP_XESS_FG", mult);
             }
-        } else if let Some((mfg, xess)) = xemfg_parts_opt.clone() {
+        } else if let Some((mfg, xess)) = xemfg_parts_opt.clone().filter(|_| !launch.optiscaler_xefg) {
             child.env("LARP_MFG_UNLOCKER", &mfg);
             if kind == Kind::Play {
                 let dirs = dirs_for_mfg();
@@ -1138,7 +1158,7 @@ fn prepare_command_with_notes(
                     child.env("LARP_XEMFG", "1");
                 }
             }
-        } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) {
+        } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) && !rtx40_fallback {
             if kind == Kind::Play {
                 clean_xemfg();
             }
@@ -1170,6 +1190,9 @@ fn prepare_command_with_notes(
                 Ok(Some(mfg)) => {
                     child.env("LARP_MFG_UNLOCKER", &mfg);
                     if kind == Kind::Play {
+                        if rtx40_fallback {
+                            notes.push("OptiScaler could not be armed; falling back to MFGUnlocker.dll on RTX 40.".to_owned());
+                        }
                         // R&S Studio already configures the unlocker: keep its first-launch menu closed.
                         let dirs = dirs_for_mfg();
                         for dir in &dirs {
@@ -1253,14 +1276,16 @@ fn prepare_command_with_notes(
         eprintln!("launcher: TrueKeys found in the game folder; R&S Studio's raw-mouse thread stays off");
     }
     let fg_choice = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
+    // Also check wants_sm86_fg against optiscaler_armed so failed OptiScaler doesn't block RTX 30 SM86 fallback either.
     let wants_sm86_fg = kind == Kind::Play
-        && !launch.optiscaler_xefg
+        && !optiscaler_armed
         && gpu_supports_sm86_int8
         && saved_settings.get("frame_generator").map(String::as_str) == Some("dlss")
         && matches!(fg_choice, "2x" | "3x" | "4x");
     let sm86_dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll");
     let sm86_available = sm86_dir.is_some();
-    let mut active_int8 = if launch.optiscaler_xefg { "off".into() } else { eff.dlss_int8.clone() };
+    let active_int8 = if optiscaler_armed { "off".into() } else { eff.dlss_int8.clone() };
+    let mut active_int8 = active_int8;
     if wants_sm86_fg && active_int8 == "off" && sm86_available {
         active_int8 = "auto-precision".into();
     }
@@ -2119,7 +2144,12 @@ impl Runner {
                 output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR or XeSS Frame Generation off.");
             }
             for note in launch_notes {
-                output.note(note);
+                if let Some(warn) = note.strip_prefix("OPTISCALER_WARN: ") {
+                    let _ = output.app.emit("optiscaler-warning", warn);
+                    output.note(warn.to_owned());
+                } else {
+                    output.note(note);
+                }
             }
             let result = runner.run(first, &config, &root, &mut output);
             embed_stop.store(true, Ordering::Relaxed);

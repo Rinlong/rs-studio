@@ -99,6 +99,8 @@ import type {
   ProxyActionReport,
   NativeProgress,
   NativeState,
+  OptiScalerStatus,
+  OptimizeHeavyRtReply as BaseOptimizeHeavyRtReply,
   Package,
   PathCheckState,
   Paths,
@@ -143,6 +145,7 @@ type Config = Omit<BaseConfig, 'launch'> & { launch: LaunchOptions }
 type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Config; defaultLaunch: LaunchOptions }
 type VodkaImportReport = Omit<BaseImportReport, 'config'> & { config: Config }
 type HardwareProfileReply = Omit<BaseHardwareProfileReply, 'config'> & { config: Config }
+type OptimizeHeavyRtReply = Omit<BaseOptimizeHeavyRtReply, 'config'> & { config: Config }
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'Play', label: 'Play', icon: icons.play },
@@ -384,6 +387,15 @@ let benchmarkResult: string | null = null
 /** Where the native engine would find MFGUnlocker.dll. Not looked for while the classic one is chosen. */
 let mfgStatus: MfgStatus | undefined
 let mfgRequest = 0
+let optiStatus: OptiScalerStatus | null = null
+let optiStatusBusy = false
+let optiRequest = 0
+let devModeEnabled: boolean | null = null
+let heavyRtOptimizing = false
+
+function isNrEnabled(val: string = settingValue('neural_rendering')): boolean {
+  return val === 'on' || val === 'force on'
+}
 
 /* ============================================================================
  * Utilities
@@ -525,6 +537,9 @@ function frameGenerationOptions(): SegmentedOption[] {
     )
   if (gen === 'fsr') return above2x({ disabled: true, title: 'FSR Frame Generation supports 2× only.' })
   if (gen === 'xess' && !isIntelGpu()) {
+    if (config.launch.optiscalerXefg) {
+      return above2x({ title: 'OptiScaler XeFG multiplier controls 2×–6× when enabled.' })
+    }
     return above2x({ disabled: true, title: 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).' })
   }
   const mfg = nativeMfg()
@@ -597,7 +612,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
     if (up === 'off') return { disabled: true, offHint: 'Only when Upscaler is enabled.' }
   }
-  if (key === 'neural_rendering_scale' && settingValue('neural_rendering') !== 'on') {
+  if (key === 'neural_rendering_scale' && !isNrEnabled()) {
     return { disabled: true, offHint: 'Turn on Neural Rendering to change its resolution.' }
   }
   if (key === 'frame_warp') {
@@ -1033,7 +1048,10 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   }
 
   // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
-  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
+  if (
+    key === 'frame_generator' &&
+    (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu() && !config.launch.optiscalerXefg))
+  ) {
     const fg = settingValue('frame_generation')
     if (fg === '3x' || fg === '4x') {
       values.frame_generation = '2x'
@@ -2200,7 +2218,7 @@ function renderQuickGraphicsInner(): string {
 }
 
 function renderNrVramWarningOnPlay(): string {
-  if (settingValue('neural_rendering') !== 'on') return ''
+  if (!isNrEnabled()) return ''
   const vramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : null
   if (vramGb == null || vramGb >= 15.5) return ''
   return `
@@ -2211,6 +2229,36 @@ function renderNrVramWarningOnPlay(): string {
       </div>
       <div class="play-banner-actions">
         <button type="button" class="btn sm primary" data-action="disable-neural-rendering"><span>Turn off Neural Rendering</span></button>
+      </div>
+    </div>`
+}
+
+function renderHeavyRtBannerOnPlay(): string {
+  if (!config?.paths?.dataDir || !settingsLoadedOnce) return ''
+  const vramGb = gpuVramGb()
+  if (vramGb <= 0 || vramGb > 12.5) return ''
+  const triggers: string[] = []
+  if (settingValue('full_reflections') === 'on') triggers.push('Full-detail reflections')
+  if (config.launch.rtFarObjects) triggers.push('RT far objects')
+  const upMode = settingValue('upscaler_mode')
+  if (isHighResActive() && (upMode === 'ultra quality' || upMode === 'native')) {
+    triggers.push(`Upscaler (${formatChoiceLabel(upMode)})`)
+  }
+  const streamQ = settingValue('texture_streaming_quality')
+  if (vramGb <= 8.5 && (streamQ === 'high' || streamQ === 'ultra')) {
+    triggers.push(`Texture Streaming (${formatChoiceLabel(streamQ)})`)
+  }
+  if (!triggers.length) return ''
+  return `
+    <div class="callout" role="status">
+      <div class="callout-body">
+        <span class="callout-icon">${icons.info}</span>
+        <p class="callout-text"><strong>Heavy RT / Upscale detected (${vramGb.toFixed(1)} GiB VRAM):</strong> <code data-no-i18n>${esc(triggers.join(' · '))}</code> can cut base FPS sharply on ≤12 GB GPUs.</p>
+      </div>
+      <div class="callout-actions">
+        <button type="button" class="btn sm primary" data-action="optimize-heavy-rt"${heavyRtOptimizing ? ' disabled' : ''}>
+          <span>${heavyRtOptimizing ? 'Optimizing…' : 'Optimize heavy RT/Upscale (1-click)'}</span>
+        </button>
       </div>
     </div>`
 }
@@ -2249,6 +2297,8 @@ function updateQuickGraphics(): void {
   if (host) host.innerHTML = renderQuickGraphicsInner()
   const actHost = el('ps5-activity-host')
   if (actHost) actHost.innerHTML = renderPlayActivityCards()
+  const heavyHost = el('heavy-rt-banner-host')
+  if (heavyHost) heavyHost.innerHTML = renderHeavyRtBannerOnPlay()
   updateEasyHome()
   syncNrLockCallout()
   updateChrome()
@@ -2277,13 +2327,19 @@ function renderFactsBarInner(): string {
   const up = displayToken(settingValue('upscaler'))
   const fg = settingValue('frame_generation')
   const gen = displayToken(settingValue('frame_generator'))
+  const optiTag =
+    optiStatus?.blockedByFile
+      ? ' (blocked)'
+      : optiStatus && optiStatus.missingRuntimes.length > 0
+        ? ' (missing core)'
+        : ''
   const pipeText =
     fg === 'off' || fg === 'default'
       ? up
-      : gen.toLowerCase() === 'xess' && (fg === '3x' || fg === '4x') && !isIntelGpu()
-        ? `${up} · ${gen} ${formatChoiceLabel(fg)} (expected 2×)`
-        : config.launch.optiscalerXefg && gen.toLowerCase() !== 'dlss'
-          ? `${up} · ${gen} ${formatChoiceLabel(fg)} (OptiScaler needs DLSS)`
+      : config.launch.optiscalerXefg
+        ? `${up} · OptiScaler XeFG ${config.launch.optiscalerXefgMultiplier ?? 2}×${optiTag}`
+        : gen.toLowerCase() === 'xess' && (fg === '3x' || fg === '4x') && !isIntelGpu()
+          ? `${up} · ${gen} ${formatChoiceLabel(fg)} (expected 2×)`
           : `${up} · ${gen} ${formatChoiceLabel(fg)}`
   const verifiedCount = standardRuntimes().filter(p => p.status === 'Verified').length
   const totalCount = standardRuntimes().length || 10
@@ -2422,6 +2478,10 @@ function friendlySettingName(key: string): string {
     frame_generation: 'Tạo khung hình (FG)',
     frame_generator: 'Bộ tạo khung hình',
     bvh_quality: 'Chất lượng BVH',
+    full_reflections: 'Phản chiếu RT đầy đủ',
+    rtFarObjects: 'Vật thể động RT xa',
+    optiscalerXefg: 'OptiScaler XeFG',
+    optiscalerXefgMultiplier: 'Hệ số nhân OptiScaler XeFG',
   }
   return map[key] ?? definitions.get(key)?.label ?? key
 }
@@ -3055,7 +3115,7 @@ function renderPlayActivityCards(): string {
 }
 
 function renderNrLockCallout(): string {
-  if (!nrLockActive || settingValue('neural_rendering') !== 'on') return ''
+  if (!nrLockActive || !isNrEnabled()) return ''
   return `
     <div class="callout" role="note">
       <div class="callout-body">
@@ -3478,6 +3538,7 @@ function renderPlay(): string {
       <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
       ${renderModConflictCallout()}
       ${renderGtxLegacyCallout()}
+      <div id="heavy-rt-banner-host">${renderHeavyRtBannerOnPlay()}</div>
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -3609,6 +3670,61 @@ function cpuProfileNotes(): string {
         ${detail ? `<p class="setting-desc cpu-detect">${esc(detail)}</p>` : ''}`
 }
 
+function renderOptiScalerStatusCallout(): string {
+  if (!config.launch.optiscalerXefg && !optiStatus?.backupExists) return ''
+  if (optiStatus?.blockedByFile) {
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text"><strong>OptiScaler bị chặn bởi file lạ:</strong> <code data-no-i18n>${esc(optiStatus.blockedByFile)}</code> chưa rõ nguồn gốc nên chưa thể kích hoạt XeFG 2×–6×.</p>
+        </div>
+        <div class="callout-actions">
+          <button type="button" class="btn sm primary" data-action="optiscaler-backup-install"${optiStatusBusy ? ' disabled' : ''}><span>Sao lưu dxgi.dll cũ &amp; kích hoạt OptiScaler</span></button>
+        </div>
+      </div>`
+  }
+  if (config.launch.optiscalerXefg && optiStatus && optiStatus.missingRuntimes.length > 0) {
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text"><strong>Thiếu gói lõi OptiScaler:</strong> <code data-no-i18n>${esc(optiStatus.missingRuntimes.join(', '))}</code>. Hãy cài đủ 3 gói trong tab Lõi.</p>
+        </div>
+        <div class="callout-actions">
+          <button type="button" class="btn sm primary" data-tab="Runtimes"><span>Mở tab Lõi</span></button>
+        </div>
+      </div>`
+  }
+  if (optiStatus?.ready && config.launch.optiscalerXefg) {
+    return `
+      <div class="callout" role="status">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.check}</span>
+          <p class="callout-text">OptiScaler XeFG <strong data-no-i18n>${optiStatus.multiplier}×</strong> sẵn sàng tại <code data-no-i18n>${esc(optiStatus.activeDir)}</code>.</p>
+        </div>
+        ${
+          optiStatus.backupExists
+            ? `<div class="callout-actions"><button type="button" class="btn sm" data-action="optiscaler-restore-backup"${optiStatusBusy ? ' disabled' : ''}><span>Khôi phục dxgi.dll cũ</span></button></div>`
+            : ''
+        }
+      </div>`
+  }
+  if (optiStatus?.backupExists) {
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text">Đang có bản sao lưu <code data-no-i18n>dxgi.dll.rs-backup</code> cũ tại <code data-no-i18n>${esc(optiStatus.activeDir)}</code>.</p>
+        </div>
+        <div class="callout-actions">
+          <button type="button" class="btn sm" data-action="optiscaler-restore-backup"${optiStatusBusy ? ' disabled' : ''}><span>Khôi phục dxgi.dll cũ</span></button>
+        </div>
+      </div>`
+  }
+  return ''
+}
+
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
   const val = config.launch[field.key]
@@ -3722,6 +3838,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
         ${field.notes?.map(note => `<p class="setting-desc engine-note">${esc(note)}</p>`).join('') ?? ''}
         ${field.key === 'cpuProfile' ? cpuProfileNotes() : ''}
         ${field.key === 'useMfgUnlocker' ? nativeMfgNote() : ''}
+        ${field.key === 'optiscalerXefg' ? renderOptiScalerStatusCallout() : ''}
       </div>
       <div class="${cellClass}">
         <button type="button" class="btn sm icon-only ghost revert-btn"
@@ -3919,7 +4036,7 @@ function renderDlssRuntimeCallouts(): string {
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
-  const nr = settingValue('neural_rendering') === 'on'
+  const nr = isNrEnabled()
   const gpu = hardware?.gpu ?? ''
   const features = [
     { enabled: settingValue('frame_warp') === 'on', id: 'dlss-latewarp', label: 'Reflex 2 Frame Warp' },
@@ -6049,6 +6166,20 @@ async function refreshMfgStatus(): Promise<void> {
   if (tab === 'Play' || settingsTab === 'upscaling') refreshSettingsViewPreservingFocus()
 }
 
+async function refreshOptiStatus(): Promise<void> {
+  if (!config?.paths?.larpExe) return
+  const request = ++optiRequest
+  const next = await invoke<OptiScalerStatus>('optiscaler_status').catch(() => null)
+  if (!next || request !== optiRequest) return
+  const changed = JSON.stringify(next) !== JSON.stringify(optiStatus)
+  optiStatus = next
+  if (changed) {
+    updateFactsBar()
+    if (tab === 'Settings' && settingsTab === 'upscaling') refreshSettingsViewPreservingFocus()
+    void refreshSettingsWarnings()
+  }
+}
+
 async function refreshSettings(report = false): Promise<void> {
   if (savingCount > 0 || Object.keys(pendingSettingWrites).length > 0 || !config.paths.dataDir) return
   const request = ++settingsRequest
@@ -6242,6 +6373,7 @@ async function launchProcess(kind: ProcessKind, benchmark = false): Promise<void
           runtimeProgress = undefined
         }
         await refreshMfgStatus()
+        await refreshOptiStatus()
         updateFactsBar()
       }
       if (prePlayCancelled) {
@@ -6389,6 +6521,7 @@ async function installRuntimeIds(ids: string[]): Promise<void> {
     runtimeBusy = false
     runtimeProgress = undefined
     void refreshMfgStatus()
+    void refreshOptiStatus()
     updateFactsBar()
     if (tab === 'Runtimes') renderPane()
     else if (tab === 'Play') {
@@ -6443,6 +6576,7 @@ async function runRuntimeAction(act: string, id?: string): Promise<void> {
     runtimeBusy = false
     runtimeProgress = undefined
     void refreshMfgStatus()
+    void refreshOptiStatus()
     updateFactsBar()
     if (tab === 'Runtimes') renderPane()
     else if (tab === 'Play') {
@@ -6517,16 +6651,25 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
     if (cb) cb.checked = config.launch.keepModJobHooks
   }
   if (key === 'engine') void refreshMfgStatus()
-  if (key === 'optiscalerXefg' && value === true && runtimesChecked && packages.length > 0) {
-    const missingOpti = ['optiscaler', 'dlssg-to-xefg', 'xess'].filter(id => {
-      const entry = packages.find(r => r.id === id)
-      return entry?.status === 'Missing'
-    })
-    if (missingOpti.length > 0) {
-      setNotice(`OptiScaler + dlssg-to-xefg cần cài đủ 3 gói trong tab Lõi (đang thiếu: ${missingOpti.join(', ')}).`, true)
+  if (key === 'optiscalerXefg' && value === true) {
+    const fgNow = settingValue('frame_generation')
+    if (fgNow === 'off' || fgNow === 'default') {
+      saveTitleSetting('frame_generation', '2x', 'Frame Generation')
+    }
+    if (runtimesChecked && packages.length > 0) {
+      const missingOpti = ['optiscaler', 'dlssg-to-xefg', 'xess'].filter(id => {
+        const entry = packages.find(r => r.id === id)
+        return entry?.status === 'Missing'
+      })
+      if (missingOpti.length > 0) {
+        setNotice(`OptiScaler + dlssg-to-xefg cần cài đủ 3 gói trong tab Lõi (đang thiếu: ${missingOpti.join(', ')}).`, true)
+      }
     }
   }
-  if (key === 'optiscalerXefg' || key === 'optiscalerXefgMultiplier' || key === 'resolution') {
+  if (key === 'optiscalerXefg' || key === 'optiscalerXefgMultiplier' || key === 'engine') {
+    void refreshOptiStatus()
+  }
+  if (key === 'optiscalerXefg' || key === 'optiscalerXefgMultiplier' || key === 'resolution' || key === 'rtFarObjects' || key === 'engine') {
     void refreshSettingsWarnings()
   }
 
@@ -6954,7 +7097,7 @@ async function refreshSetup(): Promise<void> {
   void detectHardware()
   if (tab === 'Setup') renderPane()
   try {
-    const [checks, saves, native] = await Promise.all([
+    const [checks, saves, native, devMode] = await Promise.all([
       invoke<SetupCheck[]>('pc_checks', {
         config,
         console: config.launch.console,
@@ -6964,11 +7107,13 @@ async function refreshSetup(): Promise<void> {
         ? invoke<SaveSource[]>('find_saves', { dataDir: config.paths.dataDir, extra: savesExtra })
         : Promise.resolve([] as SaveSource[]),
       invoke<NativeState>('native_state', { config }).catch(() => undefined),
+      invoke<boolean>('check_developer_mode').catch(() => null),
       refreshVodkaPreview(),
     ])
     setupChecks = checks
     saveSources = saves
     nativeState = native
+    devModeEnabled = devMode
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -7386,6 +7531,25 @@ function renderSetup(): string {
         </aside>
 
         <section class="ps5-setup-right" aria-label="PC checks">
+          ${
+            devModeEnabled === null
+              ? ''
+              : `<div class="callout" role="status">
+                  <div class="callout-body">
+                    <span class="callout-icon">${devModeEnabled ? icons.check : icons.info}</span>
+                    <p class="callout-text"><strong>Windows Developer Mode:</strong> ${
+                      devModeEnabled
+                        ? 'Đã bật — tối ưu cache &amp; giảm biên dịch shader nền của NVIDIA driver.'
+                        : 'Chưa bật — NVIDIA driver có thể tốn thêm 1–2 luồng CPU biên dịch shader nền.'
+                    }</p>
+                  </div>
+                  ${
+                    devModeEnabled
+                      ? ''
+                      : `<div class="callout-actions"><button type="button" class="btn sm primary" data-action="open-developer-settings"><span>Mở cài đặt Developer Mode</span></button></div>`
+                  }
+                </div>`
+          }
           <div class="card ps5-checks-card">${list}</div>
         </section>
       </div>
@@ -7921,6 +8085,73 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         nrLockActive = false
         syncNrLockCallout()
         setNotice('DLSS 5 session lock cleared. DLSS 5 will run on the next launch.')
+      } catch (error) {
+        setNotice(error, true)
+      }
+      break
+    }
+    case 'optiscaler-backup-install': {
+      if (optiStatusBusy) break
+      optiStatusBusy = true
+      refreshSettingsViewPreservingFocus()
+      try {
+        optiStatus = await invoke<OptiScalerStatus>('optiscaler_backup_and_install')
+        setNotice('Đã sao lưu dxgi.dll cũ sang dxgi.dll.rs-backup và kích hoạt OptiScaler XeFG.')
+        updateFactsBar()
+        void refreshSettingsWarnings()
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        optiStatusBusy = false
+        refreshSettingsViewPreservingFocus()
+      }
+      break
+    }
+    case 'optiscaler-restore-backup': {
+      if (optiStatusBusy) break
+      optiStatusBusy = true
+      refreshSettingsViewPreservingFocus()
+      try {
+        optiStatus = await invoke<OptiScalerStatus>('optiscaler_restore_backup')
+        setNotice('Đã khôi phục dxgi.dll gốc từ bản sao lưu.')
+        updateFactsBar()
+        void refreshSettingsWarnings()
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        optiStatusBusy = false
+        refreshSettingsViewPreservingFocus()
+      }
+      break
+    }
+    case 'optimize-heavy-rt': {
+      if (heavyRtOptimizing) break
+      heavyRtOptimizing = true
+      updateQuickGraphics()
+      try {
+        const res = await invoke<OptimizeHeavyRtReply>('optimize_heavy_rt_settings', { config })
+        values = res.values
+        config = res.config
+        if (res.changes.length > 0) {
+          hasSettingsBackup = true
+          setNotice(`Đã tối ưu ${res.changes.length} mục RT/Upscale nặng: ${res.changes.join(', ')}`)
+        } else {
+          setNotice('Không còn mục RT/Upscale nặng nào cần hạ thêm.')
+        }
+        refreshSettingsViewPreservingFocus()
+        void refreshEstimatedVram()
+        void refreshSettingsWarnings()
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        heavyRtOptimizing = false
+        updateQuickGraphics()
+      }
+      break
+    }
+    case 'open-developer-settings': {
+      try {
+        await invoke('open_developer_settings')
       } catch (error) {
         setNotice(error, true)
       }
@@ -8500,6 +8731,12 @@ function evaluateLaunchDowngrade(
     )
   }
 
+  if (key === 'rtFarObjects' && nextValue === true && prevValue !== true && vram > 0 && vram <= 12.5) {
+    return make(
+      'Vật thể động trong phản chiếu RT xa (rtFarObjects) làm tăng mạnh chi phí BVH/CPU mỗi khung hình trên GPU ≤12 GB. Khuyên giữ Tắt để tránh tụt FPS gốc.',
+      false,
+    )
+  }
   if (key === 'engine' && nextValue === 'classic' && prevValue !== 'classic') {
     return make(
       'Switching away from Native PC falls back to the Classic engine, which hits severe CPU render-thread bottlenecks (~25–35 real FPS), heavier mod stuttering, and loses native shader pre-hydration.',
@@ -8732,7 +8969,7 @@ function evaluateTitleDowngrade(
   }
 
   // 3-choice conflict: DLSS 5 Neural Rendering <-> Path Tracing (all GPUs)
-  if (key === 'neural_rendering' && nextValue === 'on' && prevValue !== 'on' && ['lite', 'full'].includes(settingValue('path_tracing'))) {
+  if (key === 'neural_rendering' && isNrEnabled(nextValue) && !isNrEnabled(prevValue) && ['lite', 'full'].includes(settingValue('path_tracing'))) {
     const ptMode = settingValue('path_tracing')
     return {
       settingLabel: label,
@@ -8754,7 +8991,7 @@ function evaluateTitleDowngrade(
       },
     }
   }
-  if (key === 'path_tracing' && (nextValue === 'lite' || nextValue === 'full') && prevValue !== nextValue && settingValue('neural_rendering') === 'on') {
+  if (key === 'path_tracing' && (nextValue === 'lite' || nextValue === 'full') && prevValue !== nextValue && isNrEnabled()) {
     return {
       settingLabel: label,
       fromLabel: formatTitleDisplayVal(prevValue),
@@ -8848,11 +9085,24 @@ function evaluateTitleDowngrade(
     }
   }
 
-  if (key === 'neural_rendering' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram < 14) {
+  if (key === 'full_reflections' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram <= 12.5) {
     return make(
-      'Enabling DLSS 5 Neural Rendering on a 6–12 GB VRAM GPU uses ~2 GB extra VRAM, causing severe shared-RAM lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) crashes.',
+      'Phản chiếu RT đầy đủ (full_reflections) rất nặng GPU & BVH trên card ≤12 GB, dễ tụt FPS cơ sở 10–25%. Khuyên giữ Tắt.',
       'off',
     )
+  }
+  if (key === 'upscaler_mode' && ['ultra quality', 'native'].includes(nextValue) && vram >= 9.5 && vram <= 12.5 && isHighResActive()) {
+    return make(
+      `GPU ${vram.toFixed(1)} GB ở độ phân giải siêu rộng / 4K: mức ${formatTitleDisplayVal(nextValue)} gây áp lực ngân sách 10 GiB DXGI và tụt 20–30% FPS gốc. Khuyên dùng Quality.`,
+      'quality',
+    )
+  }
+  if (key === 'neural_rendering' && isNrEnabled(nextValue) && nextValue !== prevValue && vram > 0 && vram < 14) {
+    const why =
+      nextValue === 'force on'
+        ? 'Bắt buộc bật DLSS 5 (Force on) sẽ tắt hoàn toàn cơ chế tự bảo vệ VRAM (nr-session.lock / tạm dừng khi thiếu VRAM). Trên card 6–12 GB rất dễ tràn sang RAM gây tụt mạnh FPS hoặc crash DXGI_ERROR_DEVICE_HUNG (0x887A0006).'
+        : 'Enabling DLSS 5 Neural Rendering on a 6–12 GB VRAM GPU uses ~2 GB extra VRAM, causing severe shared-RAM lag (8–12 FPS) or DXGI_ERROR_DEVICE_HUNG (0x887A0006) crashes.'
+    return make(why, 'off')
   }
   if (key === 'upscaler' && nextValue === 'off' && prevValue !== 'off') {
     return make(
@@ -10488,6 +10738,10 @@ async function main(): Promise<void> {
       updateDiscordStatusLine()
       if (payload.gameRunning !== gameRuns()) void lookForGame()
     }),
+    listen<string>('optiscaler-warning', ({ payload }) => {
+      if (payload) setNotice(payload, true)
+      void refreshOptiStatus()
+    }),
   ])
 
   void refreshDiscordStatus()
@@ -10531,6 +10785,7 @@ async function main(): Promise<void> {
   void refreshGameArtwork()
   void refreshSettings()
   void refreshNrLock()
+  void refreshOptiStatus()
   void refreshBindings()
   void refreshVietHoa()
   void refreshMenyoo()

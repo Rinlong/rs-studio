@@ -47,6 +47,7 @@ const TOLD_AFTER: Duration = Duration::from_secs(2);
 // ---- What is wanted -----------------------------------------------------------------------------------------------------------------------
 
 static ASKED: AtomicBool = AtomicBool::new(false);
+static FORCED: AtomicBool = AtomicBool::new(false);
 /// How much of the picture's width and height the model works at (bits of a float).
 static PART: AtomicU32 = AtomicU32::new(1f32.to_bits());
 /// Counts how often it was switched: what was refused before is tried again.
@@ -60,6 +61,17 @@ pub(crate) fn ask(on: bool) {
         EPOCH.fetch_add(1, Relaxed);
         WORKED.store(false, Relaxed);
         NO_USE.store(false, Relaxed);
+    }
+}
+
+/// Bypass VRAM pressure and eviction guardrails when the player selects `force on`.
+pub(crate) fn ask_force(on: bool) {
+    if FORCED.swap(on, Relaxed) != on {
+        EPOCH.fetch_add(1, Relaxed);
+        NO_USE.store(false, Relaxed);
+        if on {
+            held(&SESSION).room = Room::NEW;
+        }
     }
 }
 
@@ -1072,7 +1084,7 @@ pub(super) unsafe fn over(
         s.refuse(key, &format!("it does not take a picture of format {}", key.format));
         return None;
     };
-    if guarded() {
+    if guarded() && !FORCED.load(Relaxed) {
         let now = Instant::now();
         let memory = super::card::memory_used();
         let roomy = !super::card::short();
@@ -1430,5 +1442,22 @@ mod pressure_tests {
         assert!((800..=860).contains(&uw), "3440x1440={uw} MiB");
         assert!((1100..=1200).contains(&uhd), "4K={uhd} MiB");
         assert!(uw2 > uw + 600, "2 passes={uw2} MiB vs 1 pass={uw} MiB");
+    }
+
+    #[test]
+    fn ask_force_clears_pause_state_and_bypasses_guardrails() {
+        let now = Instant::now();
+        {
+            let mut s = held(&SESSION);
+            s.room.pause = Some(Pause { good: 0, roomy: 0, slow: true, until: Some(now + EVICTION_COOLDOWN) });
+        }
+        NO_USE.store(true, Relaxed);
+        FORCED.store(false, Relaxed);
+        ask_force(true);
+        assert!(FORCED.load(Relaxed));
+        assert!(!NO_USE.load(Relaxed));
+        assert!(held(&SESSION).room.pause.is_none());
+        ask_force(false);
+        assert!(!FORCED.load(Relaxed));
     }
 }

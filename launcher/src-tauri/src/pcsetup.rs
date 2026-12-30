@@ -129,6 +129,17 @@ fn dword(data: &str) -> Option<u32> {
     u32::from_str_radix(data.trim().trim_start_matches("0x"), 16).ok()
 }
 
+/// Returns whether Windows Developer Mode is enabled (needed by NVIDIA drivers to cache/compile
+/// pipelines reliably without burning extra CPU threads during gameplay).
+pub fn is_windows_developer_mode_enabled() -> bool {
+    reg_value(
+        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock",
+        "AllowDevelopmentWithoutDevLicense",
+    )
+    .and_then(|s| dword(&s))
+    .is_some_and(|v| v == 1)
+}
+
 /// Lower-case image names of the running processes.
 fn processes() -> Vec<String> {
     run("tasklist.exe", &["/FO", "CSV", "/NH"])

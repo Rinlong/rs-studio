@@ -1,5 +1,23 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.2.2 (2026-12-30) — DLSS 5 Force On, XeSS + OptiScaler 6× Auto-Adopt/Fallback, Heavy RT/VRAM Optimizer & Classic Log Cleanup
+
+- **DLSS 5 `force on` ("Bắt buộc bật") End-to-End (`larp-game`, `neural.rs`, `nr.rs`, `settings/mod.rs`, `settings.rs`, `main.ts`):**
+  - Adds `NR_FORCE = "force on"` across both Native and Classic settings tables and parses `"2" | "force" | "force on"`.
+  - Adds `FORCED` override and `ask_force()` in Native (`neural.rs`) and Classic (`nr.rs`) to clear pause state and bypass VRAM guardrails when explicitly requested.
+  - Updates launcher `isNrEnabled()` checks, F3 toggle, and OptGuard warnings so `force on` clearly warns that VRAM safety protection is disabled.
+- **XeSS + OptiScaler 6× Auto-Adopt, 1-Click Foreign Backup/Restore & Fallback (`optiscaler_xefg.rs`, `process.rs`, `main.rs`, `main.ts`):**
+  - Auto-adopts older unmarked OptiScaler `dxgi.dll` files (verifying OptiScaler markers) while preserving non-OptiScaler foreign DLLs.
+  - Adds `inspect_status`, `backup_foreign_and_install` (`dxgi.dll.rs-backup`), and `restore_foreign_backup` IPC commands plus inline status bar and `"optiscaler-warning"` event toast.
+  - Falls back to `MFGUnlocker` (RTX 40) or SM86 FG (RTX 30) whenever OptiScaler is not armed instead of silently clamping to DLSS 2×.
+  - Removes stale `(OptiScaler needs DLSS)` label and `2×` clamp when OptiScaler XeFG is enabled, and auto-enables `frame_generation = 2x` when toggling `optiscalerXefg` on.
+- **Heavy RT / Ultrawide VRAM Optimization & Windows Developer Mode Check (`settings.rs`, `pcsetup.rs`, `main.rs`, `main.ts`):**
+  - Tunes 8 GB (`frame_generation` capped at `2x`, `path_tracing`/`standalone_rtao`/`full_reflections` off) and 12 GB high-res (`full_reflections = off`, `texture_streaming_quality = medium`, `upscaler_mode = quality`, `rtFarObjects = false`).
+  - Adds `optiscaler_blocked_dxgi`, `heavy_full_reflections`, `heavy_rt_far_objects`, and `classic_8gb_texture_detail_full` warnings plus a 1-click **"Optimize heavy RT/Upscale (1-click)"** banner on the Play page (with `settings.ini` backup).
+  - Adds a **Windows Developer Mode** diagnostic card in the Optimize tab with a 1-click link to `ms-settings:developers`.
+- **Classic Fallback Unknown-Key Log Cleanup (`crates/larp-hle/src/settings.rs`, `mnk.rs`):**
+  - Downgrades 60+ known Native-only/legacy `settings.ini` keys and 4 retired `bindings.ini` keys from `WARN` to `DEBUG` in Classic fallback mode.
+
 ## v1.2.1 (2026-12-30) — XeSS + OptiScaler 6×, DLSS 5 12 GB Stability, Live 2-Way F10 Sync & UI/i18n Polish
 
 - **OptiScaler + `dlssg-to-xefg` (2×–6×) & XeSS Frame Gen Routing (`generate.rs`, `optiscaler_xefg.rs`, `process.rs`, `runtimes.rs`, `unlock.rs`, `support.rs`):**

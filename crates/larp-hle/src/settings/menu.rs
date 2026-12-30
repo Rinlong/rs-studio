@@ -814,9 +814,9 @@ fn neural_key_free(raw_vks: &[u8], bound: &[(larp_core::pad::PadControl, Vec<u8>
 /// F3: neural rendering on or off at once, saved like the menu's row.
 fn toggle_neural_rendering(s: &mut State) {
     let Some(o) = s.opts.iter().position(|o| o.def.target == Target::NeuralRendering) else { return };
-    let on = s.opts[o].written() != Some(1.0);
+    let on = !s.opts[o].written().is_some_and(|v| v != 0.0);
     change(s, o, Some(usize::from(on)));
-    if (s.opts[o].written() == Some(1.0)) == on {
+    if s.opts[o].written().is_some_and(|v| v != 0.0) == on {
         tracing::info!(on, "settings: neural rendering toggled (F3)");
         let body = if on { dlss::nr::status() } else { "Press F3 to turn it on again.".to_owned() };
         neural_toast(if on { "ON" } else { "OFF" }, body);

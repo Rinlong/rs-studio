@@ -19,9 +19,11 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use serde::Serialize;
 use tempfile::NamedTempFile;
 
 pub const PROXY_DLL: &str = "dxgi.dll";
+pub const BACKUP_PROXY_NAME: &str = "dxgi.dll.rs-backup";
 pub const CONFIG_FILE: &str = "OptiScaler.ini";
 pub const OPTI_FOLDER: &str = "OptiScaler";
 pub const MARKER_NAME: &str = ".rs-studio-optiscaler-xefg.txt";
@@ -249,6 +251,177 @@ fn same_file_bytes(a: &Path, b: &Path) -> bool {
         && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Detects whether an unmarked `dxgi.dll` is an OptiScaler build (e.g. an older R&S Studio / Tequila install)
+/// rather than a foreign proxy like ReShade or SpecialK.
+pub fn looks_like_optiscaler_dll(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 80 * 1024 * 1024 {
+        return false;
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    let has_ascii_brand = contains_subslice(&bytes, b"OptiScaler");
+    let has_ascii_key = contains_subslice(&bytes, b"FGNvngxReplacement")
+        || contains_subslice(&bytes, b"OptiDllPath")
+        || contains_subslice(&bytes, b"Dx12Upscaler");
+    if has_ascii_brand && has_ascii_key {
+        return true;
+    }
+    let utf16_brand: Vec<u8> = "OptiScaler"
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    contains_subslice(&bytes, &utf16_brand)
+}
+
+fn ini_has_rs_header(ini_path: &Path) -> bool {
+    fs::read_to_string(ini_path).ok().is_some_and(|text| {
+        text.lines().next().is_some_and(|first| {
+            let trimmed = first.trim_start_matches('\u{feff}');
+            trimmed.starts_with("; Written by R&S Studio")
+                || trimmed.starts_with("; Written by Tequila")
+        })
+    })
+}
+
+/// Current OptiScaler installation state reported to the Launcher UI.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptiScalerStatus {
+    pub enabled: bool,
+    pub multiplier: u32,
+    pub ready: bool,
+    pub missing_runtimes: Vec<String>,
+    pub blocked_by_file: Option<String>,
+    pub backup_exists: bool,
+    pub active_dir: String,
+}
+
+/// Inspects whether OptiScaler + `dlssg-to-xefg` + Intel XeSS can be armed for `target_dir`.
+pub fn inspect_status(
+    root: &Path,
+    target_dir: &Path,
+    game_dir: &Path,
+    enabled: bool,
+    multiplier: u32,
+) -> OptiScalerStatus {
+    let mut missing_runtimes = Vec::new();
+    let optiscaler_dll = find_file([
+        root.join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
+        game_dir.join("bin").join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
+    ]);
+    if optiscaler_dll.is_none() {
+        missing_runtimes.push("optiscaler".to_owned());
+    }
+    if find_file([
+        root.join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
+        game_dir.join("bin").join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
+    ])
+    .is_none()
+    {
+        missing_runtimes.push("dlssg-to-xefg".to_owned());
+    }
+    if [root.join("xess"), game_dir.join("bin").join("xess")]
+        .into_iter()
+        .find(|dir| has_xess_pair(dir))
+        .is_none()
+    {
+        missing_runtimes.push("xess".to_owned());
+    }
+
+    let owned = read_marker(target_dir).ok().flatten().unwrap_or_default();
+    let proxy_path = target_dir.join(PROXY_DLL);
+    let proxy_owned = owned.iter().any(|entry| entry.eq_ignore_ascii_case(PROXY_DLL));
+    let blocked_by_file = if proxy_path.exists() && !proxy_owned {
+        let same_as_source = optiscaler_dll
+            .as_ref()
+            .is_some_and(|src| same_file_bytes(src, &proxy_path));
+        if same_as_source || looks_like_optiscaler_dll(&proxy_path) {
+            None
+        } else {
+            Some(proxy_path.display().to_string())
+        }
+    } else {
+        None
+    };
+
+    let backup_exists = target_dir.join(BACKUP_PROXY_NAME).is_file();
+    let ready = missing_runtimes.is_empty() && blocked_by_file.is_none();
+    OptiScalerStatus {
+        enabled,
+        multiplier: multiplier.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER),
+        ready,
+        missing_runtimes,
+        blocked_by_file,
+        backup_exists,
+        active_dir: target_dir.display().to_string(),
+    }
+}
+
+/// Moves an existing foreign `dxgi.dll` aside to `dxgi.dll.rs-backup` and installs OptiScaler cleanly.
+pub fn backup_foreign_and_install(
+    target_dir: &Path,
+    sources: &Sources,
+    multiplier: u32,
+    upscaler: &str,
+    rr_active: bool,
+) -> Result<PathBuf> {
+    let proxy_path = target_dir.join(PROXY_DLL);
+    let backup_path = target_dir.join(BACKUP_PROXY_NAME);
+    if proxy_path.exists() && !is_managed_proxy(target_dir, PROXY_DLL) {
+        if backup_path.exists() {
+            fs::remove_file(&backup_path)
+                .with_context(|| format!("Replacing old backup {}", backup_path.display()))?;
+        }
+        fs::rename(&proxy_path, &backup_path).with_context(|| {
+            format!(
+                "Backing up {} to {}",
+                proxy_path.display(),
+                backup_path.display()
+            )
+        })?;
+    }
+    if let Err(err) = install_with_options(target_dir, sources, multiplier, upscaler, rr_active) {
+        if !proxy_path.exists() && backup_path.exists() {
+            let _ = fs::rename(&backup_path, &proxy_path);
+        }
+        return Err(err);
+    }
+    Ok(backup_path)
+}
+
+/// Removes R&S Studio's OptiScaler files and restores `dxgi.dll.rs-backup` to `dxgi.dll`.
+pub fn restore_foreign_backup(target_dir: &Path) -> Result<()> {
+    cleanup(target_dir)?;
+    let backup_path = target_dir.join(BACKUP_PROXY_NAME);
+    let proxy_path = target_dir.join(PROXY_DLL);
+    ensure!(
+        backup_path.is_file(),
+        "No backup file found at {}",
+        backup_path.display()
+    );
+    ensure!(
+        !proxy_path.exists(),
+        "Cannot restore backup because {} already exists",
+        proxy_path.display()
+    );
+    fs::rename(&backup_path, &proxy_path).with_context(|| {
+        format!(
+            "Restoring {} to {}",
+            backup_path.display(),
+            proxy_path.display()
+        )
+    })?;
+    Ok(())
+}
+
 fn remove_if_exists(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -313,23 +486,20 @@ pub fn install_with_options(
     );
 
     let mut owned = read_marker(target_dir)?.unwrap_or_default();
+    let rs_ini_present = ini_has_rs_header(&target_dir.join(CONFIG_FILE));
     let is_rs_managed_unmarked = |rel: &str, dest: &Path| -> bool {
         match rel {
-            CONFIG_FILE => fs::read_to_string(dest).ok().is_some_and(|text| {
-                text.lines().next().is_some_and(|first| {
-                    let trimmed = first.trim_start_matches('\u{feff}');
-                    trimmed.starts_with("; Written by R&S Studio")
-                        || trimmed.starts_with("; Written by Tequila")
-                })
-            }),
-            PROXY_DLL => same_file_bytes(&sources.optiscaler_dll, dest),
+            CONFIG_FILE => ini_has_rs_header(dest),
+            PROXY_DLL => {
+                same_file_bytes(&sources.optiscaler_dll, dest) || looks_like_optiscaler_dll(dest)
+            }
             "OptiScaler/libxess_fg.dll" => {
-                same_file_bytes(&sources.xess_dir.join(XESS_FILES[0]), dest)
+                rs_ini_present || same_file_bytes(&sources.xess_dir.join(XESS_FILES[0]), dest)
             }
             "OptiScaler/libxell.dll" => {
-                same_file_bytes(&sources.xess_dir.join(XESS_FILES[1]), dest)
+                rs_ini_present || same_file_bytes(&sources.xess_dir.join(XESS_FILES[1]), dest)
             }
-            PLUGIN_REL => same_file_bytes(&sources.plugin_dll, dest),
+            PLUGIN_REL => rs_ini_present || same_file_bytes(&sources.plugin_dll, dest),
             _ => false,
         }
     };
@@ -610,5 +780,40 @@ mod tests {
         fs::write(fx2.target.join(PROXY_DLL), b"reshade-dxgi-foreign").unwrap();
         assert!(install(&fx2.target, &fx2.sources, 4).is_err());
         assert_eq!(fs::read(fx2.target.join(PROXY_DLL)).unwrap(), b"reshade-dxgi-foreign");
+    }
+
+    #[test]
+    fn auto_adopts_older_optiscaler_dll_and_handles_foreign_backup_restore() {
+        let fx = Fixture::new();
+        // Older OptiScaler binary (different bytes, recognizable OptiScaler signature) is auto-adopted.
+        fs::write(
+            fx.target.join(PROXY_DLL),
+            b"MZ...OptiScaler v0.9.9...FGNvngxReplacement...OptiDllPath...",
+        )
+        .unwrap();
+        fs::write(fx.target.join(CONFIG_FILE), "; Written by R&S Studio for OptiScaler\r\n").unwrap();
+        let st = inspect_status(&fx.root, &fx.target, &fx.root, true, 6);
+        assert!(st.ready, "{st:?}");
+        assert!(st.blocked_by_file.is_none());
+        install(&fx.target, &fx.sources, 6).unwrap();
+        assert_eq!(fs::read(fx.target.join(PROXY_DLL)).unwrap(), b"optiscaler-v10");
+
+        // Foreign dxgi.dll is reported as blocked, backed up cleanly, and restored cleanly.
+        let fx2 = Fixture::new();
+        fs::write(fx2.target.join(PROXY_DLL), b"reshade-foreign-proxy").unwrap();
+        let blocked = inspect_status(&fx2.root, &fx2.target, &fx2.root, true, 6);
+        assert!(!blocked.ready);
+        assert!(blocked.blocked_by_file.is_some());
+        assert!(!blocked.backup_exists);
+
+        let backup = backup_foreign_and_install(&fx2.target, &fx2.sources, 6, "xess", false).unwrap();
+        assert!(backup.is_file());
+        assert_eq!(fs::read(&backup).unwrap(), b"reshade-foreign-proxy");
+        assert_eq!(fs::read(fx2.target.join(PROXY_DLL)).unwrap(), b"optiscaler-v10");
+        assert!(inspect_status(&fx2.root, &fx2.target, &fx2.root, true, 6).ready);
+
+        restore_foreign_backup(&fx2.target).unwrap();
+        assert!(!backup.exists());
+        assert_eq!(fs::read(fx2.target.join(PROXY_DLL)).unwrap(), b"reshade-foreign-proxy");
     }
 }
