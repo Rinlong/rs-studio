@@ -2,6 +2,15 @@
 
 ## v1.2.3 (2026-12-31) — Native GPU Soft-Reset, Eviction Thrash Fix, Achievements Wiring, Bundled Mod-Core, F-Row Hotkey Protection & F9/F10 Sync
 
+- **Unified F9 & F10 Opacity (`0%–100%`, 5% Steps) (`larp-game`, `overlay.rs`, `studio_perf.rs`, `minibar.rs`, `studio_ui.rs`, `panels/studio/menu.rs`, `i18n_vi.rs`, `vi.ts`):**
+  - Applies `panel_opacity` (`Overlay & F10 opacity` / `Độ trong suốt bảng F9 & F10`) to both the F9 overlay (full HUD + minibar) and the F10 in-game menu (including Color Studio).
+  - Expands choices to 21 steps from `0%` to `100%` in `5%` increments (default `80%`), removes hidden `20%`/`190`/`215` alpha floors, and eliminates F10 triple alpha stacking so `0%` leaves the background completely transparent while keeping text, selection bars, and 1px borders legible for live color grading.
+  - Exposes `panel_opacity` as a live-preview interactive slider in Native F10 and invalidates `BackdropCache` + off-present paint tick immediately on change.
+- **DLSS 5 12 GB+ VRAM Guardrail & Re-Enable Fix (`neural.rs`, `hooks.rs`, `settings/mod.rs`, `larp-game`, `i18n_vi.rs`, `vi.ts`):**
+  - Classifies `≥ 11 GiB` physical GPUs (e.g. RTX 4070 SUPER 11,997 MiB) as `large_card` even when Windows shrinks the dynamic DXGI budget below `10 GiB`, preventing premature `384 MiB` reserve + `roomy` deadlocks.
+  - Separates WDDM eviction (`EVICTION_STREAK_LIMIT = 6`) from slow-frame stalls (`SLOW_STREAK_LIMIT = 12`) with accurate logs and adds a 5-second grace window after live graphics / `Frame Warp` / soft-reset changes so brief transitions never kick DLSS 5 off for 60s.
+  - Clears guardrail cooldown immediately on explicit user re-enable (`Off → On`, `F3`, lowering `NR resolution`, changing `NR preset`, or F10 `Reset GPU / FG`) and surfaces rate-limited in-game toast notices showing exact VRAM headroom + guidance (`NR Scale 75%/50%` or `Force on`).
+  - Aligns Classic & Native `neural_rendering` description text and Vietnamese localization.
 - **Native GPU Soft-Reset & Eviction Thrash Fix (`hooks.rs`, `textures.rs`, `space.rs`, `screen_streamline.rs`, `screen.rs`, `tickhold.rs`, `settings/mod.rs`, `neural.rs`, `panels/studio/menu.rs`):**
   - Eliminates the 5-second `MakeResident` WDDM thrash loop that triggered `DXGI_ERROR_DEVICE_HUNG (0x887A0006)` on tight VRAM: enforces free VRAM headroom (`max(512 MiB, strayed + 256 MiB)`), adds exponential backoff (`15s → 30s → 60s`, resetting only after `strayed` drops by `≥ 64 MiB`), restricts texture reclaim to drawn render targets (`≤ 128` objects / `512 MiB`), and caps space heap reclaim at `128` heaps (`128 MiB`).
   - Adds automatic safe soft GPU/FG reset (purge idle heaps + `make_room()` via `Submission::still` + Streamline FG re-arm + `tickhold::reset()`) on live graphics/DLSS/NR/PT/FG setting changes and `≥ 512 MiB` resize bursts — matching the pause-map `V` reset without leaving the world.

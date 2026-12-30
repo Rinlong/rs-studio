@@ -594,3 +594,68 @@ fn the_panels_have_the_programs_version() {
     let version = |text: &str| text.lines().find_map(|l| l.strip_prefix("version = ").map(|v| v.trim().to_owned())).unwrap();
     assert_eq!(version(own), version(root));
 }
+
+#[test]
+fn panel_opacity_uses_5_percent_slider_from_zero_and_previews_live() {
+    let _one = settings::alone();
+    let folder = folder("panel-opacity-slider");
+    let file = folder.join("settings.ini");
+    let original = "[picture]\n";
+    std::fs::write(&file, original).unwrap();
+    settings::load(file.clone());
+
+    let def = larp_game::settings::SETTINGS
+        .iter()
+        .find(|s| s.key == "panel_opacity")
+        .unwrap();
+    assert_eq!(def.choices.len(), 21);
+    assert_eq!(def.choices.first().unwrap().text, "0%");
+    assert_eq!(def.choices.get(1).unwrap().text, "5%");
+    assert_eq!(def.choices.last().unwrap().text, "100%");
+    assert_eq!(def.target.layer_default(), Some("80%"));
+
+    let mut m = menu::Menu::default();
+    let press = |m: &mut menu::Menu, key| {
+        m.poll(key, &[]);
+        m.poll(0, &[]);
+    };
+    press(&mut m, f1::TOGGLE);
+    let page = menu::PICTURE_PAGE;
+    assert_eq!(m.page, page);
+    let pos = m.rows().iter().position(|&k| k == "panel_opacity").unwrap();
+    m.cursor[page] = pos;
+    m.scroll();
+    m.show();
+
+    let panel = m.panel("");
+    let slider_row = panel
+        .rows
+        .iter()
+        .find(|r| r.spans.first().is_some_and(|s| s.text == def.label))
+        .expect("panel_opacity row missing");
+    assert!(
+        matches!(slider_row.band, overlay::Band::Slider { selected: true, .. }),
+        "expected Band::Slider for panel_opacity, got {:?}",
+        slider_row.band
+    );
+
+    // Enter edit mode, step left once (80% -> 75%), verify live preview.
+    press(&mut m, menu::CONFIRM);
+    press(&mut m, menu::LEFT);
+    assert_eq!(pick("panel_opacity"), settings::named("panel_opacity", "75%").unwrap());
+    // Step down all the way to 0% (15 more left presses from 75% -> 0%).
+    for _ in 0..16 {
+        press(&mut m, menu::LEFT);
+    }
+    assert_eq!(pick("panel_opacity"), settings::named("panel_opacity", "0%").unwrap());
+    // Save 0% and verify persisted value.
+    press(&mut m, menu::CONFIRM);
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("panel_opacity = 0%"), "saved ini: {saved}");
+
+    // Reset back to default 80%.
+    press(&mut m, f1::TOGGLE);
+    std::fs::write(&file, original).unwrap();
+    settings::load(file);
+    std::fs::remove_dir_all(folder).unwrap();
+}

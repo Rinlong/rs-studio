@@ -193,7 +193,7 @@ fn meant(of: &Setting, text: &str) -> Option<f64> {
             Ok(percent) if (75.0..=200.0).contains(&percent) => Some(percent / 100.0),
             _ => part(text, 0.75, 2.0),
         },
-        Target::PanelOpacity => part(text, 0.2, 1.0),
+        Target::PanelOpacity => part(text, 0.0, 1.0),
         Target::ColorFilter => part(text, 0.0, 1.0),
         Target::ColorPresetStrength => part(text, 0.0, 1.5),
         Target::Warmth => part(text, -1.0, 1.0),
@@ -651,6 +651,9 @@ fn tell(o: &Opt) {
         Target::NeuralRendering => {
             crate::render::neural::ask_force(value == Some(2.0));
             crate::render::neural::ask(value.is_some_and(|v| v != 0.0));
+            if value == Some(1.0) {
+                crate::render::neural::clear_pause_for_retry();
+            }
         }
         Target::NeuralRenderingScale => crate::render::neural::ask_part(value.unwrap_or(1.0) as f32),
         Target::NrLevel(of) => crate::render::neural::ask_level(of, value.map(|v| v as f32)),
@@ -672,8 +675,14 @@ fn tell(o: &Opt) {
         Target::HdrPaperWhite => crate::render::hdr::set_white(value.map(|v| v as f32)),
         Target::RainFix | Target::WeatherLook => tell_rain(o.def.target, value),
         Target::Reflex => crate::render::reflex::set(value),
-        Target::FrameWarp => crate::render::warp::ask(value == Some(1.0)),
-        Target::FrameWarpReach => crate::render::warp::ask_reach(value),
+        Target::FrameWarp => {
+            crate::render::neural::note_live_change();
+            crate::render::warp::ask(value == Some(1.0));
+        }
+        Target::FrameWarpReach => {
+            crate::render::neural::note_live_change();
+            crate::render::warp::ask_reach(value);
+        }
         Target::NvapiCvv => crate::render::cvv::ask(value != Some(0.0)),
         Target::ScreenEffect(effect) => engine::effects::keep(effect, value != Some(0.0)),
         Target::Darkening => engine::effects::darken(value.map(|v| v as f32)),
@@ -1728,6 +1737,8 @@ mod tests {
             ("panel_scale", "120", Some(1.2)),
             ("panel_scale", "1.2", Some(1.2)),
             ("panel_scale", "60%", None),
+            ("panel_opacity", "0%", Some(0.0)),
+            ("panel_opacity", "5%", Some(0.05)),
             ("panel_opacity", "20%", Some(0.2)),
             ("hdr_paper_white", "203", Some(203.0)),
             ("hdr_paper_white", "9000", Some(500.0)),

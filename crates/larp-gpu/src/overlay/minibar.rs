@@ -204,8 +204,14 @@ fn paint(items: &[Item], [w, h]: [f32; 2], s: f32, theme: &GlassTheme) -> Canvas
     let mut c = Canvas::new(w as u32, h as u32);
     // Sharp Neo-Graphite obsidian strip matching rs-studio-overlays-kit.html.
     let [r, g, b] = GROUND;
-    let covers = (super::panel_opacity() * 1.15 * 255.0).round().clamp(215.0, 255.0) as u8;
-    c.fill_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, [r, g, b, covers]);
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let covers = (opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+    if covers > 0 {
+        c.fill_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, [r, g, b, covers]);
+    }
+    let chrome_a = (72.0 + opacity * 183.0).round().clamp(72.0, 255.0) as u8;
+    let line_col = [LINE[0], LINE[1], LINE[2], chrome_a];
+    let border_col = [BORDER[0], BORDER[1], BORDER[2], chrome_a];
     let [ar, ag, ab] = if theme.is_light { [0x7d, 0xd3, 0xfc] } else { theme.accent_primary };
     let one = s.round().max(1.0);
     let mut x = PAD * s;
@@ -224,7 +230,7 @@ fn paint(items: &[Item], [w, h]: [f32; 2], s: f32, theme: &GlassTheme) -> Canvas
             c.fill_rounded_rect(cell_rect, 0.0, DANGER_BG);
         }
         if i > 0 {
-            c.fill_rounded_rect(Rect::new(cell_x0, 0.0, one, h), 0.0, LINE);
+            c.fill_rounded_rect(Rect::new(cell_x0, 0.0, one, h), 0.0, line_col);
         }
         let mut put = |x: f32, style: FontStyle, size: f32, text: &str, colour: [u8; 4], halo: bool| {
             let y = ((h - Canvas::measure_text(style, size, text).1) * 0.5).round();
@@ -248,7 +254,7 @@ fn paint(items: &[Item], [w, h]: [f32; 2], s: f32, theme: &GlassTheme) -> Canvas
         put(x + label, FontStyle::Numeric, FONT * s, &item.value, colour, !is_fps);
         x += label + value;
     }
-    c.stroke_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, one, BORDER);
+    c.stroke_rounded_rect(Rect::new(0.0, 0.0, w, h), 0.0, one, border_col);
     c
 }
 
@@ -345,6 +351,7 @@ mod tests {
 
     #[test]
     fn letters_stay_legible_over_a_bright_sky() {
+        let _opacity_guard = super::super::lock_panel_opacity_test(80);
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         let (bar, _) = render(&snapshot(), (1920, 1080), 96, 1080, 100, &theme).unwrap();
         assert!(bar.pixels.iter().all(|p| p[3] >= 200), "dark all over");

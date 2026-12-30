@@ -61,6 +61,9 @@ pub(crate) fn ask(on: bool) {
         EPOCH.fetch_add(1, Relaxed);
         WORKED.store(false, Relaxed);
         NO_USE.store(false, Relaxed);
+        if on {
+            held(&SESSION).room.clear_pause_for_retry(Instant::now());
+        }
     }
 }
 
@@ -76,7 +79,23 @@ pub(crate) fn ask_force(on: bool) {
 }
 
 pub(crate) fn ask_part(part: f32) {
-    PART.store(part.clamp(0.25, 1.0).to_bits(), Relaxed);
+    let bits = part.clamp(0.25, 1.0).to_bits();
+    if PART.swap(bits, Relaxed) != bits {
+        clear_pause_for_retry();
+    }
+}
+
+/// Grants a short grace window so transient hitches right after changing a live
+/// graphics/Frame-Warp setting never trip the slow-frame eviction guard.
+pub(crate) fn note_live_change() {
+    held(&SESSION).room.note_live_change(Instant::now());
+}
+
+/// Clears any guardrail cooldown/pause so an explicit user action (Off->On, F3,
+/// lowering NR resolution, changing preset, or F10 Reset GPU/FG) retries right away.
+pub(crate) fn clear_pause_for_retry() {
+    held(&SESSION).room.clear_pause_for_retry(Instant::now());
+    NO_USE.store(false, Relaxed);
 }
 
 // Darner 91a50d0 (GPL-3.0-or-later). These are presentation settings, separate from
@@ -174,7 +193,7 @@ pub(crate) fn ask_preset(preset: Option<u32>) {
     drop(options);
     if before != preset {
         EPOCH.fetch_add(1, Relaxed);
-        NO_USE.store(false, Relaxed);
+        clear_pause_for_retry();
     }
 }
 
@@ -702,6 +721,16 @@ const JUST: u64 = 1800;
 
 /// Minimum cooldown after an eviction spiral before DLSS 5 may allocate again.
 const EVICTION_COOLDOWN: Duration = Duration::from_secs(60);
+const EVICTION_STREAK_LIMIT: u32 = 6;
+const SLOW_STREAK_LIMIT: u32 = 12;
+const SETTING_GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spiral {
+    None,
+    Evicted,
+    Stalled,
+}
 
 struct Pause {
     good: u32,
@@ -715,50 +744,83 @@ struct Room {
     strained: u32,
     evicted_streak: u32,
     slow_streak: u32,
+    grace_until: Option<Instant>,
+    manual_retry: bool,
     pause: Option<Pause>,
     back: Option<u64>,
 }
 
 impl Room {
-    const NEW: Room = Room { frame: 0, strained: 0, evicted_streak: 0, slow_streak: 0, pause: None, back: None };
+    const NEW: Room = Room {
+        frame: 0,
+        strained: 0,
+        evicted_streak: 0,
+        slow_streak: 0,
+        grace_until: None,
+        manual_retry: false,
+        pause: None,
+        back: None,
+    };
+
+    fn note_live_change(&mut self, now: Instant) {
+        self.grace_until = Some(now + SETTING_GRACE);
+        self.slow_streak = 0;
+    }
+
+    fn clear_pause_for_retry(&mut self, now: Instant) {
+        self.pause = None;
+        self.strained = 0;
+        self.evicted_streak = 0;
+        self.slow_streak = 0;
+        self.grace_until = Some(now + SETTING_GRACE);
+        self.manual_retry = true;
+    }
 
     /// Protects DLSS 5 against WDDM eviction spirals: if Windows has evicted >= 256 MiB to RAM
-    /// for >= 4 consecutive frames, or frame times stall >= 200 ms near budget for >= 4 frames,
-    /// pause DLSS 5 immediately with a 60 s cooldown and slow recovery.
-    fn eviction_spiral(&mut self, there: bool, strayed_bytes: u64, frame_ms: f32, memory: Option<[u64; 2]>, now: Instant) -> bool {
+    /// for >= 6 consecutive frames, or frame times stall >= 200 ms near budget for >= 12 frames
+    /// outside the post-setting grace window, pause DLSS 5 with a 60 s cooldown and slow recovery.
+    fn eviction_spiral(&mut self, there: bool, strayed_bytes: u64, frame_ms: f32, memory: Option<[u64; 2]>, now: Instant) -> Spiral {
         if !there {
             self.evicted_streak = 0;
             self.slow_streak = 0;
-            return false;
+            return Spiral::None;
         }
         if strayed_bytes >= (256 << 20) {
             self.evicted_streak = self.evicted_streak.saturating_add(1);
         } else {
             self.evicted_streak = 0;
         }
+        let in_grace = self.grace_until.is_some_and(|until| now < until);
         let tight = memory.is_some_and(|[used, room]| room != 0 && used.saturating_add(512 << 20) >= room);
-        if frame_ms >= 200.0 && tight {
+        if in_grace {
+            self.slow_streak = 0;
+        } else if frame_ms >= 200.0 && tight {
             self.slow_streak = self.slow_streak.saturating_add(1);
         } else {
             self.slow_streak = 0;
         }
-        if self.evicted_streak >= 4 || self.slow_streak >= 4 {
+        if self.evicted_streak >= EVICTION_STREAK_LIMIT {
             self.evicted_streak = 0;
             self.slow_streak = 0;
             self.pause = Some(Pause { good: 0, roomy: 0, slow: true, until: Some(now + EVICTION_COOLDOWN) });
-            return true;
+            return Spiral::Evicted;
         }
-        false
+        if self.slow_streak >= SLOW_STREAK_LIMIT {
+            self.evicted_streak = 0;
+            self.slow_streak = 0;
+            self.pause = Some(Pause { good: 0, roomy: 0, slow: true, until: Some(now + EVICTION_COOLDOWN) });
+            return Spiral::Stalled;
+        }
+        Spiral::None
     }
 
-    /// On small cards (< 10 GiB DXGI budget) leave 384 MiB for the engine; on 12 GB+ cards
-    /// (e.g. RTX 4070 SUPER ~10.9 GiB DXGI budget) leave 128 MiB so DLSS 5 is not dropped
-    /// while still below the real budget. When not yet created (e.g. returning from a menu/
-    /// cutscene idle drop), allow 12 GB+ cards to start as long as `used + need + SPARE <= budget`.
-    fn pressure(&mut self, there: bool, memory: Option<[u64; 2]>, need: u64, roomy: bool, now: Instant) -> bool {
-        let large_card = memory.is_some_and(|[_, room]| room >= 10 << 30);
+    /// On small cards (< 11 GiB physical VRAM and < 10 GiB DXGI budget) leave 384 MiB for the engine;
+    /// on 12 GB+ cards (e.g. RTX 4070 SUPER 11,997 MiB, even when Windows lowers dynamic DXGI budget
+    /// to ~9.3–10.0 GiB) leave 128 MiB so DLSS 5 is not misclassified as an 8 GB card and deadlocked.
+    fn pressure(&mut self, there: bool, memory: Option<[u64; 2]>, physical_vram: u64, need: u64, roomy: bool, now: Instant) -> bool {
+        let large_card = physical_vram >= (11 << 30) || memory.is_some_and(|[_, room]| room >= (10 << 30));
         let budget = memory.filter(|&[_, room]| room != 0).map(|[used, room]| {
-            let reserve = if room < 10 << 30 { 384 << 20 } else { 128 << 20 };
+            let reserve = if large_card { 128 << 20 } else { 384 << 20 };
             [used, room.saturating_sub(reserve).max(1)]
         });
         // A failed query must never authorize a fresh model allocation.
@@ -1021,6 +1083,17 @@ fn bridge(device: &ID3D12Device) -> Result<&'static Bridge, String> {
     BRIDGE.get_or_init(|| Bridge::new(device)).as_ref().map_err(Clone::clone)
 }
 
+fn notify_pause(title: &str, body: String, immediate: bool) {
+    static LAST_PAUSE_NOTICE_MS: AtomicU64 = AtomicU64::new(0);
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    let now_ms = BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let last = LAST_PAUSE_NOTICE_MS.load(Relaxed);
+    if immediate || last == 0 || now_ms.saturating_sub(last) >= 60_000 {
+        LAST_PAUSE_NOTICE_MS.store(now_ms, Relaxed);
+        crate::panels::notice(title, body);
+    }
+}
+
 /// The list [`over`] recorded into does not go to the card: what was made in it never was.
 pub(super) fn not_run() {
     held(&SESSION).made = None;
@@ -1087,33 +1160,61 @@ pub(super) unsafe fn over(
     if guarded() && !FORCED.load(Relaxed) {
         let now = Instant::now();
         let memory = super::card::memory_used();
+        let physical_vram = super::card::get().map_or(0, |c| c.memory);
+        let need = needs(&key);
         let roomy = !super::card::short();
         let strayed_bytes = super::strayed::bytes();
         let frame_ms = super::frames::latest().max(super::frames::usual()).as_secs_f32() * 1000.0;
         let there_now = s.ahead.busy || s.made.as_ref().is_some_and(|made| made.key == key);
-        let evicted = s.room.eviction_spiral(there_now, strayed_bytes, frame_ms, memory, now);
-        let lacks = if evicted {
-            if let Some([used, room]) = memory {
+        let spiral = s.room.eviction_spiral(there_now, strayed_bytes, frame_ms, memory, now);
+        let lacks = match spiral {
+            Spiral::Evicted => {
+                let vram_msg = match memory {
+                    Some([used, room]) => format!("{}/{} MiB", used >> 20, room >> 20),
+                    None => "không đọc được".into(),
+                };
                 tracing::warn!(
-                    "neural rendering: auto-paused — Windows evicted {} MiB to RAM (used={}/{} MiB, frame={:.1}ms); rollback LARP_NR_GUARDRAILS=0",
+                    "neural rendering: auto-paused — Windows evicted {} MiB to RAM (vram={}, frame={:.1}ms); rollback LARP_NR_GUARDRAILS=0",
                     strayed_bytes >> 20,
-                    used >> 20,
-                    room >> 20,
+                    vram_msg,
                     frame_ms
                 );
-            } else {
-                tracing::warn!(
-                    "neural rendering: auto-paused — Windows evicted {} MiB to RAM (frame={:.1}ms); rollback LARP_NR_GUARDRAILS=0",
-                    strayed_bytes >> 20,
-                    frame_ms
+                notify_pause(
+                    "DLSS 5 Tạm Dừng (VRAM)",
+                    format!(
+                        "Windows đẩy {} MiB sang RAM ({vram_msg}). Hạ NR Scale 75%/50% hoặc chọn Force on trong F10.",
+                        strayed_bytes >> 20
+                    ),
+                    false,
                 );
+                true
             }
-            true
-        } else if pressure_guard() {
-            s.room.pressure(there_now, memory, needs(&key), roomy, now)
-        } else {
-            let made = s.made.is_some();
-            s.room.lacks(made, memory, needs(&key), roomy, now)
+            Spiral::Stalled => {
+                let vram_msg = match memory {
+                    Some([used, room]) => format!("{}/{} MiB", used >> 20, room >> 20),
+                    None => "không đọc được".into(),
+                };
+                tracing::warn!(
+                    "neural rendering: auto-paused — {} slow frames >=200ms near VRAM limit (vram={}, frame={:.1}ms, evicted={} MiB); rollback LARP_NR_GUARDRAILS=0",
+                    SLOW_STREAK_LIMIT,
+                    vram_msg,
+                    frame_ms,
+                    strayed_bytes >> 20
+                );
+                notify_pause(
+                    "DLSS 5 Tạm Dừng (VRAM)",
+                    format!(
+                        "{SLOW_STREAK_LIMIT} khung >200ms sát trần VRAM ({vram_msg}). Hạ NR Scale 75%/50% hoặc chọn Force on trong F10."
+                    ),
+                    false,
+                );
+                true
+            }
+            Spiral::None if pressure_guard() => s.room.pressure(there_now, memory, physical_vram, need, roomy, now),
+            Spiral::None => {
+                let made = s.made.is_some();
+                s.room.lacks(made, memory, need, roomy, now)
+            }
         };
         if lacks {
             ACTIVE.store(false, Relaxed);
@@ -1124,20 +1225,31 @@ pub(super) unsafe fn over(
             }
             let old = s.made.take();
             s.last = None;
-            let reason = if evicted {
-                "paused: Windows evicted VRAM to RAM"
-            } else if memory.is_none_or(|[_,budget]|budget == 0) {
-                "waiting for a valid VRAM sample"
-            } else if s.room.pause.as_ref().is_some_and(|p|p.slow) {
-                "paused: extended VRAM protection after severe or repeated pressure"
-            } else {
-                "paused: waiting for stable VRAM headroom"
+            if spiral == Spiral::None && s.room.manual_retry {
+                s.room.manual_retry = false;
+                let detail = match memory {
+                    Some([used, room]) => format!("{}/{} MiB, cần ~{} MiB trống", used >> 20, room >> 20, need.saturating_add(SPARE) >> 20),
+                    None => format!("không đọc được budget, cần ~{} MiB trống", need.saturating_add(SPARE) >> 20),
+                };
+                notify_pause(
+                    "DLSS 5 Chờ VRAM Trống",
+                    format!("Chưa đủ VRAM để bật lại ({detail}). Hạ NR Scale 75%/50% hoặc chọn Force on trong F10."),
+                    true,
+                );
+            }
+            let reason = match spiral {
+                Spiral::Evicted => "paused: Windows evicted VRAM to RAM",
+                Spiral::Stalled => "paused: repeated slow frames near VRAM budget",
+                Spiral::None if memory.is_none_or(|[_, budget]| budget == 0) => "waiting for a valid VRAM sample",
+                Spiral::None if s.room.pause.as_ref().is_some_and(|p| p.slow) => "paused: extended VRAM protection after severe or repeated pressure",
+                Spiral::None => "paused: waiting for stable VRAM headroom",
             };
             s.say(reason, true);
             drop(s);
             drop(old);
             return None;
         }
+        s.room.manual_retry = false;
     } else if FORCED.load(Relaxed) {
         static STRESS_FRAMES: AtomicU32 = AtomicU32::new(0);
         static LAST_WARN_MS: AtomicU64 = AtomicU64::new(0);
@@ -1349,15 +1461,15 @@ mod pressure_tests {
         let now = Instant::now();
         let mut room = Room::NEW;
         let good = Some([7 << 30, 12 << 30]);
-        assert!(room.pressure(false, None, 0, true, now));
+        assert!(room.pressure(false, None, 0, 0, true, now));
         for _ in 1..ROOMY_FRAMES {
-            assert!(room.pressure(false, good, 0, true, now));
+            assert!(room.pressure(false, good, 0, 0, true, now));
         }
-        assert!(room.pressure(false, Some([0, 0]), 0, true, now));
+        assert!(room.pressure(false, Some([0, 0]), 0, 0, true, now));
         for _ in 1..ROOMY_FRAMES {
-            assert!(room.pressure(false, good, 0, true, now));
+            assert!(room.pressure(false, good, 0, 0, true, now));
         }
-        assert!(!room.pressure(false, good, 0, true, now));
+        assert!(!room.pressure(false, good, 0, 0, true, now));
     }
 
     #[test]
@@ -1365,23 +1477,23 @@ mod pressure_tests {
         let t0 = Instant::now();
         let mut room = Room::NEW;
         let mem = Some([9 << 30, 10 << 30]);
-        assert!((0..3).all(|_| !room.eviction_spiral(true, 300 << 20, 45.0, mem, t0)));
-        assert!(room.eviction_spiral(true, 300 << 20, 45.0, mem, t0));
+        assert!((0..EVICTION_STREAK_LIMIT - 1).all(|_| room.eviction_spiral(true, 300 << 20, 45.0, mem, t0) == Spiral::None));
+        assert_eq!(room.eviction_spiral(true, 300 << 20, 45.0, mem, t0), Spiral::Evicted);
         assert!(room.pause.as_ref().is_some_and(|p| p.slow && p.until.is_some()));
         // Cooldown holds recovery back until 60s have elapsed.
         let good = Some([5 << 30, 12 << 30]);
-        assert!((0..SLOW_FRAMES + 10).all(|_| room.pressure(false, good, 0, true, t0 + Duration::from_secs(30))));
-        assert!((1..SLOW_FRAMES).all(|_| room.pressure(false, good, 0, true, t0 + EVICTION_COOLDOWN)));
-        assert!(!room.pressure(false, good, 0, true, t0 + EVICTION_COOLDOWN));
+        assert!((0..SLOW_FRAMES + 10).all(|_| room.pressure(false, good, 0, 0, true, t0 + Duration::from_secs(30))));
+        assert!((1..SLOW_FRAMES).all(|_| room.pressure(false, good, 0, 0, true, t0 + EVICTION_COOLDOWN)));
+        assert!(!room.pressure(false, good, 0, 0, true, t0 + EVICTION_COOLDOWN));
 
-        // Slow frame while tight also triggers auto-pause after 4 frames.
+        // Slow frame while tight triggers Spiral::Stalled after SLOW_STREAK_LIMIT frames.
         let mut room2 = Room::NEW;
-        assert!((0..3).all(|_| !room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0)));
-        assert!(room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0));
+        assert!((0..SLOW_STREAK_LIMIT - 1).all(|_| room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0) == Spiral::None));
+        assert_eq!(room2.eviction_spiral(true, 0, 250.0, Some([9800 << 20, 10 << 30]), t0), Spiral::Stalled);
         assert!(room2.pause.as_ref().is_some_and(|p| p.slow));
         // When not active, never triggers.
         let mut room3 = Room::NEW;
-        assert!((0..30).all(|_| !room3.eviction_spiral(false, 600 << 20, 500.0, mem, t0)));
+        assert!((0..30).all(|_| room3.eviction_spiral(false, 600 << 20, 500.0, mem, t0) == Spiral::None));
     }
 
     #[test]
@@ -1390,16 +1502,16 @@ mod pressure_tests {
         for room in [6 << 30, 8 << 30] {
             let mut state = Room::NEW;
             let tight = Some([room - (256 << 20), room]);
-            assert!(!state.pressure(true, tight, 0, false, now));
-            assert!(!state.pressure(true, Some([room / 2, room]), 0, true, now));
-            assert!((1..STRAINED).all(|_| !state.pressure(true, tight, 0, false, now)));
-            assert!(state.pressure(true, tight, 0, false, now));
+            assert!(!state.pressure(true, tight, 0, 0, false, now));
+            assert!(!state.pressure(true, Some([room / 2, room]), 0, 0, true, now));
+            assert!((1..STRAINED).all(|_| !state.pressure(true, tight, 0, 0, false, now)));
+            assert!(state.pressure(true, tight, 0, 0, false, now));
         }
         // 12 GB+ cards (e.g. RTX 4070 SUPER) keep a lighter 128 MiB reserve so they don't drop DLSS 5 prematurely.
         let mut mid = Room::NEW;
-        assert!((0..2 * STRAINED).all(|_| !mid.pressure(true, Some([(12 << 30) - (160 << 20), 12 << 30]), 0, false, now)));
+        assert!((0..2 * STRAINED).all(|_| !mid.pressure(true, Some([(12 << 30) - (160 << 20), 12 << 30]), 0, 0, false, now)));
         let mut large = Room::NEW;
-        assert!((0..2 * STRAINED).all(|_| !large.pressure(true, Some([(16 << 30) - (256 << 20), 16 << 30]), 0, false, now)));
+        assert!((0..2 * STRAINED).all(|_| !large.pressure(true, Some([(16 << 30) - (256 << 20), 16 << 30]), 0, 0, false, now)));
     }
 
     #[test]
@@ -1408,13 +1520,13 @@ mod pressure_tests {
         let room = 8 << 30;
         let good = Some([room - (2 << 30), room]);
         let mut state = Room::NEW;
-        assert!(state.pressure(true, Some([room + (200 << 20), room]), 0, false, now));
-        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true, now)));
-        assert!(state.pressure(false, good, 0, false, now), "an allocation just failed");
-        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, true, now)));
-        assert!(!state.pressure(false, good, 0, true, now));
+        assert!(state.pressure(true, Some([room + (200 << 20), room]), 0, 0, false, now));
+        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, 0, true, now)));
+        assert!(state.pressure(false, good, 0, 0, false, now), "an allocation just failed");
+        assert!((1..SLOW_FRAMES).all(|_| state.pressure(false, good, 0, 0, true, now)));
+        assert!(!state.pressure(false, good, 0, 0, true, now));
         for _ in 0..STRAINED {
-            state.pressure(true, Some([room - (200 << 20), room]), 0, false, now);
+            state.pressure(true, Some([room - (200 << 20), room]), 0, 0, false, now);
         }
         assert!(state.pause.is_some_and(|pause| pause.slow));
     }
@@ -1426,10 +1538,10 @@ mod pressure_tests {
         let need = 512 << 20;
         let mut state = Room::NEW;
         // 12 GiB uses 128 MiB reserve + 512 MiB need + 256 MiB spare = 896 MiB required headroom.
-        assert!(state.pressure(false, Some([room - (700 << 20), room]), need, true, now));
+        assert!(state.pressure(false, Some([room - (700 << 20), room]), 0, need, true, now));
         let enough = Some([room - (2 << 30), room]);
-        assert!((1..ROOMY_FRAMES).all(|_| state.pressure(false, enough, need, true, now)));
-        assert!(!state.pressure(false, enough, need, true, now));
+        assert!((1..ROOMY_FRAMES).all(|_| state.pressure(false, enough, 0, need, true, now)));
+        assert!(!state.pressure(false, enough, 0, need, true, now));
     }
 
     #[test]
@@ -1439,13 +1551,13 @@ mod pressure_tests {
         // 10239 MiB uses 384 MiB reserve (+512 need +256 spare = 1152 MiB).
         let below = 10_239u64 << 20;
         let mut r_below = Room::NEW;
-        assert!(r_below.pressure(false, Some([below - (1000 << 20), below]), need, true, now));
+        assert!(r_below.pressure(false, Some([below - (1000 << 20), below]), 0, need, true, now));
 
         // 10240 MiB uses 128 MiB reserve (+512 need +256 spare = 896 MiB):
         // 1000 MiB free fits immediately without entering pause.
         let at_10g = 10_240u64 << 20;
         let mut r_at = Room::NEW;
-        assert!(!r_at.pressure(false, Some([at_10g - (1000 << 20), at_10g]), need, true, now));
+        assert!(!r_at.pressure(false, Some([at_10g - (1000 << 20), at_10g]), 0, need, true, now));
 
         // Missing inputs (wait) stays silent before 2s, reports once at 2s/10s/65s.
         let mut told = Told { last: String::new(), waits: None };
@@ -1454,6 +1566,56 @@ mod pressure_tests {
         assert!(told.says("waits", false, t0 + Duration::from_secs(2)));
         assert!(!told.says("waits", false, t0 + Duration::from_secs(10)));
         assert!(!told.says("waits", false, t0 + Duration::from_secs(65)));
+    }
+
+    #[test]
+    fn physical_12gb_card_keeps_large_card_reserve_even_when_dxgi_budget_dips_below_10gib() {
+        let now = Instant::now();
+        let physical_vram = 11_997u64 << 20; // RTX 4070 SUPER
+        let dxgi_budget = 9_500u64 << 20; // Shrunk by Windows/background apps below 10 GiB
+        let need = 512u64 << 20;
+        // 128 MiB reserve + 512 MiB need + 256 MiB spare = 896 MiB required.
+        // With 1000 MiB free and roomy=false (pressure=tight), physical 12 GB must start immediately!
+        let mut state = Room::NEW;
+        assert!(!state.pressure(false, Some([dxgi_budget - (1000 << 20), dxgi_budget]), physical_vram, need, false, now));
+        // Same inputs with unknown physical VRAM (0) still treat < 10 GiB as small card and pause.
+        let mut small = Room::NEW;
+        assert!(small.pressure(false, Some([dxgi_budget - (1000 << 20), dxgi_budget]), 0, need, false, now));
+    }
+
+    #[test]
+    fn setting_change_grace_blocks_false_slow_frame_auto_pause_but_keeps_eviction_guard() {
+        let t0 = Instant::now();
+        let mem = Some([9_200u64 << 20, 9_500u64 << 20]);
+        let mut room = Room::NEW;
+        room.note_live_change(t0);
+        // 20 slow frames inside the 5s grace window never trip Spiral::Stalled.
+        assert!((0..20).all(|i| room.eviction_spiral(true, 216 << 20, 350.0, mem, t0 + Duration::from_millis(i * 100)) == Spiral::None));
+        // Sustained >=256 MiB eviction still trips Spiral::Evicted even during grace.
+        assert!((0..EVICTION_STREAK_LIMIT - 1).all(|_| room.eviction_spiral(true, 300 << 20, 350.0, mem, t0 + Duration::from_secs(2)) == Spiral::None));
+        assert_eq!(room.eviction_spiral(true, 300 << 20, 350.0, mem, t0 + Duration::from_secs(2)), Spiral::Evicted);
+    }
+
+    #[test]
+    fn clear_pause_for_retry_clears_cooldown_and_arms_manual_retry_flag() {
+        let t0 = Instant::now();
+        {
+            let mut s = held(&SESSION);
+            s.room.pause = Some(Pause { good: 0, roomy: 0, slow: true, until: Some(t0 + EVICTION_COOLDOWN) });
+            s.room.strained = STRAINED;
+            s.room.evicted_streak = 4;
+            s.room.slow_streak = 8;
+        }
+        NO_USE.store(true, Relaxed);
+        clear_pause_for_retry();
+        let s = held(&SESSION);
+        assert!(s.room.pause.is_none());
+        assert_eq!(s.room.strained, 0);
+        assert_eq!(s.room.evicted_streak, 0);
+        assert_eq!(s.room.slow_streak, 0);
+        assert!(s.room.manual_retry);
+        assert!(s.room.grace_until.is_some());
+        assert!(!NO_USE.load(Relaxed));
     }
 
     #[test]

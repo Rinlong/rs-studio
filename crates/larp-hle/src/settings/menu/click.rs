@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(s.opts[0].wanted, saved);
         assert!(apply(&mut s, overlay::MenuHit::Row(row), Press::Left));
         assert_eq!(s.menu.edit, None);
-        assert_eq!(s.opts[0].wanted, parse(def, "90%").unwrap());
+        assert_eq!(s.opts[0].wanted, parse(def, "85%").unwrap());
         // A right click steps back.
         assert!(apply(&mut s, overlay::MenuHit::Row(row), Press::Right));
         assert_eq!(s.opts[0].wanted, saved);

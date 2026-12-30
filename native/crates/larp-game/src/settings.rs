@@ -681,12 +681,27 @@ const PANEL_SCALES: &[Choice] = &[
     c("200%", 2.0),
 ];
 const PANEL_OPACITIES: &[Choice] = &[
+    c("0%", 0.00),
+    c("5%", 0.05),
+    c("10%", 0.10),
+    c("15%", 0.15),
+    c("20%", 0.20),
+    c("25%", 0.25),
     c("30%", 0.30),
+    c("35%", 0.35),
+    c("40%", 0.40),
+    c("45%", 0.45),
     c("50%", 0.50),
+    c("55%", 0.55),
+    c("60%", 0.60),
     c("65%", 0.65),
+    c("70%", 0.70),
+    c("75%", 0.75),
     c("80%", 0.80),
+    c("85%", 0.85),
     c("90%", 0.90),
-    c("100%", 1.0),
+    c("95%", 0.95),
+    c("100%", 1.00),
 ];
 /// `corona_size` and `corona_intensity` multipliers (`0` turns them off).
 const CORONA_SCALES: &[Choice] = &[
@@ -1116,7 +1131,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering",
         page: Page::Picture,
         label: "Neural Rendering (DLSS 5)",
-        about: "Off by default. Native Windows + upscaler. Force on bypasses VRAM guardrails (can spill VRAM or stutter). Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
+        about: "Off by default. Force on bypasses VRAM guardrails (can spill/stutter). Get Runtimes in System. RTX 50: signed NGX; RTX 20/30/40: openNR.",
         target: Target::NeuralRendering,
         choices: &[c("off", 0.0), c("on", 1.0), c(NR_FORCE, 2.0)],
         when: When::Now,
@@ -1525,8 +1540,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "panel_opacity",
         page: Page::Picture,
-        label: "Performance overlay opacity",
-        about: "How solid the F9 overlay's background is. Lower lets more of the game show through.",
+        label: "Overlay & F10 opacity",
+        about: "How solid the F9 overlay and F10 menu backgrounds are (0% = fully transparent for live color grading). Lower lets more of the game show through.",
         target: Target::PanelOpacity,
         choices: PANEL_OPACITIES,
         when: When::Now,

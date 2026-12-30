@@ -1060,6 +1060,10 @@ pub(crate) fn has_rendered_frame() -> bool {
 /// Schedules a safe GPU cache purge, Streamline FG re-arm, and tickhold pacing reset.
 pub(crate) fn request_soft_reset(reason: &'static str) {
     *SOFT_RESET_REASON.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
+    super::neural::note_live_change();
+    if matches!(reason, "F10 manual reset" | "neural_rendering" | "neural_rendering_scale" | "nr_preset") {
+        super::neural::clear_pause_for_retry();
+    }
     super::screen::request_soft_rearm();
     super::tickhold::reset();
 }

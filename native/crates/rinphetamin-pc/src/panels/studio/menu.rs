@@ -173,7 +173,7 @@ fn text(o: &Shown, pick: Pick) -> String {
     }
     match pick {
         None if o.def.key == "aim_vignette" => "Follow dark edges".into(),
-        None if matches!(target, Target::Warmth | Target::Darkening | Target::NrColorTone | Target::NrPasses | Target::SharperTextures | Target::Ours(Ours::AudioVolume | Ours::AudioDevice)) => o.usual.clone(),
+        None if matches!(target, Target::Warmth | Target::Darkening | Target::NrColorTone | Target::NrPasses | Target::SharperTextures | Target::PanelOpacity | Target::Ours(Ours::AudioVolume | Ours::AudioDevice)) => o.usual.clone(),
         None if target == Target::FirstPersonFov => "Game default".into(),
         Some(i) if target == Target::FirstPersonFov => format!("{} deg", o.def.choices[i].text),
         Some(i) if target == Target::Upscaler && o.def.choices[i].text == "off" => "Game Default (TAAU)".into(),
@@ -199,7 +199,7 @@ fn text(o: &Shown, pick: Pick) -> String {
 }
 
 fn has_track(def: &Setting) -> bool {
-    matches!(def.target, Target::FirstPersonFov | Target::Warmth | Target::Darkening | Target::NrColorTone | Target::Ours(Ours::AudioVolume))
+    matches!(def.target, Target::FirstPersonFov | Target::Warmth | Target::Darkening | Target::NrColorTone | Target::PanelOpacity | Target::Ours(Ours::AudioVolume))
 }
 
 /// Slider positions use edit indices. FOV includes the game default on its track.
@@ -214,7 +214,7 @@ fn track_range(def: &Setting) -> (usize, usize) {
 }
 
 fn track_index(o: &Shown, edit: usize) -> usize {
-    if edit == 0 && matches!(o.def.target, Target::Warmth | Target::NrColorTone | Target::NrPasses | Target::Ours(Ours::AudioVolume)) {
+    if edit == 0 && matches!(o.def.target, Target::Warmth | Target::NrColorTone | Target::NrPasses | Target::PanelOpacity | Target::Ours(Ours::AudioVolume)) {
         return index(o.def.choices.iter().position(|c| c.text == o.usual));
     }
     edit

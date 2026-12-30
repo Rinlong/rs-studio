@@ -966,17 +966,24 @@ pub(super) fn paint_boxed_shell(
     beam: bool,
 ) {
     let radius = 0.0;
-    canvas.drop_shadow_rounded_rect(
-        shell,
-        radius,
-        10.0 * s,
-        3.0 * s,
-        theme.shadow_rgb,
-        (theme.shadow_alpha * 0.65).min(0.55) * (opacity / GLASS_OPACITY).min(1.0),
-    );
-    let alpha = (opacity / GLASS_OPACITY * 242.0).round().clamp(190.0, 250.0) as u8;
-    canvas.fill_rounded_rect(shell, radius, [10, 10, 12, alpha]);
-    canvas.stroke_rounded_rect(shell, radius, 1.0, rgba(border_rgb, 255));
+    let clamped = opacity.clamp(0.0, 1.0);
+    let shadow_a = (theme.shadow_alpha * 0.65).min(0.55) * clamped;
+    if shadow_a > 0.002 {
+        canvas.drop_shadow_rounded_rect(
+            shell,
+            radius,
+            10.0 * s,
+            3.0 * s,
+            theme.shadow_rgb,
+            shadow_a,
+        );
+    }
+    let alpha = (clamped * 255.0).round().clamp(0.0, 255.0) as u8;
+    if alpha > 0 {
+        canvas.fill_rounded_rect(shell, radius, [10, 10, 12, alpha]);
+    }
+    let border_a = (96.0 + clamped * 159.0).round().clamp(96.0, 255.0) as u8;
+    canvas.stroke_rounded_rect(shell, radius, 1.0, rgba(border_rgb, border_a));
     if beam {
         let beam_h = (2.0 * s).max(2.0);
         let top = Rect::new(shell.x, shell.y, shell.w, beam_h);
@@ -1274,8 +1281,13 @@ fn paint_graph(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gla
     let guide = rgba(p.fg_subtle, if theme.is_light { 90 } else { 55 });
     let guides = [(16.667, guide), (33.333, guide)];
     // Recessed #070709 graph well with crisp 1px #1E1E24 border (0px radius).
-    c.fill_rounded_rect(r, 0.0, [7, 7, 9, 255]);
-    c.stroke_rounded_rect(r, 0.0, 1.0, [30, 30, 36, 255]);
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let well_a = (opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+    if well_a > 0 {
+        c.fill_rounded_rect(r, 0.0, [7, 7, 9, well_a]);
+    }
+    let border_a = (80.0 + opacity * 175.0).round().clamp(80.0, 255.0) as u8;
+    c.stroke_rounded_rect(r, 0.0, 1.0, [30, 30, 36, border_a]);
     let hitch = if theme.graph_stops.is_some() { theme.accent_warm } else { blend(theme.metric, p.fg, 0.55) };
     let inner = Rect::new(r.x + 1.0, r.y + 1.0, (r.w - 2.0).max(1.0), (r.h - 2.0).max(1.0));
     c.draw_frametime_graph(
@@ -2316,8 +2328,9 @@ pub(crate) mod tests {
                 (3840, 2160, 144),
                 (3840, 2160, 96),
             ] {
-                for percent in [75u32, 100, 125, 150, 200] {
-                    let (canvas, layout) =
+            for percent in [75u32, 100, 125, 150, 200] {
+                let _opacity_guard = super::super::lock_panel_opacity_test(80);
+                let (canvas, layout) =
                         render_perf_hud_with_layout(&snap, w, h, dpi, h, percent, &theme)
                             .unwrap_or_else(|| {
                                 panic!("HUD {mode:?} must fit {w}x{h} @ {dpi}dpi {percent}%")
@@ -2397,6 +2410,7 @@ pub(crate) mod tests {
 
     #[test]
     fn backdrop_cache_reuses_and_clears_cleanly() {
+        let _opacity_guard = super::super::lock_panel_opacity_test(80);
         clear_backdrop_cache();
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         let snap = sample_snapshot(HudMode::Full);
@@ -2763,6 +2777,29 @@ pub(crate) mod tests {
         assert_eq!(pace.sample(10, 1000, t0 + std::time::Duration::from_millis(6000)), None);
         // Completed hides ETA.
         assert_eq!(pace.sample(1000, 1000, t0 + std::time::Duration::from_millis(7000)), None);
+    }
+
+    #[test]
+    fn f9_panel_opacity_reaches_zero_and_scales_linearly() {
+        let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
+        let snap = sample_snapshot(HudMode::Full);
+        let sample_bg_alpha = |percent: u32| -> u8 {
+            let _guard = super::super::lock_panel_opacity_test(percent);
+            let (canvas, layout) =
+                render_perf_hud_with_layout(&snap, 1920, 1080, 96, 1080, 100, &theme).unwrap();
+            // Sample inside shell margin to the left of the content column (no text/border/graph).
+            let sx = (layout.shell.x + 3.0 * layout.scale).round() as u32;
+            let sy = (layout.shell.y + layout.shell.h * 0.5).round() as u32;
+            canvas.pixels[(sy * canvas.width + sx) as usize][3]
+        };
+        let a0 = sample_bg_alpha(0);
+        let a5 = sample_bg_alpha(5);
+        let a50 = sample_bg_alpha(50);
+        let a80 = sample_bg_alpha(80);
+        let a100 = sample_bg_alpha(100);
+        assert_eq!(a0, 0, "0% F9 opacity must have transparent shell background");
+        assert!(a5 > a0 && a5 < a50 && a50 < a80 && a80 < a100, "alphas must scale monotonically: {a0}, {a5}, {a50}, {a80}, {a100}");
+        assert!(a100 >= 250, "100% F9 opacity must be solid: {a100}");
     }
 
     #[test]

@@ -413,7 +413,7 @@ fn env_value(s: &Setting, text: &str) -> Option<f64> {
         Target::CoronaSize | Target::CoronaIntensity => parse_scale_env(text, 0.0, 4.0),
         Target::PanelScale => parse_panel_scale_env(text),
         Target::ColorFilter => parse_scale_env(text, 0.0, 1.0),
-        Target::PanelOpacity => parse_scale_env(text, 0.20, 1.0),
+        Target::PanelOpacity => parse_scale_env(text, 0.0, 1.0),
         Target::HdrPaperWhite => larp_gpu::hdr::parse_paper_white(text).map(f64::from),
     }
 }

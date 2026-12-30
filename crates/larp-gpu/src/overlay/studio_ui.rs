@@ -54,8 +54,15 @@ pub(crate) const SHELL_W: f32 = 1260.0;
 pub(crate) const SHELL_H: f32 = 760.0;
 const SHADOW_PAD: f32 = 24.0;
 const VISIBLE_ROWS: usize = 14;
-/// The menu keeps a little more of the glass than F9: it holds more text.
-const MENU_OPACITY: f32 = 0.90;
+
+fn surface_alpha(opacity: f32, max_alpha: u8) -> u8 {
+    (f32::from(max_alpha) * opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8
+}
+
+fn border_alpha(opacity: f32, min_alpha: u8, max_alpha: u8) -> u8 {
+    let t = opacity.clamp(0.0, 1.0);
+    (f32::from(min_alpha) + f32::from(max_alpha - min_alpha) * t).round().clamp(0.0, 255.0) as u8
+}
 
 /// Live GPU/system telemetry displayed in the R&S Studio F10 top bar and ribbon.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -932,6 +939,7 @@ struct BackdropCache {
     canvas_h: u32,
     scale_bits: u32,
     theme_name: &'static str,
+    opacity_bits: u32,
     canvas: Canvas,
 }
 
@@ -940,6 +948,8 @@ static BACKDROP_CACHE: std::sync::Mutex<Option<BackdropCache>> = std::sync::Mute
 fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     let scale_bits = layout.scale.to_bits();
     let theme_name = theme.palette.name;
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let opacity_bits = opacity.to_bits();
     {
         let guard = BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(cached) = guard.as_ref()
@@ -947,6 +957,7 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
             && cached.canvas_h == layout.canvas_h
             && cached.scale_bits == scale_bits
             && cached.theme_name == theme_name
+            && cached.opacity_bits == opacity_bits
         {
             return cached.canvas.clone();
         }
@@ -956,22 +967,59 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     let s = layout.scale;
 
     // Flat obsidian matte F10 shell matching rs-studio-overlays-kit.html (.f10-shell).
-    super::studio_perf::paint_boxed_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY, [50, 50, 58], true);
+    // Paint shadow + disjoint interior bands ONCE each (no double/triple alpha stacking)
+    // so 0% yields a completely transparent glass backdrop for live Color Studio grading.
+    let shadow_a = (theme.shadow_alpha * 0.65).min(0.55) * opacity;
+    if shadow_a > 0.002 {
+        canvas.drop_shadow_rounded_rect(
+            layout.shell,
+            0.0,
+            10.0 * s,
+            3.0 * s,
+            theme.shadow_rgb,
+            shadow_a,
+        );
+    }
     let inner_x = layout.shell.x + 1.0;
     let inner_w = (layout.shell.w - 2.0).max(0.0);
     let header_bot = layout.header.bottom().round();
     let footer_top = layout.footer.y.round();
     let beam_h = (2.0 * s).max(2.0);
     // Header (#0A0A0B), body/inspector (#0D0D10), footer (#0A0A0B).
-    canvas.fill_rounded_rect(Rect::new(inner_x, layout.shell.y + beam_h, inner_w, (header_bot - layout.shell.y - beam_h).max(0.0)), 0.0, [10, 10, 11, 248]);
-    canvas.fill_rounded_rect(Rect::new(inner_x, header_bot, inner_w, (footer_top - header_bot).max(0.0)), 0.0, [13, 13, 16, 240]);
-    canvas.fill_rounded_rect(Rect::new(inner_x, footer_top, inner_w, (layout.shell.bottom() - 1.0 - footer_top).max(0.0)), 0.0, [10, 10, 11, 248]);
+    let hf_a = surface_alpha(opacity, 255);
+    let body_a = surface_alpha(opacity, 245);
+    if hf_a > 0 {
+        canvas.fill_rounded_rect(
+            Rect::new(inner_x, layout.shell.y + beam_h, inner_w, (header_bot - layout.shell.y - beam_h).max(0.0)),
+            0.0,
+            [10, 10, 11, hf_a],
+        );
+    }
+    if body_a > 0 {
+        canvas.fill_rounded_rect(
+            Rect::new(inner_x, header_bot, inner_w, (footer_top - header_bot).max(0.0)),
+            0.0,
+            [13, 13, 16, body_a],
+        );
+    }
+    if hf_a > 0 {
+        canvas.fill_rounded_rect(
+            Rect::new(inner_x, footer_top, inner_w, (layout.shell.bottom() - 1.0 - footer_top).max(0.0)),
+            0.0,
+            [10, 10, 11, hf_a],
+        );
+    }
+    // Outer 1px shell border + full-width 2px Sunset top horizon beam.
+    canvas.stroke_rounded_rect(layout.shell, 0.0, 1.0, [50, 50, 58, border_alpha(opacity, 90, 255)]);
+    let top = Rect::new(layout.shell.x, layout.shell.y, layout.shell.w, beam_h);
+    canvas.fill_rounded_rect_stops_h(top, 0.0, &theme.horizon_stops);
     // Crisp 1px #2C2C31 section dividers.
-    canvas.fill_hline(inner_x, header_bot, inner_w, 1.0, [44, 44, 49, 255]);
-    canvas.fill_hline(inner_x, footer_top, inner_w, 1.0, [44, 44, 49, 255]);
+    let div_col = [44, 44, 49, border_alpha(opacity, 72, 255)];
+    canvas.fill_hline(inner_x, header_bot, inner_w, 1.0, div_col);
+    canvas.fill_hline(inner_x, footer_top, inner_w, 1.0, div_col);
     let split_x = (layout.left_card.right() + (layout.right_inspector.x - layout.left_card.right()) * 0.5).round();
     if split_x > layout.shell.x + 1.0 && split_x < layout.shell.right() - 1.0 {
-        canvas.fill_rounded_rect(Rect::new(split_x, header_bot, 1.0, (footer_top - header_bot).max(0.0)), 0.0, [44, 44, 49, 255]);
+        canvas.fill_rounded_rect(Rect::new(split_x, header_bot, 1.0, (footer_top - header_bot).max(0.0)), 0.0, div_col);
     }
 
     let mut guard = BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -980,6 +1028,7 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
         canvas_h: layout.canvas_h,
         scale_bits,
         theme_name,
+        opacity_bits,
         canvas: canvas.clone(),
     });
     canvas
@@ -1109,6 +1158,9 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
     }
 
     // Live FPS and frame time inside a sharp bordered #141418 telemetry chip.
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let chip_a = surface_alpha(opacity, 235);
+    let chip_border = [42, 42, 50, border_alpha(opacity, 84, 255)];
     let right = layout.shell.right() - 22.0 * s;
     match (model.telemetry.fps, model.telemetry.frame_ms) {
         (Some(fps), Some(ms)) => {
@@ -1120,8 +1172,10 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
             let chip_w = fw + 5.0 * s + uw + 12.0 * s + mw + 24.0 * s;
             let chip_h = 30.0 * s;
             let chip = Rect::new(right - chip_w, cy - chip_h * 0.5, chip_w, chip_h);
-            canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, 255]);
-            canvas.stroke_rounded_rect(chip, 0.0, 1.0, [42, 42, 50, 255]);
+            if chip_a > 0 {
+                canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, chip_a]);
+            }
+            canvas.stroke_rounded_rect(chip, 0.0, 1.0, chip_border);
             let fx = chip.x + 12.0 * s;
             canvas.draw_text(fx, chip.center_y() - fh * 0.5, FontStyle::Numeric, 18.0 * s, [244, 244, 242, 255], TextAlign::Left, &fps_txt);
             canvas.draw_text(fx + fw + 5.0 * s, chip.center_y() - uh * 0.5 + 2.0 * s, FontStyle::Mono, 10.0 * s, rgba(theme.accent_primary, 255), TextAlign::Left, "FPS");
@@ -1131,8 +1185,10 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
             let lbl = "SETTINGS";
             let (tw, th) = Canvas::measure_text(FontStyle::Mono, 11.0 * s, lbl);
             let chip = Rect::new(right - tw - 20.0 * s, cy - 13.0 * s, tw + 20.0 * s, 26.0 * s);
-            canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, 255]);
-            canvas.stroke_rounded_rect(chip, 0.0, 1.0, [42, 42, 50, 255]);
+            if chip_a > 0 {
+                canvas.fill_rounded_rect(chip, 0.0, [20, 20, 24, chip_a]);
+            }
+            canvas.stroke_rounded_rect(chip, 0.0, 1.0, chip_border);
             canvas.draw_text(chip.x + chip.w * 0.5, chip.center_y() - th * 0.5, FontStyle::Mono, 11.0 * s, [161, 161, 170, 255], TextAlign::Center, lbl);
         }
     }
@@ -1163,8 +1219,12 @@ fn paint_telemetry_ribbon(
         let bar_w = 56.0 * s;
         let pill_w = 10.0 * s + lw + 6.0 * s + vw + 10.0 * s + bar_w + 10.0 * s;
         let rect = Rect::new(x, py, pill_w, pill_h);
-        canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, 255]);
-        canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, 255]);
+        let opacity = super::panel_opacity().clamp(0.0, 1.0);
+        let bg_a = surface_alpha(opacity, 235);
+        if bg_a > 0 {
+            canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, bg_a]);
+        }
+        canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, border_alpha(opacity, 84, 255)]);
 
         let mut cx = rect.x + 10.0 * s;
         canvas.draw_text(
@@ -1276,9 +1336,20 @@ fn draw_status_chip(
     let (tw, th) = Canvas::measure_text(FontStyle::Mono, font, label);
     let w = 9.0 * s + tw + 9.0 * s;
     let rect = Rect::new(x, y, w, h);
-    let bg = if tinted { rgba(dot_rgb, 26) } else { [20, 20, 24, 255] };
-    let border = if tinted { rgba(dot_rgb, 110) } else { [42, 42, 50, 255] };
-    canvas.fill_rounded_rect(rect, 0.0, bg);
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let bg = if tinted {
+        rgba(dot_rgb, surface_alpha(opacity, 36))
+    } else {
+        [20, 20, 24, surface_alpha(opacity, 235)]
+    };
+    let border = if tinted {
+        rgba(dot_rgb, border_alpha(opacity, 110, 160))
+    } else {
+        [42, 42, 50, border_alpha(opacity, 84, 255)]
+    };
+    if bg[3] > 0 {
+        canvas.fill_rounded_rect(rect, 0.0, bg);
+    }
     canvas.stroke_rounded_rect(rect, 0.0, 1.0, border);
     let fg = if tinted && !theme.is_light { blend(theme.palette.fg, dot_rgb, 0.25) } else { theme.palette.fg };
     canvas.draw_text(
@@ -1294,8 +1365,9 @@ fn draw_status_chip(
 }
 
 fn draw_glass_card(canvas: &mut Canvas, rect: Rect, _radius: f32, _theme: &GlassTheme) {
-    canvas.fill_rounded_rect(rect, 0.0, [13, 13, 16, 225]);
-    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [34, 34, 40, 255]);
+    // Border only: the backdrop already fills the body band once so alpha never double-stacks.
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [34, 34, 40, border_alpha(opacity, 80, 255)]);
 }
 
 fn paint_settings_card(
@@ -1376,21 +1448,26 @@ fn paint_settings_card(
         }
     }
 
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let div_col = [theme.divider[0], theme.divider[1], theme.divider[2], border_alpha(opacity, 56, theme.divider[3])];
     canvas.fill_hline(
         card.x + 12.0 * s,
         card.y + head_h,
         card.w - 24.0 * s,
         1.0,
-        theme.divider,
+        div_col,
     );
 
     // Setting rows.
     let label_font = 14.0 * s;
     let when_font = 11.0 * s;
+    let row_rule_a = surface_alpha(opacity, 255);
     let mut slider_iter = layout.sliders.iter();
 
     for (i, (row, &rect)) in model.rows.iter().zip(&layout.row_rects).enumerate() {
-        canvas.fill_hline(rect.x, rect.bottom().round(), rect.w, 1.0, [23, 23, 28, 255]);
+        if row_rule_a > 0 {
+            canvas.fill_hline(rect.x, rect.bottom().round(), rect.w, 1.0, [23, 23, 28, row_rule_a]);
+        }
         if row.selected {
             canvas.fill_rounded_rect(rect, 0.0, [244, 244, 242, 17]);
             // Full-height solid white 3px active indicator bar (.f10-row.is-selected::before).
@@ -1468,11 +1545,13 @@ fn paint_settings_card(
 
                     // Clickable [Reset] button (sharp matte box)
                     let rr = sl.reset_rect;
-                    canvas.fill_rounded_rect(
-                        rr,
-                        0.0,
-                        super::studio_perf::faded(if *reset_enabled { theme.card_nested } else { theme.divider }, 0.9),
+                    let reset_bg = super::studio_perf::faded(
+                        if *reset_enabled { theme.card_nested } else { theme.divider },
+                        0.9 * opacity,
                     );
+                    if reset_bg[3] > 0 {
+                        canvas.fill_rounded_rect(rr, 0.0, reset_bg);
+                    }
                     canvas.stroke_rounded_rect(
                         rr,
                         0.0,
@@ -1500,11 +1579,14 @@ fn paint_settings_card(
                 let pill_w = (vw + cell_w * 2.0 + 24.0 * s).clamp(132.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
                 // .f10-segedit: #0E0E12 body, 1px #F4F4F2 border, square #1C1C22 < > cells.
-                canvas.fill_rounded_rect(pill, 0.0, [14, 14, 18, 255]);
+                let seg_a = surface_alpha(opacity, 245);
                 let left_cell = Rect::new(pill.x, pill.y, cell_w, pill.h);
                 let right_cell = Rect::new(pill.right() - cell_w, pill.y, cell_w, pill.h);
-                canvas.fill_rounded_rect(left_cell, 0.0, [28, 28, 34, 255]);
-                canvas.fill_rounded_rect(right_cell, 0.0, [28, 28, 34, 255]);
+                if seg_a > 0 {
+                    canvas.fill_rounded_rect(pill, 0.0, [14, 14, 18, seg_a]);
+                    canvas.fill_rounded_rect(left_cell, 0.0, [28, 28, 34, seg_a]);
+                    canvas.fill_rounded_rect(right_cell, 0.0, [28, 28, 34, seg_a]);
+                }
                 let border = if row.selected { [244, 244, 242, 255] } else { [50, 50, 58, 255] };
                 canvas.stroke_rounded_rect(pill, 0.0, 1.0, border);
                 canvas.fill_rounded_rect(Rect::new(left_cell.right(), pill.y, 1.0, pill.h), 0.0, border);
@@ -1590,7 +1672,10 @@ fn paint_settings_card(
                 let (vw, vh) = Canvas::measure_text(FontStyle::Mono, 11.5 * s, value);
                 let pill_w = (vw + 22.0 * s).clamp(64.0 * s, max_w);
                 let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect(pill, 0.0, [20, 20, 24, 255]);
+                let choice_a = surface_alpha(opacity, 235);
+                if choice_a > 0 {
+                    canvas.fill_rounded_rect(pill, 0.0, [20, 20, 24, choice_a]);
+                }
                 canvas.stroke_rounded_rect(
                     pill,
                     0.0,
@@ -1655,11 +1740,14 @@ fn paint_settings_card(
         let track_y = card.y + head_h + 10.0 * s;
         let track_h = card.bottom() - 12.0 * s - track_y;
         let track_w = 3.5 * s;
-        canvas.fill_rounded_rect(
-            Rect::new(track_x, track_y, track_w, track_h),
-            0.0,
-            [30, 30, 36, 255],
-        );
+        let track_a = surface_alpha(opacity, 220);
+        if track_a > 0 {
+            canvas.fill_rounded_rect(
+                Rect::new(track_x, track_y, track_w, track_h),
+                0.0,
+                [30, 30, 36, track_a],
+            );
+        }
         let visible_frac = (VISIBLE_ROWS as f32 / model.total_items as f32).clamp(0.14, 1.0);
         let thumb_h = (track_h * visible_frac).max(24.0 * s);
         let max_scroll = model.total_items.saturating_sub(VISIBLE_ROWS).max(1) as f32;
@@ -1668,7 +1756,7 @@ fn paint_settings_card(
         canvas.fill_rounded_rect(
             Rect::new(track_x, thumb_y, track_w, thumb_h),
             0.0,
-            [113, 113, 122, 255],
+            [113, 113, 122, border_alpha(opacity, 140, 255)],
         );
     }
 }
@@ -1894,8 +1982,12 @@ fn paint_inspector_card(
         content_w,
         effect_box_h,
     );
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
     let eff_rgb = tone_rgb(model.effect_tone, theme);
-    canvas.fill_rounded_rect(eff_rect, 0.0, [20, 20, 24, 255]);
+    let eff_a = surface_alpha(opacity, 235);
+    if eff_a > 0 {
+        canvas.fill_rounded_rect(eff_rect, 0.0, [20, 20, 24, eff_a]);
+    }
     let eff_stripe = (3.0 * s).max(2.0);
     canvas.fill_rounded_rect(
         Rect::new(eff_rect.x, eff_rect.y, eff_stripe, eff_rect.h),
@@ -1967,7 +2059,11 @@ fn paint_advisor_card(
         chip_w,
         chip_h,
     );
-    canvas.fill_rounded_rect(chip, 0.0, rgba(lim_rgb, 28));
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let chip_bg_a = surface_alpha(opacity, 36);
+    if chip_bg_a > 0 {
+        canvas.fill_rounded_rect(chip, 0.0, rgba(lim_rgb, chip_bg_a));
+    }
     canvas.stroke_rounded_rect(chip, 0.0, 1.0, rgba(lim_rgb, 180));
     canvas.draw_text(
         chip.x + chip.w * 0.5,
@@ -2185,8 +2281,12 @@ fn draw_mini_tile(
     theme: &GlassTheme,
 ) {
     let p = &theme.palette;
-    canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, 255]);
-    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, 255]);
+    let opacity = super::panel_opacity().clamp(0.0, 1.0);
+    let tile_a = surface_alpha(opacity, 235);
+    if tile_a > 0 {
+        canvas.fill_rounded_rect(rect, 0.0, [20, 20, 24, tile_a]);
+    }
+    canvas.stroke_rounded_rect(rect, 0.0, 1.0, [42, 42, 50, border_alpha(opacity, 84, 255)]);
     canvas.draw_text(
         rect.x + 11.0 * s,
         rect.y + 5.0 * s,
@@ -2256,8 +2356,12 @@ fn paint_footer(
         }
         let cap = Rect::new(x, cy - cap_h * 0.5, cap_w, cap_h);
         // .keycap: sharp 0px #1C1C22 bg + 1px #3C3C44 border.
-        canvas.fill_rounded_rect(cap, 0.0, [28, 28, 34, 255]);
-        canvas.stroke_rounded_rect(cap, 0.0, 1.0, [60, 60, 68, 255]);
+        let opacity = super::panel_opacity().clamp(0.0, 1.0);
+        let cap_a = surface_alpha(opacity, 240);
+        if cap_a > 0 {
+            canvas.fill_rounded_rect(cap, 0.0, [28, 28, 34, cap_a]);
+        }
+        canvas.stroke_rounded_rect(cap, 0.0, 1.0, [60, 60, 68, border_alpha(opacity, 96, 255)]);
         canvas.draw_text(
             cap.x + cap.w * 0.5,
             cap.center_y() - kh * 0.5,
@@ -3543,6 +3647,7 @@ mod tests {
 
     #[test]
     fn live_menu_tracks_telemetry_resize_and_restart_changes() {
+        let _opacity_guard = super::super::lock_panel_opacity_test(80);
         let mut panel = sample_panel_picture_page();
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         let check = |panel: &Panel, w, h, telemetry: TelemetrySnapshot| {
@@ -3741,6 +3846,7 @@ mod tests {
         let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
 
         for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160)] {
+            let _opacity_guard = super::super::lock_panel_opacity_test(80);
             let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
             let (canvas, layout) = render_menu(&model, w, h, &theme)
                 .unwrap_or_else(|| panic!("menu must fit {w}x{h}"));
@@ -4134,5 +4240,50 @@ mod tests {
                 assert!(path.is_file());
             }
         }
+    }
+
+    #[test]
+    fn f10_panel_opacity_scales_from_zero_to_full_and_invalidates_backdrop_cache() {
+        let panel = sample_panel_picture_page();
+        let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
+        let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
+
+        let sample = |percent: u32| -> (u8, bool) {
+            let _guard = super::super::lock_panel_opacity_test(percent);
+            let (canvas, layout) = render_menu(&model, 1920, 1080, &theme).unwrap();
+            // Open body background pixel in the gutter between left card and right inspector.
+            let gx = ((layout.left_card.right() + layout.right_inspector.x) * 0.5 + 3.0).round() as u32;
+            let gy = (layout.left_card.y + layout.left_card.h * 0.5).round() as u32;
+            let bg_alpha = canvas.pixels[(gy * canvas.width + gx) as usize][3];
+            // Check header tab text stays opaque even when background is 0%.
+            let tab = layout.tab_rects[0];
+            let mut has_opaque_text = false;
+            for py in tab.y.round() as u32..tab.bottom().round() as u32 {
+                for px in tab.x.round() as u32..tab.right().round() as u32 {
+                    let p = canvas.pixels[(py * canvas.width + px) as usize];
+                    if p[3] > 200 && p[0] > 180 && p[1] > 180 && p[2] > 180 {
+                        has_opaque_text = true;
+                        break;
+                    }
+                }
+                if has_opaque_text {
+                    break;
+                }
+            }
+            (bg_alpha, has_opaque_text)
+        };
+
+        let (a0, text0) = sample(0);
+        let (a5, _) = sample(5);
+        let (a50, _) = sample(50);
+        let (a80, _) = sample(80);
+        let (a100, _) = sample(100);
+        assert_eq!(a0, 0, "0% F10 opacity must leave body completely transparent");
+        assert!(text0, "header text must stay opaque and legible at 0% opacity");
+        assert!(
+            a5 > a0 && a5 < a50 && a50 < a80 && a80 < a100,
+            "F10 backdrop alphas must scale monotonically: {a0}, {a5}, {a50}, {a80}, {a100}"
+        );
+        assert!(a100 >= 240, "100% F10 opacity must be nearly solid: {a100}");
     }
 }

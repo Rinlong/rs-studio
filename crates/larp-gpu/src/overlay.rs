@@ -282,17 +282,31 @@ pub fn ask_panel_scale(percent: u32) {
     PANEL_PERCENT.store(percent.clamp(75, 200), Ordering::Relaxed);
 }
 
-/// F9 background opacity in percent of the theme's glass (default 80%).
+/// F9 overlay and F10 menu background opacity in percent (default 80%).
 static PANEL_OPACITY: AtomicU32 = AtomicU32::new(80);
 
-/// Set the F9 background opacity on its next drawing, within 20% to 100%.
+/// Set the F9 overlay and F10 menu background opacity on the next drawing, within 0% to 100%.
 pub fn ask_panel_opacity(percent: u32) {
-    PANEL_OPACITY.store(percent.clamp(20, 100), Ordering::Relaxed);
+    PANEL_OPACITY.store(percent.clamp(0, 100), Ordering::Relaxed);
 }
 
-/// The F9 background opacity as a fraction of the theme's glass.
+/// The F9 overlay and F10 menu background opacity as a fraction (`0.0..=1.0`).
 pub(crate) fn panel_opacity() -> f32 {
     PANEL_OPACITY.load(Ordering::Relaxed) as f32 / 100.0
+}
+
+#[cfg(test)]
+pub(crate) fn lock_panel_opacity_test(percent: u32) -> impl Drop {
+    static LOCK: Mutex<()> = Mutex::new(());
+    struct Guard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ask_panel_opacity(80);
+        }
+    }
+    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    ask_panel_opacity(percent);
+    Guard(guard)
 }
 
 /// The requested F9 size before fitting the panel to the output.
@@ -1718,7 +1732,9 @@ mod copy {
             }
             // Refresh live telemetry pills at 1 Hz, and paint a changed menu,
             // on a background thread so present never stalls.
-            let tick = (advisor::telemetry_epoch() / 2) | ((super::i18n_vi::active_lang() as u64) << 48);
+            let tick = (advisor::telemetry_epoch() / 2)
+                | ((super::PANEL_OPACITY.load(Ordering::Relaxed) as u64) << 40)
+                | ((super::i18n_vi::active_lang() as u64) << 48);
             if d.due(tick)
                 && blend::ready(host, output.format)
                 && let Some(painter) = painter()
