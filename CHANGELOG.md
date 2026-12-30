@@ -1,5 +1,33 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.2.0 (2026-12-30) — R&S Color Studio, 12-Tab Settings & Ctrl+K, Corona Fix, 5-Engine Neo-Graphite Matte UI, Auto-Sync Việt hóa v3.0.1 & Smart Warnings
+
+- **R&S Color Studio (Lightroom & DaVinci) + `NCG Trắng Sáng` + `yellow_filter` Fix (`color_studio.rs`, `color-studio.ts`, `main.ts`, `vi.ts`, `i18n_vi.rs`):**
+  - Full live cinematic color grading pipeline in linear space before RenoDX HDR (zero tinting of HUD, minimap, F9/F10, or Menyoo): Exposure/Contrast/Highlights/Shadows/Whites/Blacks/Temp/Tint/Vibrance/Saturation/Skin Protect, DaVinci 3-Way Wheels (Lift/Gamma/Gain), Split Toning, Filmic Curve (Pivot/Toe/Shoulder), Clarity/Halation/Film Grain/Vignette, Split Wipe preview, and custom JSON import/export presets.
+  - Adds **`NCG Trắng Sáng`** preset (clean neutral white look inspired by VODKA/NCG, automatically setting `yellow_filter = 0%`). Selecting `NVE Crystal` or `Natural` also neutralizes `yellow_filter = 0%`; selecting `default` restores it.
+  - Clarifies `Yellow filter` across Launcher (`vi.ts`), F10 overlay (`i18n_vi.rs`), and both game settings tables (`0%` = remove yellow tint completely, `100%` = vanilla yellow).
+- **5-Engine Neo-Graphite Matte UI v2.0 & 1:1 Overlays Kit (`theme.css`, `rinphetamin-ui.css`, `splash.ts`, `minibar.rs`, `trophy.rs`, `canvas.rs`, `studio_perf.rs`, `studio_ui.rs`):**
+  - Unifies all 5 engines and 24 UI surfaces to Neo-Graphite Matte v2.0 (`audit-design-system.ps1`: **0 violations**).
+  - Ports the full 1:1 `rs-studio-overlays-kit.html` design to in-game overlays (F9 Performance Panel, F10 Settings Menu, Minibar, Trophy Toast, Concept A Intro Splash with Replay Intro).
+  - Fixes Home Hero `•••` overlap (moves Color Studio into sidebar + `•••` menu), cleans CPU HUD naming, fixes Quick Setup VRAM meter race, and tunes 12 GB+ High/Ultra presets (`texture_streaming_quality = high`, `upscaler_sharpening = 0.4`).
+- **12-Tab Settings Parity, `Ctrl+K` Search & Debug Tab (`settings.rs`, `main.ts`, `debug_vars.rs`):**
+  - Synchronizes 66+ Native INI fields and 7 `LaunchOptions` across 12 dedicated tabs with instant `Ctrl+K` search and a live `LARP_*` / `RS_*` / `RSSTUDIO_*` Debug variable editor.
+- **Corona Size/Intensity Controls & Issue #129 Dynamic Lens-Flare Fix:**
+  - Adds live corona size and intensity controls plus dynamic lens-flare scaling to prevent oversized streetlamp/headlight halos.
+- **OptiScaler Compatibility, 8 GB Ultrawide Protection & 6 Non-Blocking Smart Warnings (`settings.rs`, `main.rs`, `main.ts`):**
+  - Restores DLSS/RR/PT compatibility under OptiScaler.
+  - Optimizes 8 GB GPU defaults at `≥2560×1080` (`stream_budget = 2400 MiB`, `2200 MiB` at `≥3440×1440`, `FG = 2x` max default, `upscaler_sharpening = 0.3`).
+  - Adds 6 non-blocking inline warnings without hard-locking user choices: `vram_8gb_fg3x_uw`, `optiscaler_high_mult_latency`, `pt_full_high_fg_latency`, `nr_plus_pt_heavy`, `ram_16gb_vram_spill`, and `yellow_filter_overrides_preset`.
+- **Auto-Sync Việt hóa `v3.0.1` (`viethoa.rs`, `updater.rs`, `main.ts`):**
+  - Distinguishes outdated complete packs (`updateAvailable = true`, `Có bản mới` / `Update VietHoa`) from genuinely broken/missing files (`repair = true`).
+  - Automatically updates existing VietHoa installations silently on startup via `sync_viethoa_if_outdated` (never installs for users who didn't opt in, preserves Disabled state, skips custom `LARP_VIETHOA_DIR`, atomic backup/rollback).
+  - Opens `updater.rs` release allowlist strictly for `packages/viethoa/*` for offline All-in-One updates.
+  - Rebuilt `rinphetamin-VietHoa.dll` (`PRIMARY`) with session ID logging.
+- **Core Stability, Crash Diagnostics & Clean Telemetry (`process.rs`, `telemetry.rs`, `safety`):**
+  - Guards Menyoo/DXGI/stray-EXE conflicts, fixes `settings.rs` `rewrite()`, isolates W7 DXGI budget samples, and fixes PT H0b age bit-shift.
+  - Detects `dstorage: request failed: zlib` corrupted game archives (naming the exact `.rpf`, e.g. `data.rpf`) and third-party overlay sampler conflicts (`pipelines are not kept ... had samplers before`).
+  - Filters stale `crashes.log` entries from prior sessions by UNIX timestamp and tightens `latest_launcher_session_start()` marker matching.
+
 ## v1.1.0 (2026-12-30) — Việt hóa v3.0 (GenZ / Đường phố), 1-Click Menyoo DX12, Built-in Zero-Overhead ReShade Presets & v0.8.3-rc2 Upgrades
 
 - **Việt hóa GenZ / Đường phố v3.0 (`RSStudio-VietHoa-v3.0.zip` & All-in-One `rs-studio-win64-viethoa.zip`):**
