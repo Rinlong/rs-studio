@@ -496,23 +496,23 @@ fn mfg_menu_marked_seen(text: &str) -> Option<String> {
 
 fn overlay_theme_env(theme: &config::Theme) -> String {
     let mut parts = Vec::with_capacity(16 + theme.colors.len());
-    if theme.preset == "ps5pro" {
-        parts.push("ps5pro".to_owned());
+    if matches!(theme.preset.as_str(), "ps5pro" | "studio" | "rsstudio") {
+        parts.push("preset=studio".to_owned());
         for (key, value) in [
-            ("bg", "#050814"),
-            ("bg-elevated", "#0a1229"),
-            ("surface", "#101d3d"),
-            ("surface-hover", "#162852"),
-            ("border", "#1e366b"),
-            ("border-strong", "#2e5cb8"),
-            ("fg", "#f5f8ff"),
-            ("fg-muted", "#9fb6df"),
-            ("fg-subtle", "#627ba8"),
-            ("accent", "#00a8ff"),
-            ("accent-fg", "#040814"),
-            ("ok", "#38bdf8"),
-            ("warn", "#fbbf24"),
-            ("danger", "#fb7185"),
+            ("bg", "#0a0a0b"),
+            ("bg-elevated", "#121215"),
+            ("surface", "#18181b"),
+            ("surface-hover", "#222227"),
+            ("border", "#2c2c31"),
+            ("border-strong", "#42424a"),
+            ("fg", "#f4f4f2"),
+            ("fg-muted", "#a6a6ae"),
+            ("fg-subtle", "#85858f"),
+            ("accent", "#f4f4f2"),
+            ("accent-fg", "#0a0a0b"),
+            ("ok", "#2fb67c"),
+            ("warn", "#f59e0b"),
+            ("danger", "#ef4444"),
         ] {
             if !theme.colors.contains_key(key) {
                 parts.push(format!("{key}={value}"));
@@ -2744,8 +2744,8 @@ mod tests {
     #[test]
     fn sunset_theme_reaches_the_overlay_as_the_sunset_preset() {
         let env = overlay_theme_env(&config::Theme::default());
-        assert!(env.starts_with("ps5pro;"), "{env}");
-        assert!(env.contains("bg=#050814") && env.contains("accent=#00a8ff"), "{env}");
+        assert!(env.starts_with("preset=studio;"), "{env}");
+        assert!(env.contains("bg=#0a0a0b") && env.contains("accent=#f4f4f2"), "{env}");
     }
 
     #[test]

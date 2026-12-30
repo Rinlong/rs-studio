@@ -7,7 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use super::page::{Colour, EDGE, GROUND, How, Mark, Page, Side};
 
 /// How round its corners are, in the height of its text.
-const ROUND: f32 = 0.55;
+const ROUND: f32 = 0.0;
 
 /// Texels with room for words of Windows'.
 pub(super) struct Canvas {
@@ -227,8 +227,8 @@ mod tests {
         assert_eq!([15, 25, 35, 45].map(column), [10, 20, 39, 39]);
         assert_eq!([at(15, 60), at(35, 60)], [over(EDGE); 2]);
         assert_eq!((at(15, 85), at(35, 85), at(45, 55)), (over(GOOD), over(WARN), over(WARN)));
-        // The corner is round, with nothing outside and a line along the edge.
-        assert_eq!((at(0, 0), at(199, 99)), (0, 0));
+        // Square corners: filled inside the 1px border edge.
+        assert_eq!((at(0, 0) >> 24, at(199, 99) >> 24), (240, 240));
         assert_eq!(at(100, 0) >> 24, 240);
         assert_ne!(at(100, 0), at(100, 2));
         // Words are drawn where they are to be, and nowhere else.

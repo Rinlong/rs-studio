@@ -5,10 +5,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import rsLogoUrl from './assets/rs-logo.png'
 import rsMarkUrl from './assets/rs-mark.png'
-import ps5ProStageUrl from './assets/ps5pro-stage.jpg'
+import heroBannerUrl from './assets/hero-banner.jpg'
 import vietQrRinUrl from './assets/vietqr-rin.jpg'
 import { version as packageVersion } from '../package.json'
-import { initLiquidGlass } from './liquid-glass'
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, translateDom, watchDom } from './i18n'
 import { playSignatureSplash } from './splash'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
@@ -196,7 +195,7 @@ let moreMenuOpen = false
 function applyGameArtwork(): void {
   const heroArt = el('ps5-hero-art')
   if (heroArt) {
-    const src = gameArtwork.splash || ps5ProStageUrl
+    const src = gameArtwork.splash || heroBannerUrl
     heroArt.style.backgroundImage = `url("${src}")`
     heroArt.classList.toggle('is-keyart', Boolean(gameArtwork.splash))
   }
@@ -2321,7 +2320,7 @@ const HARDWARE_PROFILES: readonly HardwareProfileCard[] = [
   },
   {
     id: 'ps5_pro',
-    name: 'PS5 Pro · Tuned',
+    name: 'High · Tuned',
     vram: '12–16 GB VRAM',
     desc: 'Tuned 60 FPS RTX preset with clean RCAS sharpening & minimal ghosting.',
     meta: 'Quality · 1440p–3440×1440 · Recommended',
@@ -3093,7 +3092,7 @@ function renderEasyHome(): string {
   const shortLabels: Record<HardwareProfileCard['id'], string> = {
     low: 'Low',
     medium: 'Balanced',
-    ps5_pro: 'PS5 Pro',
+    ps5_pro: 'High',
     ultra: 'Ultra',
   }
   const presetPills = HARDWARE_PROFILES.map(p => {
@@ -8044,7 +8043,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       const frame = el('app-frame')
       if (!frame || gameRuns()) break
       const { replaySignatureSplash } = (await import('./splash')) as any
-      replaySignatureSplash?.(frame, rsLogoUrl, ps5ProStageUrl)
+      replaySignatureSplash?.(frame, rsLogoUrl, heroBannerUrl)
       break
     }
     case 'check-update':
@@ -8791,7 +8790,7 @@ function drawLogReportModal(): void {
       <span>100% Private · Zero personal information is ever exposed</span>
     </div>
     ${logReportPreview ? `<details class="rs-log-preview">
-      <summary>Preview report contents before sending (${esc(logReportPreview.archiveName)})</summary>
+      <summary>Preview report contents before sending</summary>
       <div class="rs-log-preview-body" data-no-i18n>
         <div>Session: <code>${esc(logReportPreview.sessionId)}</code> · Engine: <code>${esc(logReportPreview.engine)}</code></div>
         <div>FPS: ${esc(logReportPreview.perfSummary)}</div>
@@ -9687,18 +9686,14 @@ function mountShell(): void {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/><line x1="6" y1="6" x2="6" y2="18"/></svg>
             </button>
             <button type="button" class="rs-replay-btn rs-side-foot-extra" id="replay-intro-btn" data-action="replay-intro" title="Replay 3D Intro" aria-label="Replay 3D Intro">▶</button>
-            <button type="button" class="ps5-brand-pill rs-side-foot-extra" id="rail-update-btn" data-action="check-update" title="R&S Studio by rinphetamin">
-              <strong data-no-i18n>R&amp;S</strong>
-              <span class="rail-update-ver" data-no-i18n>v${esc(verShort)}</span>
-            </button>
           </div>
         </div>
       </aside>
 
       <!-- Right Full-Bleed Stage -->
       <div class="rs-stage">
-        <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
-        <div class="ps5-ambient-stage" style="background-image:url('${ps5ProStageUrl}')" aria-hidden="true"></div>
+        <div class="ps5-hero-art" id="ps5-hero-art" style="background-image:url('${heroBannerUrl}')" aria-hidden="true"></div>
+        <div class="ps5-ambient-stage" style="background-image:url('${heroBannerUrl}')" aria-hidden="true"></div>
         <div class="rs-stage-scrim" aria-hidden="true"></div>
         <span class="reticle tl" aria-hidden="true"></span>
         <span class="reticle tr" aria-hidden="true"></span>
@@ -9708,8 +9703,6 @@ function mountShell(): void {
         <!-- Floating Topbar -->
         <header class="ps5-sysbar" data-tauri-drag-region>
           <div class="ps5-sys-tabs" data-tauri-drag-region>
-            <button type="button" class="ps5-sys-tab" id="ps5-sys-games" data-tab="Play" aria-pressed="${tab === 'Play'}">Games</button>
-            <button type="button" class="ps5-sys-tab" id="ps5-sys-tools" data-tab="Setup" aria-pressed="${tab !== 'Play'}">Tools</button>
             <div class="ps5-mode-switch ps5-sys-mode-switch" role="tablist" aria-label="Interface mode">
               <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'easy' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'easy'}" data-home-mode="easy"><span>Simple</span></button>
               <button type="button" role="tab" class="ps5-mode-btn${currentHomeMode() === 'advanced' ? ' is-active' : ''}" aria-selected="${currentHomeMode() === 'advanced'}" data-home-mode="advanced"><span>Advanced</span></button>
@@ -9758,7 +9751,6 @@ function mountShell(): void {
                 <div class="ps5-hub-row">
                   <div class="ps5-hub-left">
                     <div class="ps5-hub-badges">
-                      <span class="ps5pro-badge" data-no-i18n><span class="p1">NEO</span><span class="p2">GRAPHITE</span></span>
                       <span class="ps5-ver-chip" data-no-i18n>R&amp;S STUDIO v${esc(verShort)} · by rinphetamin</span>
                       <button type="button" class="ps5-status-inline" data-action="rail-status" title="Open Console / Show details">
                         <span class="dot" id="rail-status-dot"></span>
@@ -10147,9 +10139,8 @@ async function main(): Promise<void> {
     whenIdle('runtimes', () => void refreshRuntimes(false))
   }
   drawUpdateUi()
-  initLiquidGlass()
   const frameEl = el('app-frame')
-  if (frameEl && !gameRuns()) playSignatureSplash(frameEl, rsLogoUrl, ps5ProStageUrl)
+  if (frameEl && !gameRuns()) playSignatureSplash(frameEl, rsLogoUrl, heroBannerUrl)
   window.setTimeout(() => {
     whenIdle('update', () => void checkForUpdates(false))
   }, 1200)

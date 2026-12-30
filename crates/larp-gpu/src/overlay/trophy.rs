@@ -27,7 +27,7 @@ const CARD_H: f32 = 92.0;
 const CLOSED_W: f32 = 92.0;
 const LEAST_W: f32 = 380.0;
 const MOST_W: f32 = 640.0;
-const RADIUS: f32 = 22.0;
+const RADIUS: f32 = 0.0;
 /// From the picture's top or bottom, and room for the shadow around.
 const TOP: f32 = 26.0;
 const BOTTOM: f32 = 28.0;

@@ -2,8 +2,8 @@
    is lit, the same on every theme; a locked one is a quiet, grey place. */
 
 .trophies-page {
-  --lit: linear-gradient(120deg, #3b82f6, #ff74be 55%, #ffb347);
-  --gold: linear-gradient(120deg, #ffdf8e, #ffb347 38%, #ff74be 78%, #ffdf8e);
+  --lit: #f4f4f2;
+  --gold: #f59e0b;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -23,7 +23,7 @@
   height: 78px;
   margin: -2px -4px 0 -6px;
   object-fit: contain;
-  filter: drop-shadow(0 8px 18px rgb(255 116 190 / 0.4));
+  filter: none;
 }
 
 .trophies-figures {
@@ -59,7 +59,7 @@
   overflow: hidden;
   height: 8px;
   margin-top: 12px;
-  border-radius: 99px;
+  border-radius: 0px;
   background: var(--track);
   box-shadow: var(--track-rim);
 }
@@ -68,12 +68,12 @@
 .trophy-far i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: 0px;
 }
 
 .trophies-bar i {
   background: var(--lit);
-  box-shadow: 0 0 16px rgb(255 116 190 / 0.5);
+  box-shadow: none;
 }
 
 .trophies-sound {
@@ -147,7 +147,7 @@
   width: 336px;
   aspect-ratio: 16 / 9;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: 0px;
   background: linear-gradient(rgb(6 8 26 / 0.15), rgb(6 8 26 / 0.45)), url("../assets/hero-banner.jpg") center / cover;
   container-type: size;
 }
@@ -217,7 +217,7 @@
   overflow: hidden;
   border: 0.5px solid rgb(255 255 255 / 0.3);
   background: linear-gradient(150deg, #0c1235, #1c1038 55%, #3b1538);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.55), 0 0 10px rgb(255 116 190 / 0.35);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.55);
   pointer-events: none;
 }
 
@@ -288,7 +288,7 @@
   min-height: 92px;
   padding: 13px 16px 13px 14px;
   border: 1.5px solid transparent;
-  border-radius: 16px;
+  border-radius: 0px;
 }
 
 .trophy-art {
@@ -326,7 +326,7 @@
   align-self: start;
   padding: 7px 10px;
   border: 1.5px solid transparent;
-  border-radius: 9px;
+  border-radius: 0px;
   font: 800 12.5px/1 var(--font-display);
   white-space: nowrap;
 }
@@ -338,19 +338,16 @@
 
 /* Unlocked */
 .trophy.is-got {
-  background:
-    radial-gradient(180px 120px at 42px 50%, rgb(255 116 190 / 0.3), transparent 72%) padding-box,
-    radial-gradient(260px 130px at 100% 115%, rgb(255 179 71 / 0.26), transparent 72%) padding-box,
-    linear-gradient(150deg, #0c1235, #1c1038 55%, #3b1538) padding-box,
-    var(--lit) border-box;
-  box-shadow: 0 0 22px rgb(255 116 190 / 0.2);
+  background: #121215;
+  border: 1px solid #2c2c31;
+  box-shadow: none;
   color: #fff;
   transition: transform 0.18s var(--ease-out), box-shadow 0.22s var(--ease-out);
 }
 
 .trophy.is-got:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 30px rgb(255 116 190 / 0.36);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
 }
 
 .trophy.is-got .trophy-art img {
@@ -369,7 +366,7 @@
 }
 
 .trophy.is-got .trophy-points {
-  background: linear-gradient(120deg, #6aa2ff, #ff74be 55%, #ffb347);
+  background: #f4f4f2;
   color: #1a0b24;
 }
 
@@ -379,7 +376,7 @@
     radial-gradient(200px 130px at 42px 50%, rgb(255 196 92 / 0.34), transparent 72%) padding-box,
     linear-gradient(150deg, #1b1230, #35183a 55%, #5a2a2c) padding-box,
     var(--gold) border-box;
-  box-shadow: 0 0 30px rgb(255 179 71 / 0.34);
+  box-shadow: none;
 }
 
 .trophy.is-got.is-gold .trophy-points {

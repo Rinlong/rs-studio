@@ -1022,7 +1022,7 @@ impl Canvas {
         }
     }
 
-    /// Antialiased pill toggle switch (`on` / `off`).
+    /// Sharp square toggle switch (`on` / `off`).
     pub(crate) fn draw_pill_switch(
         &mut self,
         rect: Rect,
@@ -1030,25 +1030,14 @@ impl Canvas {
         focused: bool,
         theme: &GlassTheme,
     ) {
-        let r = rect.h * 0.5;
+        let r = 0.0;
         if on {
-            self.fill_rounded_rect_grad_h(
+            self.fill_rounded_rect(
                 rect,
                 r,
-                [
-                    theme.toggle_on_start[0],
-                    theme.toggle_on_start[1],
-                    theme.toggle_on_start[2],
-                    245,
-                ],
-                [
-                    theme.toggle_on_end[0],
-                    theme.toggle_on_end[1],
-                    theme.toggle_on_end[2],
-                    245,
-                ],
+                [theme.toggle_on_start[0], theme.toggle_on_start[1], theme.toggle_on_start[2], 255],
             );
-            let border = if focused { [255, 255, 255, 170] } else { [255, 255, 255, 80] };
+            let border = if focused { [255, 255, 255, 255] } else { [244, 244, 242, 200] };
             self.stroke_rounded_rect(rect, r, 1.0, border);
         } else {
             self.fill_rounded_rect(rect, r, theme.toggle_off_bg);
@@ -1056,24 +1045,17 @@ impl Canvas {
             self.stroke_rounded_rect(rect, r, 1.0, border);
         }
         let pad = (rect.h * 0.14).max(2.0);
-        let knob_r = (rect.h * 0.5 - pad).max(2.0);
-        let knob_x = if on {
-            rect.right() - pad - knob_r
-        } else {
-            rect.x + pad + knob_r
-        };
-        let knob_y = rect.center_y();
-        // Soft shadow behind thumb
-        self.fill_circle(knob_x, knob_y + 1.0, knob_r + 0.8, [0, 0, 0, 68]);
+        let side = (rect.h - pad * 2.0).max(4.0);
+        let knob_x = if on { rect.right() - pad - side } else { rect.x + pad };
         let thumb_rgb = if on {
             theme.toggle_thumb
         } else {
             blend(theme.palette.fg_muted, theme.palette.fg, if focused { 0.7 } else { 0.35 })
         };
-        self.fill_circle(knob_x, knob_y, knob_r, [thumb_rgb[0], thumb_rgb[1], thumb_rgb[2], 255]);
+        self.fill_rounded_rect(Rect::new(knob_x, rect.y + pad, side, side), 0.0, [thumb_rgb[0], thumb_rgb[1], thumb_rgb[2], 255]);
     }
 
-    /// Tactile rounded slider track with gradient progress fill and glowing thumb.
+    /// Flat square slider track and thumb (no glow ring).
     pub(crate) fn draw_slider(
         &mut self,
         track: Rect,
@@ -1082,59 +1064,23 @@ impl Canvas {
         theme: &GlassTheme,
     ) {
         let frac = fraction.clamp(0.0, 1.0);
-        let r = track.h * 0.5;
-        // Recessed track
+        let r = 0.0;
         self.fill_rounded_rect(track, r, theme.slider_track);
-        // Active gradient fill
-        let fill_w = (track.w * frac).max(if frac > 0.0 { track.h } else { 0.0 });
+        let fill_w = (track.w * frac).max(if frac > 0.0 { 2.0 } else { 0.0 });
         if fill_w > 0.5 {
-            self.fill_rounded_rect_grad_h(
+            self.fill_rounded_rect(
                 Rect::new(track.x, track.y, fill_w.min(track.w), track.h),
-                r,
-                [
-                    theme.slider_fill_start[0],
-                    theme.slider_fill_start[1],
-                    theme.slider_fill_start[2],
-                    255,
-                ],
-                [
-                    theme.slider_fill_end[0],
-                    theme.slider_fill_end[1],
-                    theme.slider_fill_end[2],
-                    255,
-                ],
+                0.0,
+                [theme.slider_fill_start[0], theme.slider_fill_start[1], theme.slider_fill_start[2], 255],
             );
         }
-        // Thumb
         let tx = track.x + track.w * frac;
         let ty = track.center_y();
-        let thumb_r = (track.h * 1.15).max(5.5);
-        if focused {
-            self.fill_circle(
-                tx,
-                ty,
-                thumb_r * 1.65,
-                [
-                    theme.accent_primary[0],
-                    theme.accent_primary[1],
-                    theme.accent_primary[2],
-                    76,
-                ],
-            );
-        }
-        self.fill_circle(tx, ty + 1.0, thumb_r + 0.8, [0, 0, 0, 90]);
-        self.fill_circle(tx, ty, thumb_r, [255, 255, 255, 255]);
-        let ring = if focused {
-            [
-                theme.accent_primary[0],
-                theme.accent_primary[1],
-                theme.accent_primary[2],
-                240,
-            ]
-        } else {
-            theme.border_focus
-        };
-        self.stroke_circle(tx, ty, thumb_r - 0.5, 1.5, ring);
+        let side = (track.h * 2.1).max(10.0);
+        let thumb = Rect::new(tx - side * 0.5, ty - side * 0.5, side, side);
+        self.fill_rounded_rect(thumb, 0.0, [244, 244, 242, 255]);
+        let ring = if focused { [255, 255, 255, 255] } else { [66, 66, 74, 255] };
+        self.stroke_rounded_rect(thumb, 0.0, 1.0, ring);
     }
 
     /// Compact inline progress bar (used for VRAM utilization meter).
@@ -1146,7 +1092,7 @@ impl Canvas {
         end_rgb: [u8; 3],
         track_bg: [u8; 4],
     ) {
-        let r = rect.h * 0.5;
+        let r = 0.0;
         self.fill_rounded_rect(rect, r, track_bg);
         let f = fraction.clamp(0.0, 1.0);
         let fill_w = (rect.w * f).min(rect.w);

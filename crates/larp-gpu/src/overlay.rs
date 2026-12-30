@@ -2461,7 +2461,7 @@ mod theme_tests {
         let palette = OverlayPalette::parse(spec);
         assert!(palette.is_sunset());
         let glass = theme::GlassTheme::from_palette(palette);
-        assert!(glass.shell_vice.is_some() && glass.graph_stops.is_some());
+        assert!(glass.shell_vice.is_none() && glass.graph_stops.is_none());
     }
 
     #[test]
@@ -2470,9 +2470,10 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
         assert_eq!(OverlayPalette::parse("sunset"), OverlayPalette::SUNSET);
-        assert_eq!(OverlayPalette::parse("ps5pro"), OverlayPalette::PS5PRO);
-        assert_eq!(OverlayPalette::parse("rsstudio"), OverlayPalette::PS5PRO);
-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::SUNSET);
+        assert_eq!(OverlayPalette::parse("ps5pro"), OverlayPalette::STUDIO);
+        assert_eq!(OverlayPalette::parse("rsstudio"), OverlayPalette::STUDIO);
+        assert_eq!(OverlayPalette::parse("studio"), OverlayPalette::STUDIO);
+        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::STUDIO);
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

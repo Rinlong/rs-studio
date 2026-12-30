@@ -46,7 +46,7 @@
   --fg: #f4f4f2;
   --fg-muted: #a6a6ae;
   --fg-subtle: #85858f;
-  --accent: #ff7a59;
+  --accent: #f4f4f2;
   --accent-fg: #0a0a0b;
   --ok: #2fb67c;
   --warn: #f59e0b;
@@ -55,20 +55,20 @@
 
 :root[data-theme="sunset"] {
   color-scheme: dark;
-  --bg: #07080d;
-  --bg-elevated: #0c0e16;
-  --surface: #131622;
-  --surface-hover: #1b2032;
-  --border: #23283b;
-  --border-strong: #3c4666;
-  --fg: #f4f6fb;
-  --fg-muted: #a6b0c4;
-  --fg-subtle: #6d7790;
-  --accent: #ff74be;
-  --accent-fg: #07080d;
-  --ok: #5eead4;
-  --warn: #fbbf24;
-  --danger: #fb7185;
+  --bg: #0a0a0b;
+  --bg-elevated: #121215;
+  --surface: #18181b;
+  --surface-hover: #222227;
+  --border: #2c2c31;
+  --border-strong: #42424a;
+  --fg: #f4f4f2;
+  --fg-muted: #a6a6ae;
+  --fg-subtle: #85858f;
+  --accent: #f4f4f2;
+  --accent-fg: #0a0a0b;
+  --ok: #2fb67c;
+  --warn: #f59e0b;
+  --danger: #ef4444;
 }
 
 :root[data-theme="ember"] {
@@ -254,27 +254,25 @@
   --progress: var(--accent);
   --note: linear-gradient(var(--accent-soft), var(--accent-soft));
 
-  /* glass sheets: body, one-pixel edge, line of light along the top, and what
-     the pointer light adds to body and edge */
-  --sheet-base: var(--bg-elevated);
-  --sheet: color-mix(in srgb, var(--sheet-base) 86%, transparent);
-  --sheet-solid: color-mix(in srgb, var(--sheet-base) 96%, transparent);
-  --sheet-edge: color-mix(in srgb, var(--fg) 11%, transparent);
-  --sheet-rim: inset 0 1px 0 color-mix(in srgb, var(--fg) 8%, transparent);
-  --sheet-glow: color-mix(in srgb, var(--fg) 34%, transparent);
-  --blur: blur(22px) saturate(1.25);
+  /* matte sheets: body, hairline edge, zero blur/glow */
+  --sheet-base: #121215;
+  --sheet: rgba(14, 14, 17, 0.96);
+  --sheet-solid: #121215;
+  --sheet-edge: #2c2c31;
+  --sheet-rim: none;
+  --sheet-glow: none;
+  --blur: none;
 
-  /* the same bodies as pictures: cards, sheets made of rows, solid ones; and
-     the coloured line some cards have along their top */
-  --fill-card: linear-gradient(var(--sheet), var(--sheet));
-  --fill-rows: var(--fill-card);
-  --fill-solid: linear-gradient(var(--sheet-solid), var(--sheet-solid));
+  /* the same bodies as pictures: cards, sheets made of rows, solid ones */
+  --fill-card: linear-gradient(#121215, #121215);
+  --fill-rows: linear-gradient(#101013, #101013);
+  --fill-solid: linear-gradient(#121215, #121215);
   --crest: none;
 
-  /* shape */
-  --rad-l: 16px;
-  --rad-m: 10px;
-  --rad-s: 7px;
+  /* shape — Neo-Graphite Matte 0px */
+  --rad-l: 0px;
+  --rad-m: 0px;
+  --rad-s: 0px;
 
   /* type */
   --fs-s: 13px;
@@ -310,127 +308,68 @@
   --line: color-mix(in srgb, var(--fg) 13%, transparent);
 }
 
-/* R&S Studio PS5 Pro: Carbon Obsidian & PlayStation Cobalt */
-:root[data-theme="ps5pro"] {
-  --horizon: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.14) 50%, transparent 100%);
-  --header: #080b12;
-  --page:
-    radial-gradient(ellipse 70% 45% at 75% 8%, rgba(37, 99, 235, 0.08) 0%, transparent 65%),
-    linear-gradient(180deg, #080b12 0%, #0a0e17 100%);
+/* R&S Studio Neo-Graphite Matte (default & sunset alias) */
+:root[data-theme="ps5pro"],
+:root[data-theme="sunset"] {
+  --horizon: none;
+  --header: #0a0a0b;
+  --page: #0a0a0b;
 
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.18);
-  --row-hi: rgba(255, 255, 255, 0.035);
-  --accent-soft: rgba(59, 130, 246, 0.14);
+  --line: #2c2c31;
+  --line-strong: #42424a;
+  --row-hi: rgba(244, 244, 242, 0.03);
+  --accent-soft: rgba(244, 244, 242, 0.08);
+  --accent-ink: #f4f4f2;
+  --ok-ink: #6ee7b7;
+  --warn-ink: #fcd34d;
+  --danger-ink: #fca5a5;
+  --live-ink: #6ee7b7;
+  --live-soft: rgba(47, 182, 124, 0.14);
 
-  --live-ink: #93c5fd;
-  --live-soft: rgba(59, 130, 246, 0.14);
-
-  --main: #2563eb;
-  --main-hi: #3b82f6;
-  --main-fg: #ffffff;
-  --main-fg-hi: #ffffff;
-  --main-rim: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.35);
-  --main-rim-hi: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(0, 0, 0, 0.44);
+  --main: #f4f4f2;
+  --main-hi: #ffffff;
+  --main-fg: #0a0a0b;
+  --main-fg-hi: #0a0a0b;
+  --main-rim: none;
+  --main-rim-hi: none;
   --main-ink-shadow: none;
   --main-lift: 0px;
   --play-spacing: 0.02em;
 
-  --track: #0b0f19;
-  --track-hi: #121826;
-  --track-rim: inset 0 1px 2px rgba(0, 0, 0, 0.6);
-  --track-fg: #94a3b8;
-  --track-fg-hi: #f8fafc;
-  --track-option-hi: rgba(255, 255, 255, 0.05);
+  --track: #09090b;
+  --track-hi: #121215;
+  --track-rim: none;
+  --track-fg: #a6a6ae;
+  --track-fg-hi: #f4f4f2;
+  --track-option-hi: rgba(244, 244, 242, 0.05);
 
-  --thumb-body: #1d283d;
-  --thumb:
-    linear-gradient(#24324c, #1d283d) padding-box,
-    linear-gradient(rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08)) border-box;
-  --thumb-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
-  --thumb-fg: #ffffff;
+  --thumb-body: #f4f4f2;
+  --thumb: #f4f4f2;
+  --thumb-shadow: none;
+  --thumb-fg: #0a0a0b;
   --thumb-flash: none;
 
-  --tab-wash: rgba(255, 255, 255, 0.05);
-  --tab-wash-hi: rgba(255, 255, 255, 0.035);
-  --tab-line: #ffffff;
+  --tab-wash: rgba(244, 244, 242, 0.05);
+  --tab-wash-hi: rgba(244, 244, 242, 0.035);
+  --tab-line: #f4f4f2;
   --tab-glow: none;
-  --tab-icon: #e2e8f0;
+  --tab-icon: #f4f4f2;
 
-  --switch-knob: #ffffff;
+  --switch-knob: #0a0a0b;
   --switch-glow: none;
-  --progress: #3b82f6;
-  --note: rgba(37, 99, 235, 0.12);
+  --progress: #f4f4f2;
+  --note: #141418;
 
-  --sheet-alpha: 0.86;
-  --sheet-base: #0e131e;
-  --sheet-edge: rgba(255, 255, 255, 0.1);
-  --sheet-rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --sheet-glow: rgba(255, 255, 255, 0.22);
-  --blur: blur(22px) saturate(1.15);
-  --fill-card: linear-gradient(180deg, rgb(16 21 32 / var(--sheet-alpha)) 0%, rgb(11 15 23 / var(--sheet-alpha)) 100%);
-  --fill-rows: linear-gradient(180deg, rgb(15 20 30 / var(--sheet-alpha)) 0%, rgb(12 16 25 / var(--sheet-alpha)) 100%);
-  --fill-solid: linear-gradient(180deg, rgb(16 21 32 / 0.98) 0%, rgb(11 15 23 / 0.98) 100%);
-}
-
-/* Vice: night blue surfaces, and the light of the cover on everything that is
-   chosen, pressed or switched on. */
-:root[data-theme="sunset"] {
-  --horizon: linear-gradient(90deg, #1d4ed8 0%, #60a5fa 26%, #ffffff 50%, #ff88ca 74%, #ec4899 100%);
-  --header: #080c1d;
-  --page:
-    radial-gradient(ellipse 60% 48% at 88% 82%, rgba(226, 68, 158, 0.16) 0%, transparent 70%),
-    radial-gradient(ellipse 64% 54% at 14% 88%, rgba(28, 86, 214, 0.22) 0%, transparent 72%),
-    linear-gradient(180deg, #080d22 0%, #090e26 55%, #0e0b22 100%);
-
-  --line: rgba(188, 208, 255, 0.1);
-  --row-hi: rgba(150, 172, 255, 0.045);
-  --accent-soft: rgba(255, 116, 190, 0.13);
-
-  --main: linear-gradient(135deg, #ff74be 0%, #e046b2 48%, #2563eb 100%);
-  --main-hi: linear-gradient(135deg, #ff8fca 0%, #ec5ac1 48%, #3b82f6 100%);
-  --main-fg: #ffffff;
-  --main-fg-hi: #07080f;
-  --main-rim: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 20px rgba(255, 116, 190, 0.32);
-  --main-rim-hi: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 8px 28px rgba(255, 116, 190, 0.46);
-  --main-ink-shadow: 0 1px 2px rgba(7, 16, 40, 0.42);
-  --main-lift: -1px;
-  --play-spacing: 0.02em;
-
-  --track: #080c20;
-  --track-hi: rgba(11, 28, 64, 0.9);
-  --track-rim: inset 0 1px 3px rgba(3, 5, 16, 0.72);
-  --track-fg: #8f9dc4;
-  --track-fg-hi: #eef2fc;
-  --track-option-hi: transparent;
-
-  --thumb-body: linear-gradient(135deg, #1b2a52 0%, #21214e 52%, #322249 100%);
-  --thumb:
-    var(--thumb-body) padding-box,
-    linear-gradient(135deg, rgba(162, 202, 255, 0.48) 0%, rgba(255, 255, 255, 0.12) 44%, rgba(255, 148, 214, 0.42) 100%) border-box,
-    var(--thumb-body) border-box;
-  --thumb-shadow: 0 2px 10px rgba(4, 6, 22, 0.42);
-  --thumb-fg: #ffffff;
-  --thumb-flash: linear-gradient(135deg, rgba(148, 192, 255, 0.25) 0%, rgba(196, 160, 255, 0.22) 52%, rgba(255, 152, 214, 0.25) 100%);
-
-  --tab-wash: linear-gradient(180deg, transparent 18%, rgba(168, 85, 247, 0.13) 64%, rgba(255, 116, 190, 0.22) 100%);
-  --tab-wash-hi: linear-gradient(180deg, transparent 34%, rgba(124, 140, 255, 0.12) 100%);
-  --tab-line: linear-gradient(90deg, #3b82f6 0%, #a855f7 38%, #f9a8d4 70%, #ff74be 100%);
-  --tab-glow: 0 0 12px rgba(255, 116, 190, 0.72);
-  --tab-icon: #ff9ed2;
-
-  --switch-knob: #ffffff;
-  --switch-glow: 0 0 12px rgba(255, 116, 190, 0.42);
-  --progress: var(--horizon);
-  --note: linear-gradient(90deg, rgba(255, 116, 190, 0.16) 0%, rgba(37, 99, 235, 0.12) 100%);
-
-  /* navy into violet into plum, and the page still shows through */
-  --sheet-alpha: 0.88;
-  --sheet-base: #10163a;
-  --sheet-edge: rgba(188, 206, 255, 0.13);
-  --sheet-rim: inset 0 1px 0 rgba(226, 208, 255, 0.1);
-  --sheet-glow: rgba(255, 190, 226, 0.46);
-  --fill-card: linear-gradient(165deg, rgb(11 16 48 / var(--sheet-alpha)) 0%, rgb(27 15 52 / var(--sheet-alpha)) 55%, rgb(64 22 56 / var(--sheet-alpha)) 100%);
-  --fill-rows: linear-gradient(90deg, rgb(13 21 51 / var(--sheet-alpha)) 0%, rgb(16 22 56 / var(--sheet-alpha)) 46%, rgb(26 19 53 / var(--sheet-alpha)) 80%, rgb(34 20 54 / var(--sheet-alpha)) 100%);
-  --fill-solid: linear-gradient(165deg, rgb(11 16 48 / 0.96) 0%, rgb(27 15 52 / 0.96) 55%, rgb(64 22 56 / 0.96) 100%);
+  --sheet-alpha: 0.96;
+  --sheet-base: #121215;
+  --sheet: rgba(14, 14, 17, 0.96);
+  --sheet-solid: #121215;
+  --sheet-edge: #2c2c31;
+  --sheet-rim: none;
+  --sheet-glow: none;
+  --blur: none;
+  --fill-card: linear-gradient(#121215, #121215);
+  --fill-rows: linear-gradient(#101013, #101013);
+  --fill-solid: linear-gradient(#121215, #121215);
+  --crest: none;
 }

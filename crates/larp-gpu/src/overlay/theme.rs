@@ -16,13 +16,13 @@ use std::sync::OnceLock;
 /// `--studio-radius-sm` (8px).
 pub(crate) mod metrics {
     /// Large bento card radius (hero card, settings / inspector cards).
-    pub(crate) const RADIUS_CARD: f32 = 12.0;
+    pub(crate) const RADIUS_CARD: f32 = 0.0;
     /// Small tile / row / nested well radius.
-    pub(crate) const RADIUS_TILE: f32 = 8.0;
+    pub(crate) const RADIUS_TILE: f32 = 0.0;
     /// Tight inner radius (graph well, value pills, keycaps).
-    pub(crate) const RADIUS_INNER: f32 = 6.0;
+    pub(crate) const RADIUS_INNER: f32 = 0.0;
     /// Height of the slim single-colour usage meters (GPU, VRAM).
-    pub(crate) const METER_H: f32 = 5.0;
+    pub(crate) const METER_H: f32 = 4.0;
 }
 
 /// Base 13-token palette shared by every in-game overlay (F9 performance HUD,
@@ -78,9 +78,9 @@ pub(crate) fn luma([r, g, b]: [u8; 3]) -> f32 {
 }
 
 impl OverlayPalette {
-    /// R&S Studio Neo-Graphite palette ("ps5pro").
-    pub(crate) const PS5PRO: Self = Self {
-        name: "PS5PRO",
+    /// R&S Studio Neo-Graphite Matte palette (default across all 5 engines).
+    pub(crate) const STUDIO: Self = Self {
+        name: "STUDIO",
         bg: [0x0a, 0x0a, 0x0b],
         bg_elevated: [0x12, 0x12, 0x15],
         surface: [0x18, 0x18, 0x1b],
@@ -90,11 +90,14 @@ impl OverlayPalette {
         fg: [0xf4, 0xf4, 0xf2],
         fg_muted: [0xa6, 0xa6, 0xae],
         fg_subtle: [0x85, 0x85, 0x8f],
-        accent: [0xff, 0x7a, 0x59],
+        accent: [0xf4, 0xf4, 0xf2],
         ok: [0x2f, 0xb6, 0x7c],
         warn: [0xf5, 0x9e, 0x0b],
         danger: [0xef, 0x44, 0x44],
     };
+
+    /// R&S Studio Neo-Graphite palette alias ("ps5pro").
+    pub(crate) const PS5PRO: Self = Self::STUDIO;
 
     /// The launcher's Sunset palette ("sunset").
     pub(crate) const SUNSET: Self = Self {
@@ -218,7 +221,7 @@ impl OverlayPalette {
 
     pub(crate) fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "ps5pro" | "rsstudio" => Some(Self::PS5PRO),
+            "studio" | "ps5pro" | "rsstudio" => Some(Self::STUDIO),
             "sunset" => Some(Self::SUNSET),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
@@ -231,7 +234,7 @@ impl OverlayPalette {
     }
 
     pub(crate) fn parse(spec: &str) -> Self {
-        let mut p = Self::SUNSET;
+        let mut p = Self::STUDIO;
         for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if let Some((key, val)) = part.split_once('=') {
                 if key.eq_ignore_ascii_case("preset") {
@@ -417,19 +420,10 @@ impl GlassTheme {
                 keycap_border: [0xb4, 0xd6, 0xff, 64],
                 shadow_rgb: [0x02, 0x05, 0x12],
                 shadow_alpha: 0.62,
-                metric: sky,
-                meter_track: [0x2a, 0x1e, 0x58, 200],
-                // Vice night: navy into violet into plum, like a Miami sky after dusk.
-                shell_vice: Some([
-                    (0.00, [0x0b, 0x10, 0x30, 255]),
-                    (0.55, [0x1b, 0x0f, 0x34, 255]),
-                    (1.00, [0x40, 0x16, 0x38, 255]),
-                ]),
-                graph_stops: Some([
-                    (0.00, [0x3b, 0x82, 0xf6, 255]),
-                    (0.55, [0xff, 0x74, 0xbe, 255]),
-                    (1.00, [0xff, 0xb3, 0x47, 255]),
-                ]),
+                metric: p.fg,
+                meter_track: rgba(p.surface_hover, 240),
+                shell_vice: None,
+                graph_stops: None,
             };
         }
 
@@ -494,61 +488,61 @@ impl GlassTheme {
             };
         }
 
-        // Dark custom / non-Sunset presets (Ember, Obsidian, Zinc, Ink, custom overrides).
+        // Dark Neo-Graphite Matte (default STUDIO + dark presets).
         let active_fg = if luma(p.accent) > 155.0 { p.bg } else { [0xff, 0xff, 0xff] };
-        let accent_end = blend(p.accent, p.warn, 0.35);
         Self {
             palette: p,
             is_light: false,
-            shell_top: rgba(p.bg_elevated, 216),
-            shell_bottom: rgba(p.bg, 224),
-            header_top: rgba(p.bg, 120),
-            header_bottom: rgba(p.bg_elevated, 96),
-            footer_bg: rgba(p.bg, 110),
-            card_top: rgba(p.bg_elevated, 198),
-            card_bottom: rgba(p.bg, 214),
-            card_nested: rgba(p.surface, 196),
-            pill_rail_bg: rgba(p.bg, 214),
-            pill_bg: rgba(p.surface, 198),
-            border_outer: rgba(p.border_strong, 125),
-            border_card: rgba(p.border_strong, 88),
-            border_focus: rgba(p.accent, 155),
-            top_sheen: rgba(p.fg, 36),
-            divider: rgba(p.border_strong, 68),
+            shell_top: rgba(p.bg_elevated, 244),
+            shell_bottom: rgba(p.bg, 248),
+            header_top: rgba(p.bg, 244),
+            header_bottom: rgba(p.bg, 244),
+            footer_bg: rgba(p.bg, 244),
+            card_top: rgba(p.bg_elevated, 240),
+            card_bottom: rgba(p.bg_elevated, 240),
+            card_nested: rgba(p.surface, 236),
+            pill_rail_bg: rgba(p.bg, 240),
+            pill_bg: rgba(p.surface, 236),
+            border_outer: rgba(p.border, 255),
+            border_card: rgba(p.border, 255),
+            border_focus: rgba(p.border_strong, 255),
+            top_sheen: [0, 0, 0, 0],
+            divider: rgba(p.border, 255),
             accent_primary: p.accent,
             accent_warm: p.warn,
             accent_cool: p.ok,
             active_tab_start: p.accent,
-            active_tab_end: accent_end,
+            active_tab_end: p.accent,
             active_tab_fg: active_fg,
+            // Sunset signal reserved strictly for 2px top border / active tab bar.
             horizon_stops: [
-                (0.00, rgba(p.border_strong, 190)),
-                (0.28, rgba(p.accent, 235)),
-                (0.50, rgba(p.fg, 240)),
-                (0.76, rgba(p.accent, 235)),
-                (1.00, rgba(p.warn, 210)),
+                (0.00, [0xff, 0x3e, 0x8e, 255]),
+                (0.25, [0xff, 0x5c, 0x73, 255]),
+                (0.50, [0xff, 0x7a, 0x59, 255]),
+                (0.75, [0xff, 0xa5, 0x5c, 255]),
+                (1.00, [0xff, 0xcf, 0x60, 255]),
             ],
-            glow_tl: rgba(p.accent, 26),
-            glow_tr: rgba(p.warn, 16),
-            glow_br: rgba(p.border_strong, 24),
-            row_alt: rgba(p.surface, 56),
-            row_hover: rgba(p.surface_hover, 130),
-            row_sel_left: rgba(p.accent, 48),
-            row_sel_right: rgba(p.surface_hover, 110),
-            row_sel_border: rgba(p.accent, 128),
-            toggle_on_start: p.accent,
-            toggle_on_end: accent_end,
-            toggle_off_bg: rgba(p.surface, 230),
-            toggle_thumb: if luma(p.accent) > 200.0 { p.bg } else { [0xff, 0xff, 0xff] },
-            slider_track: rgba(p.surface_hover, 230),
-            slider_fill_start: p.accent,
-            slider_fill_end: accent_end,
-            keycap_bg: rgba(p.surface, 224),
-            keycap_border: rgba(p.border_strong, 120),
+            glow_tl: [0, 0, 0, 0],
+            glow_tr: [0, 0, 0, 0],
+            glow_br: [0, 0, 0, 0],
+            row_alt: rgba(p.surface, 80),
+            row_hover: rgba(p.surface_hover, 210),
+            row_sel_left: rgba(p.surface_hover, 235),
+            row_sel_right: rgba(p.surface_hover, 235),
+            row_sel_border: rgba(p.border_strong, 255),
+            toggle_on_start: [0xf4, 0xf4, 0xf2],
+            toggle_on_end: [0xf4, 0xf4, 0xf2],
+            toggle_off_bg: rgba(p.surface, 255),
+            toggle_thumb: [0x0a, 0x0a, 0x0b],
+            slider_track: rgba(p.surface, 255),
+            slider_fill_start: [0xf4, 0xf4, 0xf2],
+            slider_fill_end: [0xf4, 0xf4, 0xf2],
+            keycap_bg: rgba(p.surface, 255),
+            keycap_border: rgba(p.border_strong, 255),
             shadow_rgb: [0x00, 0x00, 0x00],
             shadow_alpha: 0.60,
-            metric: [0x60, 0xa5, 0xfa],
-            meter_track: rgba(p.surface_hover, 210),
+            metric: [0xf4, 0xf4, 0xf2],
+            meter_track: rgba(p.surface, 255),
             shell_vice: None,
             graph_stops: None,
         }
@@ -562,7 +556,7 @@ pub(crate) fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::SUNSET)
+            .unwrap_or(OverlayPalette::STUDIO)
     })
 }
 

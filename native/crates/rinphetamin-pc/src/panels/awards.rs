@@ -236,19 +236,18 @@ struct Paint {
 }
 
 impl Paint {
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, col: Rgb, alpha: f32) {
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, _radius: f32, col: Rgb, alpha: f32) {
         let r = self.f.rect(x, y, w, h);
-        let radius = self.f.px(radius);
-        self.c.round_rect(r, radius, col, col, alpha, None);
+        self.c.round_rect(r, 0.0, col, col, alpha, None);
     }
 
     /// Text in a box: left, centred or right; shrunk (then cut) to fit its width; centred
     /// in the box's height.
     /// The picture of achievement `index` in a square box, or `false` when there is none.
-    fn picture(&mut self, icons: Option<&[Option<Vec<u8>>]>, index: usize, x: f32, y: f32, size: f32, radius: f32, dim: bool) -> bool {
+    fn picture(&mut self, icons: Option<&[Option<Vec<u8>>]>, index: usize, x: f32, y: f32, size: f32, _radius: f32, dim: bool) -> bool {
         let Some(Some(bgra)) = icons.and_then(|i| i.get(index)) else { return false };
         let (x0, y0, x1, _) = self.f.rect(x, y, size, size);
-        self.c.image(bgra, ICON_SIDE, (x0, y0, x1 - x0), self.f.px(radius), dim);
+        self.c.image(bgra, ICON_SIDE, (x0, y0, x1 - x0), 0.0, dim);
         true
     }
 

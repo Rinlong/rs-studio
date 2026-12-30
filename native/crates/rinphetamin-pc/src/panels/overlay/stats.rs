@@ -267,11 +267,11 @@ mod tests {
         assert_eq!((at, texels.len()), (size(&of, 117), (at[0] * at[1]) as usize));
         assert!(texels.iter().all(|t| t >> 24 == 255));
         let part = |t: u32| [t >> 16 & 255, t >> 8 & 255, t & 255];
-        assert_eq!((part(texels[0]), part(texels[at[0] as usize - 1])), ([255, 79, 163], [92, 235, 255]));
+        assert_eq!((part(texels[0]), part(texels[at[0] as usize - 1])), ([255, 62, 142], [255, 207, 96]));
         // Its ground alone lets something through.
         let (_, half) = paint(&of, 117, 0.5).unwrap();
         let ground = |of: &[u32]| of.iter().filter(|&&t| t >> 24 == 128).count();
-        assert_eq!(ground(&half), texels.iter().filter(|&&t| t == 0xff11_0d1c).count());
-        assert!(half.contains(&0x8009_070e), "multiplied by how much it covers");
+        assert_eq!(ground(&half), texels.iter().filter(|&&t| t == 0xff0a_0a0b).count());
+        assert!(half.contains(&0x8005_0506), "multiplied by how much it covers");
     }
 }
