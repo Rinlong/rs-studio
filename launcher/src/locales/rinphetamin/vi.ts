@@ -1088,4 +1088,10 @@ export default {
   "Selects DLSS 5 model preset (0 to 3). Unavailable presets fall back to the DLL default; changing reloads the model.": "Chọn preset mô hình DLSS 5 (0 đến 3). Nếu preset không có sẽ quay về mặc định; đổi preset sẽ nạp lại mô hình.",
   "Selects DLSS 5 look (DLSSNR.Style): Standard (0), Natural (1), Cinematic (2) or Style 3 (3). Applies live.": "Chọn phong cách DLSS 5 (DLSSNR.Style): Standard (0), Natural (1), Cinematic (2) hoặc Style 3 (3). Áp dụng ngay.",
   "Việt hóa v3.0 (GenZ / Đường phố)": "Việt hóa v3.0 (GenZ / Đường phố)",
+  "Light corona size": "Kích thước quầng sáng đèn (Corona)",
+  "Global scale of lamp, headlight and neon corona halos (off hides them).": "Chỉnh tỉ lệ quầng sáng đèn đường, đèn pha xe và neon (tắt để ẩn hoàn toàn).",
+  "Light corona intensity": "Cường độ quầng sáng đèn (Corona)",
+  "Global brightness of lamp, headlight and neon corona halos (off hides them).": "Chỉnh độ chói quầng sáng đèn đường, đèn pha xe và neon (tắt để ẩn hoàn toàn).",
+  "Lens flare": "Lóe sáng ống kính (Lens flare)",
+  "Off: the sun and lamps make no flares in the lens.": "Tắt: mặt trời và đèn không còn tạo vệt lóe trên ống kính.",
 }

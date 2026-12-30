@@ -3313,6 +3313,105 @@ pub fn aim_vignette(blake3_hex: &str, base: usize) {
     }
 }
 
+const BUILD_1021_CORONA_PREFIX: &str = "b99f876b74d4a77f";
+
+/// Installs live corona size/intensity pointers for verified build 1.0.2.1.
+pub fn coronas(blake3_hex: &str, base: usize) {
+    if !blake3_hex.starts_with(BUILD_1021_CORONA_PREFIX) {
+        return;
+    }
+    const SITE1: usize = 0x5783f97;
+    const SITE1_BYTES: [u8; 32] = [
+        0xb9, 0x1c, 0xf2, 0x20, 0x8e, 0xe8, 0xff, 0x6c, 0x89, 0xff, 0xb9, 0x51, 0x0d, 0x59, 0xc4, 0xc5,
+        0xf8, 0x28, 0xcf, 0xc5, 0xfa, 0x11, 0x05, 0xaa, 0x22, 0x85, 0x04, 0xe8, 0xe9, 0x6c, 0x89, 0xff,
+    ];
+    const INTENSITY_STORE1: usize = 0x5783fc4;
+    const INTENSITY_STORE1_BYTES: [u8; 8] = [0xc5, 0xfa, 0x11, 0x05, 0x94, 0x22, 0x85, 0x04];
+    const SITE2_CALL: usize = 0x5782076;
+    const SITE2_CALL_BYTES: [u8; 22] = [
+        0xb9, 0x51, 0x0d, 0x59, 0xc4, 0xc5, 0xf8, 0x28, 0xce, 0xc5, 0xfa, 0x11, 0x05, 0x81, 0x2f, 0x9e,
+        0x03, 0xe8, 0x14, 0x8c, 0x89, 0xff,
+    ];
+    const INTENSITY_STORE2: usize = 0x57820cf;
+    const INTENSITY_STORE2_BYTES: [u8; 8] = [0xc5, 0x7a, 0x11, 0x05, 0xfd, 0x2e, 0x9e, 0x03];
+    const SIZE_GLOBAL: usize = 0x9fd625c;
+    const INTENSITY_GLOBAL1: usize = 0x9fd6260;
+    const INTENSITY_GLOBAL2: usize = 0x9164fd4;
+
+    // SAFETY: read-only byte verification inside mapped 1.0.2.1 title image.
+    let matches = |rva: usize, expected: &[u8]| unsafe {
+        std::slice::from_raw_parts((base + rva) as *const u8, expected.len()) == expected
+    };
+    let size_addr = if matches(SITE1, &SITE1_BYTES) { base + SIZE_GLOBAL } else { 0 };
+    let i1_addr = if matches(INTENSITY_STORE1, &INTENSITY_STORE1_BYTES) { base + INTENSITY_GLOBAL1 } else { 0 };
+    let i2_addr = if matches(SITE2_CALL, &SITE2_CALL_BYTES) && matches(INTENSITY_STORE2, &INTENSITY_STORE2_BYTES) {
+        base + INTENSITY_GLOBAL2
+    } else {
+        0
+    };
+    larp_hle::settings::corona_scale_at(size_addr, i1_addr, i2_addr);
+    tracing::info!(
+        size = size_addr != 0,
+        intensity1 = i1_addr != 0,
+        intensity2 = i2_addr != 0,
+        "hook: corona controls armed"
+    );
+}
+
+static FLARES_BASE: AtomicUsize = AtomicUsize::new(0);
+
+extern "system" fn flares_call(of: usize) {
+    use larp_game::settings::ScreenEffect;
+    const SETS: usize = 0xAB4_68C0;
+    const FIND: usize = 0x49_4D20;
+    const APPLY: usize = 0x52A_9890;
+    const WITHOUT: u32 = 0x17E9_AD94;
+    const BEFORE: usize = 0x49_4EB0;
+
+    let base = FLARES_BASE.load(Ordering::Relaxed);
+    // SAFETY: verified 1.0.2.1 engine call site and functions.
+    unsafe {
+        let before: extern "system" fn(usize) = std::mem::transmute(base + BEFORE);
+        before(of);
+        if !larp_hle::settings::screen_effect_kept(ScreenEffect::LensFlare) {
+            let find: extern "system" fn(usize, u32) -> usize = std::mem::transmute(base + FIND);
+            let apply: extern "system" fn(usize, f32, i32) = std::mem::transmute(base + APPLY);
+            let set = find(base + SETS, WITHOUT);
+            if set != 0 {
+                apply(set, 1.0, -1);
+            }
+        }
+    }
+}
+
+/// Installs the live `lens_flare` toggle hook for verified build 1.0.2.1.
+pub fn flares(blake3_hex: &str, base: usize) {
+    if !blake3_hex.starts_with(BUILD_1021_CORONA_PREFIX) {
+        return;
+    }
+    const FIND: usize = 0x49_4D20;
+    const APPLY: usize = 0x52A_9890;
+    const CALLED: usize = 0x49_4DCB;
+    const CALL: [u8; 5] = [0xE8, 0xE0, 0, 0, 0];
+    const FIND_ENTRY: [u8; 9] = [0x56, 0x85, 0xD2, 0x0F, 0x84, 0x81, 0, 0, 0];
+    const APPLY_ENTRY: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x38];
+    // SAFETY: read-only byte checks and pre-start call-site replacement on mapped 1.0.2.1 image.
+    unsafe {
+        for (rva, entry) in [(FIND, &FIND_ENTRY[..]), (APPLY, &APPLY_ENTRY[..])] {
+            let found = std::slice::from_raw_parts((base + rva) as *const u8, entry.len());
+            if found != entry {
+                tracing::warn!("hook: lens_flare skipped: title+{rva:#x} bytes mismatch");
+                return;
+            }
+        }
+        FLARES_BASE.store(base, Ordering::Release);
+        match larp_loader::call_site(base + CALLED, &CALL, flares_call as *const () as usize) {
+            Ok(()) => tracing::info!("hook: lens_flare live toggle armed at title+{CALLED:#x}"),
+            Err(e) => tracing::warn!("hook: lens_flare call site failed: {e}"),
+        }
+    }
+}
+
 /// The title's camera selector as it was, the accessor of the object that
 /// holds the view mode, and the mode's offset in it
 /// (`larp_game::hooks::FirstPerson`).

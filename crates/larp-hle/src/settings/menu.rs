@@ -269,7 +269,7 @@ fn picture_page(key: &str) -> usize {
     match key {
         "hdr" | "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white"
         | "gamma" | "first_person" | "first_person_fov" | "depth_of_field" | "vignette"
-        | "aim_vignette" | "dark_edges" | "heat_haze" | "yellow_filter" | "motion_blur" | "motion_blur_limit"
+        | "aim_vignette" | "dark_edges" | "heat_haze" | "lens_flare" | "corona_size" | "corona_intensity" | "yellow_filter" | "motion_blur" | "motion_blur_limit"
         | "motion_blur_scale" | "scaling_mode" | "taa" | "sync_interval" | "rain_fix"
         | "panel_scale" | "perf_alerts" => HDR_FX_PAGE,
         _ => PICTURE_PAGE,
@@ -710,6 +710,19 @@ fn on_page(s: &State, page: usize) -> Vec<Entry> {
                 .filter(|v| v.available())
                 .map(Entry::Visual),
         );
+    }
+    if page == HDR_FX_PAGE {
+        // Keep panel_scale / perf_alerts pinned at the bottom of HDR & FX.
+        for key in ["lens_flare", "corona_intensity", "corona_size"] {
+            if let (Some(from), Some(_)) = (
+                rows.iter().position(|&e| matches!(e, Entry::Saved(i) if s.opts[i].def.key == key)),
+                rows.iter().position(|&e| matches!(e, Entry::Saved(i) if s.opts[i].def.key == "heat_haze")),
+            ) {
+                let item = rows.remove(from);
+                let to = rows.iter().position(|&e| matches!(e, Entry::Saved(i) if s.opts[i].def.key == "heat_haze")).map_or(rows.len(), |n| n + 1);
+                rows.insert(to, item);
+            }
+        }
     }
     rows
 }

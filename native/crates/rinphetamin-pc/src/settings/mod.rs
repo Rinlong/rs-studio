@@ -654,6 +654,8 @@ fn tell(o: &Opt) {
         Target::FirstPersonFov => engine::view_angle::set(value.map(|v| v as f32).filter(|&v| v > 0.0)),
         Target::CrowdDensity => engine::crowds::set_people(value.map(|v| v as f32)),
         Target::TrafficDensity => engine::crowds::set_cars(value.map(|v| v as f32)),
+        Target::CoronaSize => engine::coronas::set_size(value),
+        Target::CoronaIntensity => engine::coronas::set_intensity(value),
         Target::ColorFilter => engine::color_filter::set(value.map(|v| v as f32)),
         Target::Hdr => crate::render::hdr::set(crate::render::hdr::Mode::of(value)),
         Target::HdrPaperWhite => crate::render::hdr::set_white(value.map(|v| v as f32)),
@@ -1095,8 +1097,8 @@ impl Block {
 }
 
 /// What the engine gets for a field: what Max Ray Tracing holds it at, else what is chosen, unless that breaks the picture. None: its own.
-fn counts(key: &'static str, chosen: Option<f64>, own: f64) -> Option<f64> {
-    crate::render::raw::holds(key).or_else(|| held::held(key, chosen, Some(own)))
+fn counts(key: &'static str, chosen: Option<f64>, own: f64, output: Option<(u32, u32)>) -> Option<f64> {
+    crate::render::raw::holds(key).or_else(|| held::held(key, chosen, Some(own), output))
 }
 
 /// What the option for how far things are drawn makes of the engine's own value of a field; none: it does not concern this one.
@@ -1126,6 +1128,7 @@ fn tell_distance(opts: &[Opt], scale: Option<f64>) {
 unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
     let first = s.output.is_none();
     let scale = s.opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::value);
+    let output_now = s.output.or_else(|| chosen(&s.opts).map(|(shape, _)| shape.output));
     let mut ours = Vec::new();
     // SAFETY: by contract; the places of the fields are the table's.
     unsafe {
@@ -1136,7 +1139,7 @@ unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
                 continue;
             }
             let own = *o.own.get_or_insert(was);
-            let now = counts(o.def.key, o.value(), own).or_else(|| at_distance(o.def.key, own, scale?));
+            let now = counts(o.def.key, o.value(), own, output_now).or_else(|| at_distance(o.def.key, own, scale?));
             if let Some(v) = now {
                 block.takes(o.def.target, v);
                 ours.push(format!("{} = {} (it had {})", o.def.key, o.text(v), o.text(was)));
@@ -1238,7 +1241,7 @@ unsafe fn changing(s: &mut State, block: Block) -> String {
     for o in &s.opts {
         let key = o.def.key;
         let Some(own) = o.own.filter(|_| changed.contains(&key) || (farther && BY_DISTANCE.contains(&key)) || (larger && held::BY_UPSCALER.contains(&key))) else { continue };
-        let v = counts(key, o.value(), own).or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
+        let v = counts(key, o.value(), own, s.output).or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
         // SAFETY: by contract.
         unsafe { block.takes(o.def.target, v) };
         given.push(format!("{key} = {}", o.text(v)));
@@ -1823,7 +1826,7 @@ mod tests {
                     Target::Field { at, .. } => {
                         // (Whatever the engine has there by itself, the preset's value is not held back.)
                         for own in [0.0, 1.0, 3.0] {
-                            assert!(wants.is_none() || counts(o.def.key, wants, own) == wants, "{name}: {key} = {value} is held back");
+                            assert!(wants.is_none() || counts(o.def.key, wants, own, None) == wants, "{name}: {key} = {value} is held back");
                         }
                         format!("the engine's settings, {at:#x}")
                     }

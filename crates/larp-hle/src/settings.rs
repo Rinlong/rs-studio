@@ -409,6 +409,7 @@ fn env_value(s: &Setting, text: &str) -> Option<f64> {
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(text, 0.0, 1.50),
+        Target::CoronaSize | Target::CoronaIntensity => parse_scale_env(text, 0.0, 4.0),
         Target::PanelScale => parse_panel_scale_env(text),
         Target::ColorFilter => parse_scale_env(text, 0.0, 1.0),
         Target::PanelOpacity => parse_scale_env(text, 0.20, 1.0),
@@ -485,7 +486,7 @@ fn ours(target: Target, value: Option<f64>) {
                 ScreenEffect::Vignette => larp_gpu::shader_cache::ask_vignette(kept),
                 ScreenEffect::DarkEdges => larp_gpu::shader_cache::ask_dark_edges(kept),
                 ScreenEffect::HeatHaze => larp_gpu::shader_cache::ask_heat_haze(kept),
-                ScreenEffect::AimVignette => {}
+                ScreenEffect::AimVignette | ScreenEffect::LensFlare => {}
             }
         }
         // Borderless fullscreen by default unless windowed is chosen.
@@ -498,6 +499,11 @@ fn ours(target: Target, value: Option<f64>) {
         Target::HdrPaperWhite => larp_gpu::hdr::ask_paper_white(value.map(|v| v as f32)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
+        Target::CoronaSize => set_corona_slot(&CORONA_SIZE, value),
+        Target::CoronaIntensity => {
+            set_corona_slot(&CORONA_INTENSITY1, value);
+            set_corona_slot(&CORONA_INTENSITY2, value);
+        }
         Target::ColorFilter => crate::color_filter::set(value.map(|v| v as f32)),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
@@ -541,6 +547,16 @@ fn ours_status(def: &Setting) -> String {
         Target::Hdr | Target::HdrPaperWhite => larp_gpu::hdr::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
+        Target::CoronaSize => corona_status(&CORONA_SIZE),
+        Target::CoronaIntensity => {
+            if CORONA_INTENSITY1.at.load(Ordering::Acquire) != 0
+                || CORONA_INTENSITY2.at.load(Ordering::Acquire) != 0
+            {
+                String::new()
+            } else {
+                "Corona intensity control unavailable on this build.".into()
+            }
+        }
         Target::ColorFilter => crate::color_filter::status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
         Target::FirstPerson
@@ -800,6 +816,18 @@ fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
     });
 }
 
+static OUTPUT_SIZE_PACKED: AtomicU32 = AtomicU32::new(0);
+
+fn note_output_size(size: Option<(u32, u32)>) {
+    let packed = size.map_or(0, |(w, h)| (w << 16) | (h & 0xffff));
+    OUTPUT_SIZE_PACKED.store(packed, Ordering::Relaxed);
+}
+
+fn known_output_size() -> Option<(u32, u32)> {
+    let packed = OUTPUT_SIZE_PACKED.load(Ordering::Relaxed);
+    (packed != 0).then_some((packed >> 16, packed & 0xffff))
+}
+
 /// The output size this run asks for (the environment's); `None` where the
 /// title keeps its own saved one. Known from [`load`] on.
 pub fn output_size() -> Option<(u32, u32)> {
@@ -1040,6 +1068,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
+            | Target::CoronaSize
+            | Target::CoronaIntensity
             | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelOpacity
@@ -1092,6 +1122,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
+            | Target::CoronaSize
+            | Target::CoronaIntensity
             | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelOpacity
@@ -1320,6 +1352,39 @@ fn title_mip_bias_left_out(key: &str, written: Option<f64>, title: Option<f64>, 
     key == "manual_mip_bias" && written.is_none() && title.is_some_and(|t| t < 0.0) && left_out()
 }
 
+/// Dynamic floor (`2..=3`) for `lens_flares_screen_res_div_exponent` so BrightPass stays `<= 270px` tall
+/// at >1080p or with external upscalers (Issue #129; `LARP_LENS_FLARES_ABOVE_RETAIL=1` opts out).
+pub(super) fn lens_flares_min_div((out_w, out_h): (u32, u32), external_upscaler: bool) -> u32 {
+    let (pw, ph) = if external_upscaler { (out_w, out_h) } else { (out_w * 2 / 3, out_h * 2 / 3) };
+    let mut div = 2u32;
+    while div < 3 && (ph >> div) > 270 {
+        div += 1;
+    }
+    while div > 2 && (pw.max(ph) >> div) < 128 {
+        div -= 1;
+    }
+    div
+}
+
+fn lens_flares_held_with(
+    written: Option<f64>,
+    title: Option<f64>,
+    output: Option<(u32, u32)>,
+    external_upscaler: bool,
+    allow_above_retail: bool,
+) -> Option<f64> {
+    if allow_above_retail {
+        return written;
+    }
+    let (Some(size), Some(own)) = (output, title) else { return written };
+    let floor = f64::from(lens_flares_min_div(size, external_upscaler));
+    if written.unwrap_or(own) < floor {
+        Some(floor)
+    } else {
+        written
+    }
+}
+
 fn floor(key: &str, written: Option<f64>, title: Option<f64>) -> Option<f64> {
     if title_mip_bias_left_out(key, written, title, larp_gpu::dlss::leaves_out_mip_bias) {
         static SAID: std::sync::Once = std::sync::Once::new();
@@ -1327,6 +1392,18 @@ fn floor(key: &str, written: Option<f64>, title: Option<f64>) -> Option<f64> {
             tracing::info!(title, "settings: manual_mip_bias held at 0 under our upscalers (LARP_TITLE_MIP_BIAS=1 keeps the title's)")
         });
         return Some(0.0);
+    }
+    if key == "lens_flares_screen_res_div_exponent" {
+        static FLARES_FREE: OnceLock<bool> = OnceLock::new();
+        let allow = *FLARES_FREE.get_or_init(|| std::env::var("LARP_LENS_FLARES_ABOVE_RETAIL").is_ok_and(|v| v.trim() == "1"));
+        let res = lens_flares_held_with(written, title, known_output_size(), larp_gpu::dlss::leaves_out_mip_bias(), allow);
+        if res != written {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::info!(?written, ?res, "settings: lens_flares_screen_res_div_exponent held for retail-sized flares (LARP_LENS_FLARES_ABOVE_RETAIL=1 overrides)")
+            });
+        }
+        return res;
     }
     if let Some(step) = tex_upgrades::floor(key, written, title) {
         return Some(step);
@@ -1466,6 +1543,96 @@ fn lod_scale_step(want: u32, now: u32, put: u32, own: u32) -> (Option<u32>, u32)
     }
 }
 
+const CORONA_UNSET: u32 = u32::MAX;
+
+struct CoronaSlot {
+    at: AtomicUsize,
+    want: AtomicU32,
+    put: AtomicU32,
+    own: AtomicU32,
+}
+
+impl CoronaSlot {
+    const fn new() -> Self {
+        Self {
+            at: AtomicUsize::new(0),
+            want: AtomicU32::new(CORONA_UNSET),
+            put: AtomicU32::new(CORONA_UNSET),
+            own: AtomicU32::new(CORONA_UNSET),
+        }
+    }
+
+    fn tick(&self) {
+        let at = self.at.load(Ordering::Acquire);
+        let want = self.want.load(Ordering::Relaxed);
+        let put = self.put.load(Ordering::Relaxed);
+        if at == 0 || (want == CORONA_UNSET && put == CORONA_UNSET) {
+            return;
+        }
+        let ptr = at as *mut u32;
+        // SAFETY: verified aligned `f32` global in the mapped title image.
+        let now = unsafe { ptr.read_volatile() };
+        let (write, own, next_put) = corona_step(want, now, put, self.own.load(Ordering::Relaxed));
+        self.own.store(own, Ordering::Relaxed);
+        if let Some(back) = write {
+            // SAFETY: as above.
+            unsafe { ptr.write_volatile(back) };
+        }
+        self.put.store(next_put, Ordering::Relaxed);
+    }
+}
+
+static CORONA_SIZE: CoronaSlot = CoronaSlot::new();
+static CORONA_INTENSITY1: CoronaSlot = CoronaSlot::new();
+static CORONA_INTENSITY2: CoronaSlot = CoronaSlot::new();
+
+fn set_corona_slot(slot: &CoronaSlot, value: Option<f64>) {
+    let bits = value
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map_or(CORONA_UNSET, |v| (v.clamp(0.0, 4.0) as f32).to_bits());
+    slot.want.store(bits, Ordering::Relaxed);
+}
+
+fn corona_status(slot: &CoronaSlot) -> String {
+    if slot.at.load(Ordering::Acquire) != 0 {
+        String::new()
+    } else {
+        "Corona size control unavailable on this build.".into()
+    }
+}
+
+fn corona_step(want: u32, now: u32, put: u32, own: u32) -> (Option<u32>, u32, u32) {
+    let now_f = f32::from_bits(now);
+    let own = if now != put && now_f.is_finite() && now_f > 0.0 { now } else { own };
+    if want == CORONA_UNSET {
+        let restore = (put != CORONA_UNSET && now == put && own != CORONA_UNSET && own != now).then_some(own);
+        return (restore, own, CORONA_UNSET);
+    }
+    if own == CORONA_UNSET {
+        return (None, own, put);
+    }
+    let target = (f32::from_bits(own) * f32::from_bits(want)).to_bits();
+    ((now != target).then_some(target), own, target)
+}
+
+pub fn corona_scale_at(size_addr: usize, intensity1_addr: usize, intensity2_addr: usize) {
+    if size_addr != 0 {
+        CORONA_SIZE.at.store(size_addr, Ordering::Release);
+    }
+    if intensity1_addr != 0 {
+        CORONA_INTENSITY1.at.store(intensity1_addr, Ordering::Release);
+    }
+    if intensity2_addr != 0 {
+        CORONA_INTENSITY2.at.store(intensity2_addr, Ordering::Release);
+    }
+}
+
+fn hold_corona_scales() {
+    CORONA_SIZE.tick();
+    CORONA_INTENSITY1.tick();
+    CORONA_INTENSITY2.tick();
+}
+
 /// Puts our object detail distance back where the title has put its own over
 /// it: its settings block alone does not keep it (`Hooks::lod_scale`), and up to
 /// 0.6 test 1 the draw distance moved the grass and nothing else. Every frame,
@@ -1562,6 +1729,18 @@ pub unsafe fn applying(block: *mut u8) {
     let first = !s.applied;
     s.applied = true;
     let draw_scale = draw_scale_value(&s.opts);
+    let env_out = s.opts.iter().find(|o| matches!(o.def.target, Target::OutputSize { .. })).and_then(|o| o.env.as_ref().map(|(_, v)| size_of(*v)));
+    if env_out.is_some() {
+        note_output_size(env_out);
+    } else if let Some(o) = s.opts.iter().find(|o| matches!(o.def.target, Target::OutputSize { .. })) {
+        // SAFETY: block is valid and owned by caller.
+        if let Some(v) = unsafe { get(block, o.def.target) } {
+            let (w, h) = size_of(v);
+            if w > 0 && h > 0 {
+                note_output_size(Some((w, h)));
+            }
+        }
+    }
     let mut ours = Vec::new();
     for o in &mut s.opts {
         // SAFETY: the caller's block.
@@ -1925,6 +2104,7 @@ fn give_again(key: &str) {
 /// update's condition.
 pub unsafe fn asking(manager: usize) {
     hold_lod_scale();
+    hold_corona_scales();
     #[cfg(feature = "diagnostics")]
     count::asked();
     if HDR_STEP.load(Ordering::Acquire) != STEP_DONE {
@@ -3106,5 +3286,24 @@ mod tests {
         assert_eq!(effective_block_value_with("async_compute_enabled", None, Some(1.0), true), Some(0.0));
         assert_eq!(effective_block_value_with("async_compute_enabled", Some(1.0), Some(1.0), true), Some(0.0));
         assert_eq!(effective_block_value_with("async_compute_enabled", Some(0.0), Some(1.0), true), Some(0.0));
+    }
+
+    #[test]
+    fn corona_step_and_lens_flare_floor_behave_cleanly() {
+        let two = 2.0f32.to_bits();
+        let half = 0.5f32.to_bits();
+        let zero = 0.0f32.to_bits();
+        let one = 1.0f32.to_bits();
+        assert_eq!(corona_step(half, zero, CORONA_UNSET, CORONA_UNSET), (None, CORONA_UNSET, CORONA_UNSET));
+        assert_eq!(corona_step(half, two, CORONA_UNSET, CORONA_UNSET), (Some(one), two, one));
+        assert_eq!(corona_step(zero, one, one, two), (Some(zero), two, zero));
+        assert_eq!(corona_step(CORONA_UNSET, zero, zero, two), (Some(two), two, CORONA_UNSET));
+
+        assert_eq!(lens_flares_min_div((1920, 1080), false), 2);
+        assert_eq!(lens_flares_min_div((2560, 1440), false), 2);
+        assert_eq!(lens_flares_min_div((2560, 1440), true), 3);
+        assert_eq!(lens_flares_min_div((3840, 2160), true), 3);
+        assert_eq!(lens_flares_held_with(Some(0.0), Some(2.0), Some((2560, 1440)), true, false), Some(3.0));
+        assert_eq!(lens_flares_held_with(Some(0.0), Some(2.0), Some((2560, 1440)), true, true), Some(0.0));
     }
 }

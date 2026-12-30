@@ -515,6 +515,8 @@ pub fn run(
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::color_filter::install(&hash, image.base()) };
     crate::hooks::aim_vignette(&hash, image.base());
+    crate::hooks::coronas(&hash, image.base());
+    crate::hooks::flares(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());

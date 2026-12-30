@@ -848,6 +848,8 @@ export const postfxFields: string[] = [
   'darkening_strength',
   'heat_haze',
   'lens_flare',
+  'corona_size',
+  'corona_intensity',
   'motion_blur',
   'motion_blur_limit',
   'motion_blur_scale',

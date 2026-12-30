@@ -137,6 +137,10 @@ pub enum Target {
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
     TrafficDensity,
+    /// Live global light corona size multiplier (`misc.coronas.sizeScaleGlobal`).
+    CoronaSize,
+    /// Live global light corona intensity multiplier (`misc.coronas.intensityScaleGlobal`).
+    CoronaIntensity,
     /// How much of the title's warm tint stays, 0 to 1 (`larp_hle::color_filter`).
     ColorFilter,
     /// F9 performance overlay size relative to the monitor's text scale.
@@ -288,7 +292,7 @@ impl Target {
             Target::WeatherLook => Some("game"),
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
-            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
+            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::CoronaSize | Target::CoronaIntensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
             Target::PanelSide => Some("left"),
             Target::FullReflections | Target::FirstPersonPrompt => Some("off"),
             Target::OverlayMode => Some("launcher"),
@@ -350,6 +354,8 @@ impl Target {
             | Target::Hdr
             | Target::CrowdDensity
             | Target::TrafficDensity
+            | Target::CoronaSize
+            | Target::CoronaIntensity
             | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelSide
@@ -680,6 +686,18 @@ const PANEL_OPACITIES: &[Choice] = &[
     c("90%", 0.90),
     c("100%", 1.0),
 ];
+/// `corona_size` and `corona_intensity` multipliers (`0` turns them off).
+const CORONA_SCALES: &[Choice] = &[
+    c("off", 0.0),
+    c("25%", 0.25),
+    c("50%", 0.5),
+    c("75%", 0.75),
+    c("100%", 1.0),
+    c("125%", 1.25),
+    c("150%", 1.5),
+    c("200%", 2.0),
+];
+
 /// `perf_alerts`, in the order the launcher and F10 offer them.
 const PERF_ALERTS: &[Choice] = &[c("auto", 1.0), c("always", 2.0), c("off", 0.0)];
 /// Nits for the title's HDR peak brightness.
@@ -851,7 +869,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 }
 
 /// So many of [`SETTINGS`], the first ones, are R&S Studio's; those after them only this way to run the game has.
-pub const SHARED_SETTINGS_COUNT: usize = 133;
+pub const SHARED_SETTINGS_COUNT: usize = 136;
 
 /// Every option, in the order of the file and the menu. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -1617,6 +1635,36 @@ pub const SETTINGS: &[Setting] = &[
     untested("vrs_enabled", "Variable-rate shading", "Variable-rate shading.", 0x619, Kind::Bool, SWITCH, When::Now),
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
+    Setting {
+        key: "corona_size",
+        page: Page::Picture,
+        label: "Light corona size",
+        about: "Global scale of lamp, headlight and neon corona halos (off hides them).",
+        target: Target::CoronaSize,
+        choices: CORONA_SCALES,
+        when: When::Now,
+        env: Some("LARP_CORONA_SIZE"),
+    },
+    Setting {
+        key: "corona_intensity",
+        page: Page::Picture,
+        label: "Light corona intensity",
+        about: "Global brightness of lamp, headlight and neon corona halos (off hides them).",
+        target: Target::CoronaIntensity,
+        choices: CORONA_SCALES,
+        when: When::Now,
+        env: Some("LARP_CORONA_INTENSITY"),
+    },
+    Setting {
+        key: "lens_flare",
+        page: Page::Picture,
+        label: "Lens flare",
+        about: "Off: the sun and lamps make no flares in the lens.",
+        target: Target::ScreenEffect(ScreenEffect::LensFlare),
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LARP_LENS_FLARE"),
+    },
     // Rows of this program alone: R&S Studio's settings have none of these.
     // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
     Setting {
@@ -1940,16 +1988,6 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LARP_SCREEN_OVERLAY"),
-    },
-    Setting {
-        key: "lens_flare",
-        page: Page::Picture,
-        label: "Lens flare",
-        about: "Off: the sun and lamps make no flares in the lens.",
-        target: Target::ScreenEffect(ScreenEffect::LensFlare),
-        choices: SWITCH,
-        when: When::Now,
-        env: Some("LARP_LENS_FLARE"),
     },
     Setting {
         key: "weather",

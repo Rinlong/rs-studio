@@ -360,6 +360,7 @@ pub(crate) fn frame(took: Duration) {
     SHOWN.fetch_add(1, Relaxed);
     LAST_SHOWN.store(now_millis(), Relaxed);
     super::draw_distance::frame();
+    super::coronas::frame();
     super::ultra::frame();
     super::jobpool::say_waits();
     super::view_guard::flipped();

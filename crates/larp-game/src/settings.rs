@@ -104,6 +104,10 @@ pub enum Target {
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
     TrafficDensity,
+    /// Live global light corona size multiplier (`misc.coronas.sizeScaleGlobal`).
+    CoronaSize,
+    /// Live global light corona intensity multiplier (`misc.coronas.intensityScaleGlobal`).
+    CoronaIntensity,
     /// How much of the title's warm tint stays, 0 to 1 (`larp_hle::color_filter`).
     ColorFilter,
     /// F9 performance overlay size relative to the monitor's text scale.
@@ -152,7 +156,7 @@ impl Target {
             Target::HdrPaperWhite => Some("150"),
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
-            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
+            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::CoronaSize | Target::CoronaIntensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
             Target::PanelOpacity => Some("80%"),
         }
     }
@@ -189,6 +193,8 @@ impl Target {
             | Target::HdrPaperWhite
             | Target::CrowdDensity
             | Target::TrafficDensity
+            | Target::CoronaSize
+            | Target::CoronaIntensity
             | Target::ColorFilter
             | Target::PanelScale
             | Target::PanelOpacity
@@ -238,6 +244,8 @@ pub enum ScreenEffect {
     /// Heat-haze shimmer distortion in `PS_EarlyComposite_HeatHaze_*` and
     /// `CS_*ApplyDiffusionInScattering_HeatHaze` (`larp_gpu::shader_cache`).
     HeatHaze,
+    /// The flares of the sun and of lamps in the lens.
+    LensFlare,
 }
 
 /// A size as one number, a [`Choice`]'s value for [`Target::OutputSize`]:
@@ -640,6 +648,18 @@ const PANEL_SCALES: &[Choice] = &[
     c("100%", 1.0),
     c("125%", 1.25),
     c("150%", 1.50),
+    c("200%", 2.0),
+];
+
+/// `corona_size` and `corona_intensity` multipliers (`0` turns them off).
+const CORONA_SCALES: &[Choice] = &[
+    c("off", 0.0),
+    c("25%", 0.25),
+    c("50%", 0.5),
+    c("75%", 0.75),
+    c("100%", 1.0),
+    c("125%", 1.25),
+    c("150%", 1.5),
     c("200%", 2.0),
 ];
 
@@ -1468,6 +1488,36 @@ pub const SETTINGS: &[Setting] = &[
     untested("vrs_enabled", "Variable-rate shading", "Variable-rate shading.", 0x619, Kind::Bool, SWITCH, When::Now),
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
+    Setting {
+        key: "corona_size",
+        page: Page::Picture,
+        label: "Light corona size",
+        about: "Global scale of lamp, headlight and neon corona halos (off hides them).",
+        target: Target::CoronaSize,
+        choices: TitleChoices::Fixed(CORONA_SCALES),
+        when: When::Now,
+        env: Some("LARP_CORONA_SIZE"),
+    },
+    Setting {
+        key: "corona_intensity",
+        page: Page::Picture,
+        label: "Light corona intensity",
+        about: "Global brightness of lamp, headlight and neon corona halos (off hides them).",
+        target: Target::CoronaIntensity,
+        choices: TitleChoices::Fixed(CORONA_SCALES),
+        when: When::Now,
+        env: Some("LARP_CORONA_INTENSITY"),
+    },
+    Setting {
+        key: "lens_flare",
+        page: Page::Picture,
+        label: "Lens flare",
+        about: "Off: the sun and lamps make no flares in the lens.",
+        target: Target::ScreenEffect(ScreenEffect::LensFlare),
+        choices: TitleChoices::Fixed(SWITCH),
+        when: When::Now,
+        env: Some("LARP_LENS_FLARE"),
+    },
 ];
 
 #[cfg(test)]

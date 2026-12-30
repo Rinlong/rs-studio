@@ -13,6 +13,7 @@ pub mod budget;
 mod buffer_deadline;
 mod bvh_pool;
 pub mod color_filter;
+pub mod coronas;
 mod crashguard;
 pub mod crowds;
 mod csm_tuning;
@@ -164,6 +165,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         jobs::install(base)?;
         object_room::install(base)?;
         draw_distance::install(base, hooks)?;
+        coronas::install(base);
         view_watch::install(base);
         order::install(base, hooks)?;
         effects::install(base)?;
