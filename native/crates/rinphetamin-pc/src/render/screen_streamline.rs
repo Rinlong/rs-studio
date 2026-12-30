@@ -14,6 +14,7 @@
 //! DLSS's pictures are off for such a present, and the first behind it has nothing before it. `LARP_MENU_FG_PAUSE=0`: they go on under our menus.
 //!
 //! The rules are those of R&S Studio's `crates/larp-gpu/src/dlssfg.rs` and `slfg.rs` (GPL-3.0-or-later).
+use std::sync::atomic::AtomicBool;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::super::dlss_inputs::{says, screen_opt2};
@@ -21,6 +22,13 @@ use super::super::generate::{Generator, Inputs, MOST, View};
 use super::super::streamline::{Constants, Extent, Recovery, Tag, Tags};
 use super::generated::copy_all;
 use super::*;
+
+/// Requests a one-shot Streamline FG re-arm on the next present (mirrors the pause-map V-reset).
+static SOFT_REARM: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn request_soft_rearm() {
+    SOFT_REARM.store(true, std::sync::atomic::Ordering::Release);
+}
 
 /// Refusals one after the other until Streamline is left alone.
 const ENOUGH: u32 = 8;
@@ -463,6 +471,13 @@ impl Through {
     /// The engine shows a frame while DLSS's pictures are asked for; its list is not recorded yet. `looked`: somebody takes a picture of the window.
     pub(super) fn begins(&mut self, request: (u32, Generator), looked: bool, window: usize) -> Turn {
         let number = reflex::present_prepare();
+        let soft_rearm = SOFT_REARM.swap(false, std::sync::atomic::Ordering::AcqRel);
+        if soft_rearm {
+            self.flow.anew = true;
+            self.flow.ready_frames = 0;
+            self.flow.earlier = None;
+            self.flow.pace = generate::Pace::default();
+        }
         let (_, stalled) = self.flow.pace.frame(Instant::now());
         let front = in_front(window);
         let regained = self.flow.recovery.focus(front);
@@ -481,7 +496,7 @@ impl Through {
         let eligible = frame.is_some() && streamline::settled(front) && (!safe || front);
         let steady = safe && eligible && !dropped && !regained && sizes == self.flow.sizes;
         let kept_cut = self.flow.rides_cut(cut, streamline::keep_on_cut() && steady);
-        let reset = stalled || (safe && (dropped || (cut && !kept_cut)));
+        let reset = stalled || soft_rearm || (safe && (dropped || (cut && !kept_cut)));
         let turn = self.flow.start(seen, sizes, reset, eligible, safe);
         if turn.does == Does::Alone(Why::NoNumber) {
             static SAID: std::sync::Once = std::sync::Once::new();
@@ -1006,6 +1021,32 @@ mod tests {
     #[test]
     fn each_reason_has_its_place_in_the_count() {
         assert!(Why::ALL.iter().enumerate().all(|(i, &why)| why as usize == i));
+    }
+
+    #[test]
+    fn soft_rearm_forces_anew_and_clears_ready_frames_and_earlier() {
+        let mut flow = Flow { ready_frames: READY, ..Flow::default() };
+        flow.earlier = Some(View {
+            to_world: [[0.0; 4]; 4],
+            from_world: [[0.0; 4]; 4],
+            to_clip: [[0.0; 4]; 4],
+            from_clip: [[0.0; 4]; 4],
+            near: 0.1,
+            far: 1000.0,
+            fov: 1.0,
+            aspect: 16.0 / 9.0,
+        });
+        request_soft_rearm();
+        let soft_rearm = SOFT_REARM.swap(false, std::sync::atomic::Ordering::AcqRel);
+        assert!(soft_rearm);
+        flow.anew = true;
+        flow.ready_frames = 0;
+        flow.earlier = None;
+        let turn = flow.start(WHOLE, Some([[1280, 720]; 2]), soft_rearm, true, true);
+        assert_eq!(turn.does, Does::Anew);
+        assert_eq!(turn.previous, Some(0));
+        assert!(turn.earlier.is_none());
+        assert_eq!(flow.decides(WHOLE), Does::Makes);
     }
 
     #[test]

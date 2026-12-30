@@ -393,6 +393,7 @@ impl Menu {
         }
         let mut rows: Vec<_> = on_page(self.page).iter().map(|o| o.def.key).collect();
         if self.page == NATIVE_PAGE {
+            rows.push("reset_gpu");
             rows.push("exit_game");
         }
         rows
@@ -513,13 +514,22 @@ impl Menu {
         }
         let list = on_page(self.page);
         self.note = None;
-        let all = list.len() + usize::from(self.page == NATIVE_PAGE);
+        let all = list.len() + if self.page == NATIVE_PAGE { 2 } else { 0 };
         let at = self.cursor[self.page].min(all.saturating_sub(1));
         if self.edit.is_none() && self.moves(act, all) {
             self.exit_pending = false;
             return;
         }
         if self.page == NATIVE_PAGE && at == list.len() {
+            if act & CONFIRM != 0 {
+                render::request_soft_reset("F10 manual reset");
+                self.note = Some("GPU cache purged & Frame Generation re-armed.".into());
+            } else if act & BACK != 0 {
+                self.close(BACK);
+            }
+            return;
+        }
+        if self.page == NATIVE_PAGE && at == list.len() + 1 {
             return self.exit_action(act, crate::system::end);
         }
         let Some(o) = list.get(at) else {
@@ -662,6 +672,10 @@ impl Menu {
                     self.leave();
                     (self.note, self.cursor[self.page]) = (None, to);
                 } else if self.page == NATIVE_PAGE && to == on_page(NATIVE_PAGE).len() {
+                    if !right {
+                        self.act(CONFIRM);
+                    }
+                } else if self.page == NATIVE_PAGE && to == on_page(NATIVE_PAGE).len() + 1 {
                     if right {
                         self.exit_pending = false;
                     } else {
@@ -737,9 +751,10 @@ impl Menu {
 
     pub(super) fn panel(&mut self, raw_status: &str) -> Panel {
         let list = on_page(self.page);
-        let all = list.len() + usize::from(self.page == NATIVE_PAGE);
+        let all = list.len() + if self.page == NATIVE_PAGE { 2 } else { 0 };
         let at = self.cursor[self.page].min(all.saturating_sub(1));
-        let exit = self.page == NATIVE_PAGE && at == list.len();
+        let reset_gpu = self.page == NATIVE_PAGE && at == list.len();
+        let exit = self.page == NATIVE_PAGE && at == list.len() + 1;
         let paused = self.rr_paused || raw_status == render::raw::LOW_VRAM;
         let top = self.top[self.page].min(at);
         let about = match self.page {
@@ -753,6 +768,15 @@ impl Menu {
         for slot in 0..VISIBLE {
             let selected = top + slot == at;
             if self.page == NATIVE_PAGE && top + slot == list.len() {
+                let spans = vec![
+                    span(LABEL_AT, "Reset GPU / FG", if selected { Tone::Heading } else { Tone::Text }),
+                    span(VALUE_AT, "Flush now", Tone::Now),
+                    span(WHEN_AT, "now", Tone::Now),
+                ];
+                rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
+                continue;
+            }
+            if self.page == NATIVE_PAGE && top + slot == list.len() + 1 {
                 let value = if self.exit_pending { "Confirm exit?" } else { "To desktop" };
                 let spans = vec![span(LABEL_AT, "Exit Game", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, value, Tone::Later)];
                 rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
@@ -790,7 +814,13 @@ impl Menu {
         }
         rows.push(rule());
         let selected = list.get(at);
-        let about = if exit { "Close the game and return to the desktop. Unsaved progress may be lost." } else { selected.map_or("", |o| o.def.about) };
+        let about = if reset_gpu {
+            "Purge idle GPU heaps, flush retired render targets, and re-arm Frame Generation pacing (same effect as opening the pause map)."
+        } else if exit {
+            "Close the game and return to the desktop. Unsaved progress may be lost."
+        } else {
+            selected.map_or("", |o| o.def.about)
+        };
         rows.extend(wrapped(about, ABOUT_ROWS, Tone::Text));
         let (effect, tone, state) = match selected {
             Some(o) if matches!(o.def.target, Target::PathTracing | Target::StandaloneRtao) => {
@@ -820,6 +850,11 @@ impl Menu {
                 }
                 (None, when) => (when_said(when), when_text(when).1, status(o)),
             },
+            None if reset_gpu => (
+                "Press A or Enter to flush idle GPU cache and re-arm FG immediately.".into(),
+                Tone::Now,
+                String::new(),
+            ),
             None if exit => {
                 let effect = if self.exit_pending { "Press A or Enter again to exit. Press B or Esc to cancel." } else { "Press A or Enter to review the exit confirmation." };
                 (effect.into(), Tone::Later, String::new())

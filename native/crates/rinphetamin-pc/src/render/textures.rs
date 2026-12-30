@@ -1584,27 +1584,32 @@ impl Textures {
         self.make_room_at(enough);
     }
 
-    /// Calls `MakeResident` on live committed HIGH/ELEVATED render targets (bounded to 512)
-    /// to recover targets evicted to system RAM after a resize or VRAM spike.
+    /// Calls `MakeResident` on live drawn render targets/depth buffers (capped at 128 objects / 512 MiB)
+    /// to recover evicted targets without triggering WDDM thrash loops.
     pub(crate) fn reclaim_resident(&self) -> (usize, u64) {
+        const MAX_OBJS: usize = 128;
+        const MAX_BYTES: u64 = 512 << 20;
         let mut objs = Vec::new();
         let mut bytes = 0u64;
         {
             let live = self.live.read().unwrap_or_else(|e| e.into_inner());
             for t in live.by_object.values() {
-                if objs.len() >= 512 {
+                if objs.len() >= MAX_OBJS || bytes >= MAX_BYTES {
                     break;
                 }
-                if t.title.drawn() || (t.bytes >= (1 << 20)) {
+                if t.title.drawn() {
                     objs.push(t.resource.clone());
                     bytes += t.bytes;
                     for twin in t.twins.iter().flatten() {
-                        if objs.len() < 512 {
+                        if objs.len() < MAX_OBJS {
                             objs.push(twin.clone());
                         }
                     }
                 }
             }
+        }
+        if objs.is_empty() {
+            return (0, 0);
         }
         match card::make_resident(&self.cards.device, &objs) {
             Ok(n) => (n, bytes),
@@ -1771,6 +1776,9 @@ impl Textures {
         let freed = freed >> 20;
         if made.max(given_up).max(freed) >= MANY {
             note_resize_burst();
+            if made.max(given_up) >= 512 {
+                super::hooks::request_soft_reset("render-target resize burst");
+            }
             let memory = super::card::memory().map(super::card::memory_line).unwrap_or_default();
             tracing::info!("PC renderer: pictures anew in frame {}: {made} MiB made, {given_up} given up, {freed} freed; {memory}", self.frame.load(Relaxed));
         }

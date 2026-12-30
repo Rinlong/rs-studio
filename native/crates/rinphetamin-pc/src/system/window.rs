@@ -12,7 +12,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromRect, MonitorFromWindow,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_F10};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_CONTROL, VK_F10, VK_MENU, VK_SHIFT};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::bars;
@@ -366,8 +366,12 @@ fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Opti
     if crate::panels::message(message, wparam, lparam) {
         return Some(0);
     }
-    if message == WM_KEYDOWN && wparam == F7 && lparam & STILL_DOWN == 0 {
-        crate::settings::change_first_person();
+    if message == WM_KEYDOWN && wparam == F7 && lparam & STILL_DOWN == 0 && crate::panels::studio::first_person_key_enabled() {
+        // SAFETY: plain key-state queries so Ctrl+F7 (Menyoo hot-reload) and Shift/Alt+F7 pass through.
+        let unmodified = unsafe { GetKeyState(VK_CONTROL.into()) >= 0 && GetKeyState(VK_MENU.into()) >= 0 && GetKeyState(VK_SHIFT.into()) >= 0 };
+        if unmodified {
+            crate::settings::change_first_person();
+        }
     }
     if let Some(answer) = MESSAGES.get().and_then(|messages| messages(window, message, wparam, lparam)) {
         return Some(answer);

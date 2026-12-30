@@ -22,7 +22,10 @@ pub const DLL_NAME: &str = "MenyooDX12.dll";
 pub const LEGACY_DLL_NAME: &str = "dxgi.dll";
 pub const STUFF_DIR_NAME: &str = "menyooStuff";
 pub const VERSION_LABEL: &str = "v4.3.2";
-pub const HOTKEY_LABEL: &str = "F8";
+pub const HOTKEY_LABEL: &str = "Insert";
+pub const DEFAULT_OPEN_KEY_VK: &str = "45";
+pub const DEFAULT_WAYPOINT_KEY_VK: &str = "36";
+pub const DEFAULT_FREECAM_KEY_VK: &str = "35";
 
 const MENYOO_DLL_SHA256: &str =
     "2ff25715333b8afbc6e354ad5449591dcdd3b87b3a9ce73e3f210eb9c6265c23";
@@ -272,6 +275,111 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+fn is_reserved_studio_fkey(raw: &str) -> bool {
+    let clean = raw.split([';', '#']).next().unwrap_or("").trim();
+    if clean.is_empty() {
+        return false;
+    }
+    let upper = clean.to_ascii_uppercase();
+    if matches!(upper.as_str(), "F3" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12") {
+        return true;
+    }
+    let vk = if let Some(hex) = upper.strip_prefix("VK_0X").or_else(|| upper.strip_prefix("0X")) {
+        u32::from_str_radix(hex, 16).ok()
+    } else {
+        upper.parse::<u32>().ok()
+    };
+    matches!(vk, Some(114 | 116..=123))
+}
+
+fn upsert_ini_section_key(
+    text: &str,
+    section: &str,
+    key: &str,
+    default_val: &str,
+    change_label: &str,
+    remap_if_reserved: bool,
+) -> (String, Option<String>) {
+    let mut lines: Vec<String> = if text.is_empty() {
+        Vec::new()
+    } else {
+        text.lines().map(str::to_owned).collect()
+    };
+    let section_header = format!("[{section}]");
+    let mut in_section = false;
+    let mut section_line_idx = None;
+    let mut change = None;
+    for (idx, line) in lines.iter_mut().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_section = trimmed.eq_ignore_ascii_case(&section_header);
+            if in_section {
+                section_line_idx = Some(idx);
+            }
+            continue;
+        }
+        if in_section
+            && let Some((k, v)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case(key)
+        {
+            let val = v.trim();
+            if remap_if_reserved && is_reserved_studio_fkey(val) {
+                change = Some(format!("{key}: {val} -> {change_label} ({default_val})"));
+                *line = format!("{key} = {default_val}");
+            }
+            let out = lines.join("\r\n") + "\r\n";
+            return (out, change);
+        }
+    }
+    if let Some(idx) = section_line_idx {
+        lines.insert(idx + 1, format!("{key} = {default_val}"));
+    } else {
+        if !lines.is_empty() && !lines.last().unwrap().is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(section_header);
+        lines.push(format!("{key} = {default_val}"));
+    }
+    change = Some(format!("{key}: default -> {change_label} ({default_val})"));
+    (lines.join("\r\n") + "\r\n", change)
+}
+
+/// Ensures Menyoo's `open_key`, `waypoint_key`, and `detached_cam_hotkey` do not collide with
+/// R&S Studio's reserved F-row hotkeys (`F3`, `F5`–`F12`), preserving non-colliding user choices.
+pub fn sanitize_hotkeys_file(config_path: &Path) -> Result<Vec<String>> {
+    let original = fs::read_to_string(config_path).unwrap_or_default();
+    let mut text = original.clone();
+    let mut changes = Vec::new();
+    for (section, key, vk, label) in [
+        ("settings", "open_key", DEFAULT_OPEN_KEY_VK, "Insert"),
+        ("settings", "waypoint_key", DEFAULT_WAYPOINT_KEY_VK, "Home"),
+        ("freecam", "detached_cam_hotkey", DEFAULT_FREECAM_KEY_VK, "End"),
+    ] {
+        let (next, change) = upsert_ini_section_key(&text, section, key, vk, label, true);
+        text = next;
+        if let Some(msg) = change {
+            changes.push(msg);
+        }
+    }
+    if !changes.is_empty() {
+        if let Some(parent) = config_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(config_path, text)?;
+    }
+    Ok(changes)
+}
+
+/// Runs [`sanitize_hotkeys_file`] when Menyoo (`mods\MenyooDX12.dll`) is enabled in `root`.
+pub fn sanitize_installed_hotkeys(root: &Path) -> Result<Vec<String>> {
+    if !root.join("mods").join(DLL_NAME).is_file() {
+        return Ok(Vec::new());
+    }
+    let stuff = root.join("mods").join(STUFF_DIR_NAME);
+    fs::create_dir_all(&stuff)?;
+    sanitize_hotkeys_file(&stuff.join("menyooConfig.ini"))
+}
+
 fn ensure_ui_language(config_path: &Path, lang: &str) -> Result<()> {
     let mut text = fs::read_to_string(config_path).unwrap_or_default();
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
@@ -514,6 +622,7 @@ pub fn install_into(root: &Path, language: Option<&str>) -> Result<MenyooStatus>
     {
         ensure_ui_language(&stage.join(STUFF_DIR_NAME).join("menyooConfig.ini"), "vi-VN")?;
     }
+    sanitize_hotkeys_file(&stage.join(STUFF_DIR_NAME).join("menyooConfig.ini"))?;
 
     validate_set(stage, &stage.join(STUFF_DIR_NAME))?;
     let migrate_legacy = is_legacy_menyoo_dxgi(&mods);
@@ -703,5 +812,53 @@ mod tests {
         preserve_user_data(&existing, &staged).unwrap();
         assert_eq!(fs::read_to_string(staged.join("Outfits/hero.xml")).unwrap(), "<outfit/>");
         assert!(fs::read_to_string(staged.join("menyooConfig.ini")).unwrap().contains("open_key = 120"));
+    }
+
+    #[test]
+    fn sanitize_hotkeys_remaps_reserved_fkeys_and_preserves_custom() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("menyooConfig.ini");
+
+        // Missing file gets seeded with conflict-free Insert / Home / End.
+        let seeded = sanitize_hotkeys_file(&cfg).unwrap();
+        assert_eq!(seeded.len(), 3);
+        let text = fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("open_key = 45"), "{text}");
+        assert!(text.contains("waypoint_key = 36"), "{text}");
+        assert!(text.contains("detached_cam_hotkey = 35"), "{text}");
+        assert!(sanitize_hotkeys_file(&cfg).unwrap().is_empty());
+
+        // Colliding keys (F8/F7/F6/F3/F9) remap cleanly; second pass is a no-op.
+        fs::write(
+            &cfg,
+            "[settings]\r\nopen_key = 119\r\nwaypoint_key = 117\r\n\r\n[freecam]\r\ndetached_cam_hotkey = F3\r\n",
+        )
+        .unwrap();
+        assert_eq!(sanitize_hotkeys_file(&cfg).unwrap().len(), 3);
+        let fixed = fs::read_to_string(&cfg).unwrap();
+        assert!(fixed.contains("open_key = 45"), "{fixed}");
+        assert!(fixed.contains("waypoint_key = 36"), "{fixed}");
+        assert!(fixed.contains("detached_cam_hotkey = 35"), "{fixed}");
+        assert!(sanitize_hotkeys_file(&cfg).unwrap().is_empty());
+
+        // Upstream F7/F6/F9 defaults also remap.
+        fs::write(
+            &cfg,
+            "[settings]\r\nopen_key = 118\r\nwaypoint_key = F6\r\n\r\n[freecam]\r\ndetached_cam_hotkey = F9\r\n",
+        )
+        .unwrap();
+        assert_eq!(sanitize_hotkeys_file(&cfg).unwrap().len(), 3);
+        let fixed2 = fs::read_to_string(&cfg).unwrap();
+        assert!(fixed2.contains("open_key = 45") && fixed2.contains("waypoint_key = 36") && fixed2.contains("detached_cam_hotkey = 35"), "{fixed2}");
+
+        // Non-colliding user choices remain untouched.
+        fs::write(
+            &cfg,
+            "[settings]\r\nopen_key = 106\r\nwaypoint_key = None\r\n\r\n[freecam]\r\ndetached_cam_hotkey = PGUP\r\n",
+        )
+        .unwrap();
+        assert!(sanitize_hotkeys_file(&cfg).unwrap().is_empty());
+        let kept = fs::read_to_string(&cfg).unwrap();
+        assert!(kept.contains("open_key = 106") && kept.contains("waypoint_key = None") && kept.contains("detached_cam_hotkey = PGUP"), "{kept}");
     }
 }

@@ -112,19 +112,22 @@ export function createTrophiesPage(host: TrophiesHost): TrophiesPage {
   /** A screen with the notice on it, as large as in the game, that takes the click for another place. */
   function look(): string {
     const { trophySize, trophyPlace } = host.look()
-    const spots = host.places.map(([place, label]) =>
-      `<button type="button" class="trophies-spot" data-place="${place}" data-seg-kind="option" data-seg-key="trophyPlace" data-seg-value="${place}" aria-pressed="${place === trophyPlace}" aria-label="${label}" title="${label}"></button>`)
+    const spots = host.places.map(([place, label]) => {
+      const translated = t(label)
+      return `<button type="button" class="trophies-spot" data-place="${place}" data-seg-kind="option" data-seg-key="trophyPlace" data-seg-value="${place}" aria-pressed="${place === trophyPlace}" aria-label="${esc(translated)}" title="${esc(translated)}"></button>`
+    })
     return `
         <div class="trophies-fold${unfolded ? ' is-open' : ''}" id="trophies-look"${unfolded ? '' : ' inert'}><div class="trophies-look">
-          <div class="trophies-screen" data-size="${esc(trophySize)}" role="group" aria-label="${strings.place}">
+          <div class="trophies-screen" data-size="${esc(trophySize)}" role="group" aria-label="${esc(t(strings.place))}">
             ${spots.join('')}
             <span class="trophies-mini" data-place="${esc(trophyPlace)}"><img src="${trophyArt}" alt="" draggable="false"><i></i></span>
           </div>
           <div class="trophies-looks">
-            <p class="setting-desc">${strings.placeHint}</p>
+            <p class="setting-desc">${esc(t(strings.placeHint))}</p>
             <div class="flat-rows">
               ${host.row('trophySize')}
               ${host.row('trophyVolume')}
+              ${host.row('trophyProgress')}
             </div>
           </div>
         </div></div>`
@@ -157,7 +160,7 @@ export function createTrophiesPage(host: TrophiesHost): TrophiesPage {
       .sort((a, b) => percent(b) - percent(a) || (of.get(b)?.unlockedAt ?? 0) - (of.get(a)?.unlockedAt ?? 0) || a - b)
     const said = note()
     const choice = (value: Filter, label: string, count: number) =>
-      `<button type="button" class="seg-btn" data-trophy-filter="${value}" aria-pressed="${filter === value}"><span>${label}</span><span data-no-i18n>${count}</span></button>`
+      `<button type="button" class="seg-btn" data-trophy-filter="${value}" aria-pressed="${filter === value}"><span>${esc(t(label))}</span><span data-no-i18n>${count}</span></button>`
 
     return `
     <div class="trophies-page">
@@ -171,17 +174,17 @@ export function createTrophiesPage(host: TrophiesHost): TrophiesPage {
           <div class="trophies-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${ids.length}" aria-valuenow="${got.length}" aria-label="${esc(fill(t(strings.count), got.length, ids.length))}"><i style="width:${(points / total) * 100}%"></i></div>
         </div>
         ${host.places.length > 0 ? `<div class="trophies-sound">
-          ${host.recording() ? `<button type="button" class="btn sm trophies-more" data-action="trophies-more" aria-expanded="${unfolded}" aria-controls="trophies-look"><span>${strings.customize}</span>${icons.chevron}</button>` : ''}
+          ${host.recording() ? `<button type="button" class="btn sm trophies-more" data-action="trophies-more" aria-expanded="${unfolded}" aria-controls="trophies-look"><span>${esc(t(strings.customize))}</span>${icons.chevron}</button>` : ''}
         </div>
         <div class="flat-rows trophies-switch">${host.row('trophies')}</div>
         ${host.recording() ? look() : ''}` : ''}
       </section>
-      ${said ? `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text"><strong>${esc(said[0])}</strong> <span>${esc(said[1])}</span></p></div></div>` : ''}
-      <div class="trophies-filter"><div class="segmented" role="group" aria-label="${strings.filter}">
+      ${said ? `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text"><strong>${esc(t(said[0]))}</strong> <span>${esc(t(said[1]))}</span></p></div></div>` : ''}
+      <div class="trophies-filter"><div class="segmented" role="group" aria-label="${esc(t(strings.filter))}">
         ${choice('all', strings.all, ids.length)}${choice('unlocked', strings.unlocked, got.length)}${choice('locked', strings.locked, ids.length - got.length)}
       </div></div>
-      <section class="trophies-grid" aria-label="${strings.title}">${shown.map(id => card(id, of.get(id))).join('')}</section>
-      ${shown.length ? '' : `<div class="empty-state">${strings.none}</div>`}
+      <section class="trophies-grid" aria-label="${esc(t(strings.title))}">${shown.map(id => card(id, of.get(id))).join('')}</section>
+      ${shown.length ? '' : `<div class="empty-state">${esc(t(strings.none))}</div>`}
     </div>`
   }
 

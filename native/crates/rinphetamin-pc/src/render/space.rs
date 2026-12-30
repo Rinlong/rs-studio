@@ -1872,13 +1872,15 @@ impl Space {
         count
     }
 
-    /// Calls `MakeResident` on active local `ID3D12Heap`s to pull evicted buffer memory back to VRAM.
+    /// Calls `MakeResident` on active local `ID3D12Heap`s (capped at 128 heaps / 128 MiB)
+    /// to pull evicted buffer memory back to VRAM without stalling WDDM.
     pub(crate) fn reclaim_resident(&self) -> (usize, u64) {
+        const MAX_HEAPS: usize = 128;
         let mut objs = Vec::new();
         {
             let b = self.lock();
             for t in &b.heaps {
-                if objs.len() >= 512 {
+                if objs.len() >= MAX_HEAPS {
                     break;
                 }
                 if t.used > 0
@@ -1888,6 +1890,9 @@ impl Space {
                     objs.push(h.heap.clone());
                 }
             }
+        }
+        if objs.is_empty() {
+            return (0, 0);
         }
         let bytes = objs.len() as u64 * HEAP;
         match card::make_resident(&self.device, &objs) {

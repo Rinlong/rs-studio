@@ -215,6 +215,21 @@ pub struct LaunchOptions {
     /// Allow pre-release / dev launcher updates.
     #[serde(default)]
     pub allow_dev_updates: bool,
+    /// Record in-game achievements and show unlock popups (`LARP_ACHIEVEMENTS=1`).
+    #[serde(default = "default_true")]
+    pub trophies: bool,
+    /// Achievement popup size (`LARP_ACHIEVEMENT_SIZE`): `"small"`, `"normal"`, or `"large"`.
+    #[serde(default = "default_trophy_size")]
+    pub trophy_size: String,
+    /// Achievement popup screen position (`LARP_ACHIEVEMENT_PLACE`).
+    #[serde(default = "default_trophy_place")]
+    pub trophy_place: String,
+    /// Achievement unlock chime volume (`LARP_ACHIEVEMENT_VOLUME`): `"off"`, `"low"`, `"normal"`, or `"high"`.
+    #[serde(default = "default_trophy_volume")]
+    pub trophy_volume: String,
+    /// Show 25%/50%/75% milestone popups (`LARP_ACHIEVEMENT_PROGRESS=1`).
+    #[serde(default)]
+    pub trophy_progress: bool,
 }
 
 fn default_str() -> String {
@@ -227,6 +242,18 @@ fn default_off() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_trophy_size() -> String {
+    "normal".into()
+}
+
+fn default_trophy_place() -> String {
+    "top".into()
+}
+
+fn default_trophy_volume() -> String {
+    "normal".into()
 }
 
 fn default_core_lock() -> bool {
@@ -380,6 +407,11 @@ impl Default for LaunchOptions {
             xbox_triggers: true,
             pad_menu: "off".into(),
             allow_dev_updates: false,
+            trophies: true,
+            trophy_size: default_trophy_size(),
+            trophy_place: default_trophy_place(),
+            trophy_volume: default_trophy_volume(),
+            trophy_progress: false,
         }
     }
 }
@@ -850,6 +882,15 @@ impl Config {
         if !fog_filter_supported(&launch.fog_filter) {
             launch.fog_filter = defaults.fog_filter;
         }
+        if !trophy_size_supported(&launch.trophy_size) {
+            launch.trophy_size = defaults.trophy_size;
+        }
+        if !trophy_place_supported(&launch.trophy_place) {
+            launch.trophy_place = defaults.trophy_place;
+        }
+        if !trophy_volume_supported(&launch.trophy_volume) {
+            launch.trophy_volume = defaults.trophy_volume;
+        }
         launch.mip_bias = launch.mip_bias.filter(|value| value.is_finite());
         launch.texture_policy = launch.texture_policy.take().filter(|v| texture_policy_supported(v));
         launch.rain_barriers = launch.rain_barriers.take().filter(|v| rain_barriers_supported(v));
@@ -919,6 +960,9 @@ impl Config {
         ensure!(perf_telemetry_supported(&options.perf_telemetry), "Choose a supported performance telemetry mode");
         ensure!(rr_preset_supported(&options.rr_preset), "Choose a supported Ray Reconstruction preset");
         ensure!(fog_filter_supported(&options.fog_filter), "Choose a supported fog filter mode");
+        ensure!(trophy_size_supported(&options.trophy_size), "Choose a supported trophy notice size");
+        ensure!(trophy_place_supported(&options.trophy_place), "Choose a supported trophy notice position");
+        ensure!(trophy_volume_supported(&options.trophy_volume), "Choose a supported trophy sound volume");
         for (label, value) in [
             ("Stream budget", options.stream_budget),
             ("Card budget", options.card_budget),
@@ -1004,6 +1048,21 @@ fn rr_preset_supported(value: &str) -> bool {
 
 fn fog_filter_supported(value: &str) -> bool {
     matches!(value, DEFAULT | "off" | "on")
+}
+
+fn trophy_size_supported(value: &str) -> bool {
+    matches!(value, "small" | "normal" | "large")
+}
+
+fn trophy_place_supported(value: &str) -> bool {
+    matches!(
+        value,
+        "top-left" | "top" | "top-right" | "bottom-left" | "bottom" | "bottom-right"
+    )
+}
+
+fn trophy_volume_supported(value: &str) -> bool {
+    matches!(value, "off" | "low" | "normal" | "high")
 }
 
 fn dlss_int8_supported(value: &str) -> bool {
@@ -2014,5 +2073,29 @@ mod tests {
         assert_eq!(reloaded.launch.engine, ENGINE_CLASSIC);
         assert_eq!(reloaded.launch.lighting_split, "off");
         assert!(!reloaded.launch.keep_mod_job_hooks);
+    }
+
+    #[test]
+    fn trophy_options_default_on_and_repair_invalid_values() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("launcher-config.json"), r#"{"launch":{}}"#).unwrap();
+        let cfg = Config::load(dir.path()).unwrap();
+        assert!(cfg.launch.trophies);
+        assert_eq!(cfg.launch.trophy_size, "normal");
+        assert_eq!(cfg.launch.trophy_place, "top");
+        assert_eq!(cfg.launch.trophy_volume, "normal");
+        assert!(!cfg.launch.trophy_progress);
+
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            r#"{"launch":{"trophies":false,"trophySize":"huge","trophyPlace":"middle","trophyVolume":"max","trophyProgress":true}}"#,
+        )
+        .unwrap();
+        let repaired = Config::load(dir.path()).unwrap().launch;
+        assert!(!repaired.trophies);
+        assert_eq!(repaired.trophy_size, "normal");
+        assert_eq!(repaired.trophy_place, "top");
+        assert_eq!(repaired.trophy_volume, "normal");
+        assert!(repaired.trophy_progress);
     }
 }

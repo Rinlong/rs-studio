@@ -40,7 +40,7 @@ pub(super) fn is_overlay_key(vk: usize) -> bool {
     want != 0 && vk == want as usize
 }
 
-pub(super) fn first_person_key_enabled() -> bool {
+pub(crate) fn first_person_key_enabled() -> bool {
     FIRST_PERSON_KEY_ON.load(Relaxed)
 }
 

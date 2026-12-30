@@ -1061,6 +1061,33 @@ fn follow() {
     }
 }
 
+/// Clears pacing history and stuck counters after a live graphics switch or manual reset
+/// while keeping GPU fence tracking (`flown`, `free`) and env-var config intact.
+pub(super) fn reset() {
+    REST_UNTIL.store(0, Relaxed);
+    {
+        let mut rests = RESTS.lock().unwrap_or_else(PoisonError::into_inner);
+        rests.times = 0;
+        rests.elsewhere = false;
+    }
+    let mut h = hold();
+    h.ways.clear();
+    h.needs.clear();
+    h.took = None;
+    h.rooms.clear();
+    h.missed = false;
+    h.presents.clear();
+    h.periods.clear();
+    h.last = None;
+    h.works.clear();
+    h.lead = None;
+    h.counted = None;
+    h.stuck = 0;
+    h.aim = None;
+    h.beat = None;
+    h.lend = Lend::default();
+}
+
 /// How long the card works on a frame lately, less what it stands without work (none: nobody follows it).
 pub(super) fn worked() -> Option<Duration> {
     if super::reflex::now() == 0 {
@@ -1718,5 +1745,34 @@ mod tests {
         assert_eq!(hold.lend.rests, PAUSES[1]);
         hold.generated(3);
         assert_eq!(hold.lend.rests, PAUSES[0]);
+    }
+
+    #[test]
+    fn reset_clears_pacing_state_and_rest_while_preserving_config() {
+        let mut h = hold();
+        let saved_margin = h.margin;
+        let saved_steady = h.steady;
+        h.ways.push_back(Way { frame: 1, began: 100, ..Way::default() });
+        h.needs.push_back(Some(2_000));
+        h.presents.push_back((1, 5_000));
+        h.stuck = 42;
+        h.aim = Some(9_000);
+        h.beat = Some((1, 9_000));
+        drop(h);
+        REST_UNTIL.store(u64::MAX, Relaxed);
+        {
+            let mut rests = RESTS.lock().unwrap_or_else(PoisonError::into_inner);
+            rests.times = 5;
+            rests.elsewhere = true;
+        }
+        reset();
+        assert_eq!(REST_UNTIL.load(Relaxed), 0);
+        let rests = RESTS.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!((rests.times, rests.elsewhere), (0, false));
+        drop(rests);
+        let h = hold();
+        assert!(h.ways.is_empty() && h.needs.is_empty() && h.presents.is_empty());
+        assert_eq!((h.stuck, h.aim, h.beat), (0, None, None));
+        assert_eq!((h.margin, h.steady), (saved_margin, saved_steady));
     }
 }

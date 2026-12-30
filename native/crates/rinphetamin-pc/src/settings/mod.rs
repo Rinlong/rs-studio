@@ -710,6 +710,26 @@ fn tell(o: &Opt) {
         // Fields of the engine's settings go to it with them ([`applying`], [`changing`]); so does how far things are drawn. The figures have one side.
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale | Target::PanelSide | Target::FullReflections => {}
     }
+    if crate::render::has_rendered_frame()
+        && matches!(
+            o.def.target,
+            Target::Upscaler
+                | Target::UpscalerScale
+                | Target::DlssPreset
+                | Target::RrPreset
+                | Target::RayReconstruction
+                | Target::NeuralRendering
+                | Target::NeuralRenderingScale
+                | Target::NrPasses
+                | Target::NrPreset
+                | Target::PathTracing
+                | Target::StandaloneRtao
+                | Target::FrameGeneration
+                | Target::FrameGenerator
+        )
+    {
+        crate::render::request_soft_reset(o.def.key);
+    }
 }
 
 /// Rain that falls: by the row `weather`, else by `rain_fix`, else as the launcher says, which has it on unless `LARP_RAIN_FIX` is off, as R&S Studio
@@ -1018,7 +1038,7 @@ impl Hotkey {
 
 /// Looks at F3, once a frame. The imported menu has that key for its figures; an open menu, Alt and a control the player put on the key have it first.
 fn look_at_keys() {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F3, VK_MENU};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_F3, VK_MENU, VK_SHIFT};
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     static F3: Hotkey = Hotkey::new();
     // SAFETY: plain questions.
@@ -1031,6 +1051,8 @@ fn look_at_keys() {
             && !crate::panels::open()
             && !rinphetamin_input::mnk::capturing_rebind()
             && !down(VK_MENU)
+            && !down(VK_CONTROL)
+            && !down(VK_SHIFT)
             && !rinphetamin_input::mnk::bound_keys().iter().any(|(_, keys)| keys.contains(&(VK_F3 as u8)))
     };
     if F3.pressed(down(VK_F3), ours) {

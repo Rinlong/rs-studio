@@ -167,6 +167,36 @@ fn exit_game_needs_a_second_press_and_never_writes_a_setting() {
 }
 
 #[test]
+fn reset_gpu_sits_above_exit_game_and_never_writes_a_setting() {
+    let _one = settings::alone();
+    let folder = folder("reset-gpu");
+    let file = folder.join("settings.ini");
+    let original = "[picture]\nsomebodys_own = 7\n";
+    std::fs::write(&file, original).unwrap();
+    settings::load(file.clone());
+    let mut menu = menu::Menu::default();
+    let press = |menu: &mut menu::Menu, key| {
+        menu.poll(key, &[]);
+        menu.poll(0, &[]);
+    };
+    press(&mut menu, f1::TOGGLE);
+    press(&mut menu, menu::LEFT);
+    assert_eq!(menu.page, menu::NATIVE_PAGE);
+    press(&mut menu, menu::UP);
+    assert_eq!(menu.rows()[menu.cursor[menu.page]], "exit_game");
+    press(&mut menu, menu::UP);
+    assert_eq!(menu.rows()[menu.cursor[menu.page]], "reset_gpu");
+    let panel = menu.panel("");
+    let selected = panel.rows.iter().find(|r| r.band == overlay::Band::Selected).unwrap();
+    assert_eq!(selected.spans[0].text, "Reset GPU / FG");
+    assert_eq!(selected.spans[1].text, "Flush now");
+    press(&mut menu, menu::CONFIRM);
+    assert_eq!(menu.note.as_deref(), Some("GPU cache purged & Frame Generation re-armed."));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn max_rt_only_marks_effective_changes_until_reverted_or_reloaded() {
     let _one = settings::alone();
     let folder = folder("max-rt-change");

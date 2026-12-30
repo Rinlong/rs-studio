@@ -617,6 +617,12 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_LAZY_PIPELINES",
     "LARP_PERF_OVERLAY",
     "LARP_HIDE_PIPELINE_BANNER",
+    "LARP_ACHIEVEMENTS",
+    "LARP_ACHIEVEMENT_TOASTS",
+    "LARP_ACHIEVEMENT_SIZE",
+    "LARP_ACHIEVEMENT_PLACE",
+    "LARP_ACHIEVEMENT_VOLUME",
+    "LARP_ACHIEVEMENT_PROGRESS",
     "LARP_ULTRAWIDE",
     "LARP_NO_TEARING",
     "LARP_VSYNC",
@@ -1098,6 +1104,24 @@ fn prepare_command_with_notes(
         xemfg::cleanup(&dirs_for_mfg(), unlocker.as_deref());
     };
     let mut optiscaler_armed = false;
+    if kind == Kind::Play {
+        match crate::menyoo::sanitize_installed_hotkeys(root) {
+            Ok(changes) if !changes.is_empty() => {
+                let note = format!(
+                    "Menyoo: remapped F-row hotkeys ({}) to Insert (menu) / Home (waypoint) / End (FreeCam) to avoid overriding R&S Studio F3/F5–F12 hotkeys.",
+                    changes.join(", ")
+                );
+                eprintln!("{note}");
+                notes.push(note);
+            }
+            Ok(_) => {}
+            Err(err) => {
+                let note = format!("Menyoo: skipped hotkey conflict check ({err})");
+                eprintln!("{note}");
+                notes.push(note);
+            }
+        }
+    }
     if launch.optiscaler_xefg {
         // Strict mutual exclusion: OptiScaler + dlssg-to-xefg suppresses MFG-Unlocker and XeMFG standalone when armed.
         if kind == Kind::Play {
@@ -1366,6 +1390,22 @@ fn prepare_command_with_notes(
         );
     if launch.hide_pipeline_banner {
         child.env("LARP_HIDE_PIPELINE_BANNER", "1");
+    }
+    if launch.trophies {
+        child.env("LARP_ACHIEVEMENTS", "1");
+        child.env("LARP_ACHIEVEMENT_TOASTS", "on");
+        child.env("LARP_ACHIEVEMENT_SIZE", &launch.trophy_size);
+        child.env("LARP_ACHIEVEMENT_PLACE", &launch.trophy_place);
+        let volume = match launch.trophy_volume.as_str() {
+            "off" => "0",
+            "low" => "25",
+            "high" => "85",
+            _ => "50",
+        };
+        child.env("LARP_ACHIEVEMENT_VOLUME", volume);
+        if launch.trophy_progress {
+            child.env("LARP_ACHIEVEMENT_PROGRESS", "1");
+        }
     }
     // Both engines read it. On is not "1": bindings.ini and the native F1 menu keep their say.
     if !launch.keyboard_mouse {
@@ -3590,6 +3630,55 @@ mod tests {
         assert!(is_managed_larp_env("LARP_RRB"));
         assert!(is_managed_larp_env("LARP_STREAM_BUDGET_MB"));
         assert!(is_managed_larp_env("LARP_CARD_BUDGET_MB"));
+    }
+
+    #[test]
+    fn play_command_wires_achievement_env_vars() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let game = root.join("game");
+        let data = root.join("data");
+        let cache = root.join("cache");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(root.join("rinphetamin.exe"), b"MZ").unwrap();
+        fs::write(game.join(GAME_EXE), b"MZ").unwrap();
+        let mut config = Config::default();
+        config.paths.game_dir = game;
+        config.paths.larp_exe = root.join("rinphetamin.exe");
+        config.paths.data_dir = data;
+        config.paths.cache_dir = cache;
+
+        let env_map = |cfg: &Config| -> std::collections::HashMap<String, Option<String>> {
+            prepare_command(cfg, &root, Kind::Play)
+                .unwrap()
+                .get_envs()
+                .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|s| s.to_string_lossy().into_owned())))
+                .collect()
+        };
+
+        let def = env_map(&config);
+        assert_eq!(def.get("LARP_ACHIEVEMENTS").and_then(Option::as_deref), Some("1"));
+        assert_eq!(def.get("LARP_ACHIEVEMENT_TOASTS").and_then(Option::as_deref), Some("on"));
+        assert_eq!(def.get("LARP_ACHIEVEMENT_SIZE").and_then(Option::as_deref), Some("normal"));
+        assert_eq!(def.get("LARP_ACHIEVEMENT_PLACE").and_then(Option::as_deref), Some("top"));
+        assert_eq!(def.get("LARP_ACHIEVEMENT_VOLUME").and_then(Option::as_deref), Some("50"));
+        assert_eq!(def.get("LARP_ACHIEVEMENT_PROGRESS").and_then(Option::as_deref), None);
+
+        config.launch.trophy_size = "small".into();
+        config.launch.trophy_place = "bottom-right".into();
+        config.launch.trophy_volume = "high".into();
+        config.launch.trophy_progress = true;
+        let custom = env_map(&config);
+        assert_eq!(custom.get("LARP_ACHIEVEMENT_SIZE").and_then(Option::as_deref), Some("small"));
+        assert_eq!(custom.get("LARP_ACHIEVEMENT_PLACE").and_then(Option::as_deref), Some("bottom-right"));
+        assert_eq!(custom.get("LARP_ACHIEVEMENT_VOLUME").and_then(Option::as_deref), Some("85"));
+        assert_eq!(custom.get("LARP_ACHIEVEMENT_PROGRESS").and_then(Option::as_deref), Some("1"));
+
+        config.launch.trophies = false;
+        let off = env_map(&config);
+        assert_eq!(off.get("LARP_ACHIEVEMENTS").and_then(Option::as_deref), None);
     }
 
     #[test]

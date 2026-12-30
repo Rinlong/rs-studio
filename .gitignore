@@ -35,6 +35,7 @@ vise.log
 
 # Local runtime downloads and game-derived data.
 /D3D12/
+/mod-core/
 /native/D3D12/
 /native/rinphetamin.exe
 /dlss/

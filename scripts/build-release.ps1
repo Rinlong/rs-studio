@@ -45,6 +45,7 @@ Packages a checkout with uncommitted changes, including untracked files (test bu
 param(
     [string]$TargetDir = $env:CARGO_TARGET_DIR,
     [string]$D3D12Core = $env:RSSTUDIO_D3D12CORE,
+    [string]$ModCoreDir = $env:RSSTUDIO_MODCORE_DIR,
     [ValidateSet('fat', 'thin')][string]$Lto = 'fat',
     [string]$PipelineList = $env:RSSTUDIO_NATIVE_LIST,
     [string]$PgoGenerateDir = '',
@@ -53,6 +54,7 @@ param(
     [switch]$SkipInstaller,
     [switch]$AllowDirty,
     [switch]$AllowNoPipelineList,
+    [switch]$AllowNoModCore,
     [switch]$Help
 )
 
@@ -252,6 +254,55 @@ $nativeFiles = [ordered]@{
     'native/rinphetamin_native.dll' = Join-Path $nativeOutput 'rinphetamin_native.dll'
     'native/rinphetamin-native.exe' = Join-Path $nativeOutput 'rinphetamin-native.exe'
     'native/D3D12/D3D12Core.dll' = $D3D12Core
+}
+
+# MIT-licensed VISE + ViceHook mod-core staging (gitignored `mod-core/` beside D3D12/,
+# mirroring all 15 clean files plus the 9 `native/` mirror entries expected by updater.rs).
+if (-not $ModCoreDir) { $ModCoreDir = Join-Path $repo 'mod-core' }
+$ModCoreDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ModCoreDir)
+$modCoreMap = [ordered]@{
+    'vise_core.dll' = 'vise_core.dll'
+    'xinput1_4.dll' = 'xinput1_4.dll'
+    'vise.ini' = 'vise.ini'
+    'vise-bundle.json' = 'vise-bundle.json'
+    'profiles/1.0.2.1.json' = 'profiles\1.0.2.1.json'
+    'profiles/natives.1.0.2.1.json' = 'profiles\natives.1.0.2.1.json'
+    'plugins/vise-luau.asi' = 'plugins\vise-luau.asi'
+    'plugins/vise-textures.asi' = 'plugins\vise-textures.asi'
+    'plugins/vise-vfs.asi' = 'plugins\vise-vfs.asi'
+    'mods/ViceHook.dll' = 'mods\ViceHook.dll'
+    'mods/ViceHook.ini' = 'mods\ViceHook.ini'
+    'scripts/lib/vise_helpers.luau' = 'scripts\lib\vise_helpers.luau'
+    'scripts/lib/vise_test.luau' = 'scripts\lib\vise_test.luau'
+    'licenses/VISE.txt' = 'licenses\VISE.txt'
+    'licenses/vicehook.txt' = 'licenses\vicehook.txt'
+    'native/vise_core.dll' = 'vise_core.dll'
+    'native/xinput1_4.dll' = 'xinput1_4.dll'
+    'native/vise.ini' = 'vise.ini'
+    'native/vise-bundle.json' = 'vise-bundle.json'
+    'native/profiles/1.0.2.1.json' = 'profiles\1.0.2.1.json'
+    'native/profiles/natives.1.0.2.1.json' = 'profiles\natives.1.0.2.1.json'
+    'native/plugins/vise-luau.asi' = 'plugins\vise-luau.asi'
+    'native/plugins/vise-textures.asi' = 'plugins\vise-textures.asi'
+    'native/plugins/vise-vfs.asi' = 'plugins\vise-vfs.asi'
+}
+$modCoreFiles = [ordered]@{}
+$missingModCore = @()
+foreach ($entry in $modCoreMap.Keys) {
+    $srcPath = Join-Path $ModCoreDir $modCoreMap[$entry]
+    if (Test-Path -LiteralPath $srcPath -PathType Leaf) {
+        $modCoreFiles[$entry] = $srcPath
+    } else {
+        $missingModCore += $srcPath
+    }
+}
+if ($missingModCore.Count -gt 0) {
+    if ($AllowNoModCore) {
+        Write-Warning "Packaging without VISE/ViceHook mod-core (-AllowNoModCore); missing: $(($missingModCore | Select-Object -Unique) -join ', ')"
+        $modCoreFiles = [ordered]@{}
+    } else {
+        throw "Missing VISE/ViceHook mod-core files in '$ModCoreDir': $(($missingModCore | Select-Object -Unique) -join ', '). Stage them or pass -ModCoreDir / -AllowNoModCore."
+    }
 }
 
 if ($SkipBuild) {
@@ -497,11 +548,15 @@ $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
 $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
 
-$rootFiles = @('rinphetamin.exe', 'rinphetamin-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'README.vi.md', 'CHANGELOG.md')
+$rootFiles = @('rinphetamin.exe', 'rinphetamin-launcher.exe', 'LICENSE', 'ATTRIBUTION.md', 'README.md', 'README.vi.md', 'CHANGELOG.md',
+    'vise_core.dll', 'xinput1_4.dll', 'vise.ini', 'vise-bundle.json')
 $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
-    'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|(D3D12|libdeflate|opus|RenoDX)-LICENSE)\.txt$'
-    'native' = '^(rinphetamin_native\.dll|rinphetamin-native\.exe)$'
+    'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|(D3D12|libdeflate|opus|RenoDX)-LICENSE|VISE|vicehook)\.txt$'
+    'native' = '^(rinphetamin_native\.dll|rinphetamin-native\.exe|vise_core\.dll|xinput1_4\.dll|vise\.ini|vise-bundle\.json)$'
+    'profiles' = '^(1\.0\.2\.1|natives\.1\.0\.2\.1)\.json$'
+    'plugins' = '^vise-(luau|textures|vfs)\.asi$'
+    'mods' = '^ViceHook\.(dll|ini)$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
 }
 $copies = [ordered]@{
@@ -548,6 +603,27 @@ if (Test-Path -LiteralPath $release) {
                         if ($runtime.PSIsContainer -or ($runtime.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                             $runtime.Name -ne 'D3D12Core.dll') {
                             throw "Move '$($runtime.FullName)' out of the release folder before rebuilding."
+                        }
+                    }
+                    continue
+                }
+                if ($item.Name -eq 'scripts' -and $file.Name -eq 'lib' -and
+                    $file.PSIsContainer -and -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    foreach ($libFile in Get-ChildItem -LiteralPath $file.FullName -Force) {
+                        if ($libFile.PSIsContainer -or ($libFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                            $libFile.Name -notmatch '^vise_(helpers|test)\.luau$') {
+                            throw "Move '$($libFile.FullName)' out of the release folder before rebuilding."
+                        }
+                    }
+                    continue
+                }
+                if ($item.Name -eq 'native' -and $file.Name -in @('profiles', 'plugins') -and
+                    $file.PSIsContainer -and -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    $subPattern = $subfolders[$file.Name]
+                    foreach ($subFile in Get-ChildItem -LiteralPath $file.FullName -Force) {
+                        if ($subFile.PSIsContainer -or ($subFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                            $subFile.Name -notmatch $subPattern) {
+                            throw "Move '$($subFile.FullName)' out of the release folder before rebuilding."
                         }
                     }
                     continue
@@ -612,6 +688,12 @@ try {
     foreach ($name in $nativeFiles.Keys) {
         Copy-Item -LiteralPath $nativeFiles[$name] -Destination (Join-Path $payload $name)
     }
+    foreach ($name in $modCoreFiles.Keys) {
+        $dst = Join-Path $payload $name
+        $parent = Split-Path -Parent $dst
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+        Copy-Item -LiteralPath $modCoreFiles[$name] -Destination $dst
+    }
     if ($shaderFiles.Contains($shadowVariant)) {
         New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace/nvidia-od') | Out-Null
     }
@@ -627,7 +709,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
-    $entryNames = @('rinphetamin.exe', 'rinphetamin-launcher.exe') + @($nativeFiles.Keys) + @($copies.Keys) +
+    $entryNames = @('rinphetamin.exe', 'rinphetamin-launcher.exe') + @($nativeFiles.Keys) + @($modCoreFiles.Keys) + @($copies.Keys) +
         @('licenses/D3D12-LICENSE.txt') +
         @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
@@ -665,6 +747,14 @@ try {
             finally { $stream.Dispose() }
             if ($actual -ne (Get-FileHash -LiteralPath $nativeFiles[$name] -Algorithm SHA256).Hash) {
                 throw "Zipped $name differs from its build output."
+            }
+        }
+        foreach ($name in $modCoreFiles.Keys) {
+            $stream = $entries[$name].Open()
+            try { $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+            finally { $stream.Dispose() }
+            if ($actual -ne (Get-FileHash -LiteralPath $modCoreFiles[$name] -Algorithm SHA256).Hash) {
+                throw "Zipped $name differs from its mod-core source."
             }
         }
         foreach ($name in @('rinphetamin.exe', 'rinphetamin-launcher.exe')) {
@@ -713,7 +803,13 @@ try {
         }
         $deletes += 'RMDir /r "$INSTDIR\native\making"'
         $deletes += 'RMDir "$INSTDIR\native\D3D12"'
+        $deletes += 'RMDir "$INSTDIR\native\plugins"'
+        $deletes += 'RMDir "$INSTDIR\native\profiles"'
         $deletes += 'RMDir "$INSTDIR\native"'
+        $deletes += 'RMDir "$INSTDIR\scripts\lib"'
+        $deletes += 'RMDir "$INSTDIR\plugins"'
+        $deletes += 'RMDir "$INSTDIR\profiles"'
+        $deletes += 'RMDir "$INSTDIR\mods"'
         Set-Content -LiteralPath $uninstallFiles -Value $deletes -Encoding ascii
         Invoke-Build $repo @{} {
             & $makensis /V2 "/DVERSION=$version" "/DPAYLOAD=$payload" "/DICON=$icon" "/DOUTFILE=$setup" "/DUNINSTALL_FILES=$uninstallFiles" $nsi

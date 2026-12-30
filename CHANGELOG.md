@@ -1,7 +1,20 @@
 # Changelog — R&S Studio by rinphetamin
 
-## v1.2.3 (2026-12-31) — F9/F10 Post-FG Sync, Taskbar Icon Fix, Full VI Translations & FG 4×/6× Ghosting Warning
+## v1.2.3 (2026-12-31) — Native GPU Soft-Reset, Eviction Thrash Fix, Achievements Wiring, Bundled Mod-Core, F-Row Hotkey Protection & F9/F10 Sync
 
+- **Native GPU Soft-Reset & Eviction Thrash Fix (`hooks.rs`, `textures.rs`, `space.rs`, `screen_streamline.rs`, `screen.rs`, `tickhold.rs`, `settings/mod.rs`, `neural.rs`, `panels/studio/menu.rs`):**
+  - Eliminates the 5-second `MakeResident` WDDM thrash loop that triggered `DXGI_ERROR_DEVICE_HUNG (0x887A0006)` on tight VRAM: enforces free VRAM headroom (`max(512 MiB, strayed + 256 MiB)`), adds exponential backoff (`15s → 30s → 60s`, resetting only after `strayed` drops by `≥ 64 MiB`), restricts texture reclaim to drawn render targets (`≤ 128` objects / `512 MiB`), and caps space heap reclaim at `128` heaps (`128 MiB`).
+  - Adds automatic safe soft GPU/FG reset (purge idle heaps + `make_room()` via `Submission::still` + Streamline FG re-arm + `tickhold::reset()`) on live graphics/DLSS/NR/PT/FG setting changes and `≥ 512 MiB` resize bursts — matching the pause-map `V` reset without leaving the world.
+  - Adds a manual **Reset GPU / FG** (`Flush now`) button directly above **Exit Game** on the F10 Native PC tab.
+  - Adds a rate-limited `DLSS 5 VRAM Warning` notice when `neural_rendering = force on` runs over budget or with `≥ 384 MiB` evicted for `30+` consecutive frames (keeps `force on` unlocked).
+- **End-to-End Achievements (`Thành tựu`) Wiring (`config.rs`, `process.rs`, `types.ts`, `trophies.ts`, `main.ts`, `vi.ts`):**
+  - Enables `trophies = true` (`LARP_ACHIEVEMENTS=1`) by default and persists/emits `LARP_ACHIEVEMENT_TOASTS`, `LARP_ACHIEVEMENT_SIZE`, `LARP_ACHIEVEMENT_PLACE` (all 6 screen corners), `LARP_ACHIEVEMENT_VOLUME` (`0`/`25`/`50`/`85`), and `LARP_ACHIEVEMENT_PROGRESS`.
+  - Connects the Trophies page Customize drawer, preview screen, chime playback, toggle switches, and complete Vietnamese translations.
+- **Bundled MIT-Licensed VISE + ViceHook Mod-Core (`scripts/build-release.ps1`, `.gitignore`, `updater.rs`):**
+  - Packages all 24 clean MIT VISE + ViceHook mod-core entries (15 root/sub files including `scripts/lib/` & `licenses/{VISE,vicehook}.txt` + 9 `native/` mirror entries) into `rs-studio-win64.zip` via gitignored `mod-core/` (`-ModCoreDir`) with per-entry SHA-256 verification.
+- **F-Row Hotkey Protection & Menyoo Conflict Fix (`menyoo.rs`, `process.rs`, `panels/mod.rs`, `window.rs`, `settings/mod.rs`, `mnk.rs`, `main.ts`, `vi.ts`):**
+  - Fixes `window.rs` ignoring `first_person_key = off` on `F7` and gates single F-key hotkeys (`F3`, `F5`, `F6`, `F7`, `F8`, `F9`, `F10`, `F11`, `F12`) in both Native and Classic on unmodified presses (`!Ctrl && !Alt && !Shift`) so chords like `Ctrl+F7` and `Shift+F6` never hijack R&S Studio toggles.
+  - Remaps Menyoo DX12 colliding hotkeys (`open_key` → **`Insert` (`45`)**, `waypoint_key` → **`Home` (`36`)**, `detached_cam_hotkey` → **`End` (`35`)**) on install and on Play launch while preserving non-colliding user choices.
 - **Hide Real FPS in F9 & Sync Post-FG FPS + FG Multiplier in F10 (`studio_perf.rs`, `minibar.rs`, `perf.rs`, `facts.rs`, `studio_ui.rs`):**
   - Removes the secondary `real` (`thực`) FPS sub-line in F9 Full/Simple and collapses the minibar to a single post-FG `FPS` readout.
   - Publishes live post-FG FPS and measured FG multiplier from the F9 sampler (`LATEST_SHOWN_FPS`, `LATEST_FG_MULT`) and propagates OptiScaler XeFG multiplier (`LARP_OPTISCALER_XEFG_MULT`) through `facts.rs` so the F10 top bar and FG pill match F9 (`XeSS FG 6x` + post-FG FPS instead of stale `DLSS FG 2x` + real FPS).

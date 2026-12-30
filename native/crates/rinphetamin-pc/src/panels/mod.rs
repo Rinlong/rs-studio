@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use rinphetamin_input::{Asked, mnk, pad};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VSC_TO_VK_EX, MapVirtualKeyW};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
@@ -190,6 +190,12 @@ pub fn load(settings: std::path::PathBuf) {
     f1::load(settings);
 }
 
+/// True when Ctrl, Alt, and Shift are not held (prevents single F-keys from hijacking mod chords like Ctrl+F7 or Shift+F6).
+fn unmodified() -> bool {
+    // SAFETY: plain key-state queries on the message thread.
+    unsafe { GetKeyState(VK_CONTROL.into()) >= 0 && GetKeyState(VK_MENU.into()) >= 0 && GetKeyState(VK_SHIFT.into()) >= 0 }
+}
+
 /// A message for the game's window. True: it was for a panel, and Windows has nothing more to do with it.
 pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     const F1: usize = 0x70;
@@ -208,6 +214,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     let key = |down| tell(Event::Key { vk: which(wparam, lparam), down });
     // (While the menu waits for a key, any may be it.)
     let ours = !mnk::capturing_rebind();
+    let plain = unmodified();
     // (F1 to F4 are only the imported menu's.)
     let theirs = ours && studio::others();
     match message {
@@ -224,7 +231,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             }
             true
         }
-        WM_KEYDOWN | WM_SYSKEYDOWN if ours && studio::is_overlay_key(wparam) => {
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && plain && studio::is_overlay_key(wparam) => {
             if !again {
                 more_figures();
             }
@@ -237,22 +244,22 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             }
             true
         }
-        WM_KEYDOWN | WM_SYSKEYDOWN if ours && screenshot::is_key(wparam) => {
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && plain && screenshot::is_key(wparam) => {
             if !again {
                 screenshot::take();
             }
             true
         }
         // (With nothing to dismiss the key is the game's.)
-        WM_KEYDOWN if ours && wparam == F11 && !again && studio::dismiss() => true,
+        WM_KEYDOWN if ours && plain && wparam == F11 && !again && studio::dismiss() => true,
         // (Also with the menu open.)
-        WM_KEYDOWN if ours && wparam == F7 && studio::first_person_key_enabled() && open() && !studio::others() => {
+        WM_KEYDOWN if ours && plain && wparam == F7 && studio::first_person_key_enabled() && open() && !studio::others() => {
             if !again {
                 settings::change_first_person();
             }
             true
         }
-        WM_KEYDOWN | WM_SYSKEYDOWN if open() || wparam == F10 || (wparam == F1 && studio::others()) => {
+        WM_KEYDOWN | WM_SYSKEYDOWN if open() || (plain && (wparam == F10 || (wparam == F1 && studio::others()))) => {
             if !again {
                 key(true);
             }

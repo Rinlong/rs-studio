@@ -288,6 +288,16 @@ export interface LaunchOptions {
   padMenu?: string
   /** Allow pre-release / dev launcher updates. */
   allowDevUpdates?: boolean
+  /** Record in-game achievements and show unlock popups (`LARP_ACHIEVEMENTS=1`). */
+  trophies: boolean
+  /** Achievement popup size (`small`, `normal`, or `large`). */
+  trophySize: string
+  /** Achievement popup screen position. */
+  trophyPlace: string
+  /** Achievement unlock chime volume (`off`, `low`, `normal`, or `high`). */
+  trophyVolume: string
+  /** Show 25%/50%/75% milestone popups (`LARP_ACHIEVEMENT_PROGRESS=1`). */
+  trophyProgress: boolean
 }
 
 export interface PlaySessionEnded {

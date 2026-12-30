@@ -1138,6 +1138,33 @@ pub(super) unsafe fn over(
             drop(old);
             return None;
         }
+    } else if FORCED.load(Relaxed) {
+        static STRESS_FRAMES: AtomicU32 = AtomicU32::new(0);
+        static LAST_WARN_MS: AtomicU64 = AtomicU64::new(0);
+        static BEGAN: OnceLock<Instant> = OnceLock::new();
+        let memory = super::card::memory_used();
+        let strayed_bytes = super::strayed::bytes();
+        let critical = strayed_bytes >= (384 << 20)
+            || memory.is_some_and(|[used, room]| room != 0 && used > room);
+        if critical {
+            let frames = STRESS_FRAMES.fetch_add(1, Relaxed) + 1;
+            let now_ms = BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64;
+            let last = LAST_WARN_MS.load(Relaxed);
+            if frames >= 30 && (last == 0 || now_ms.saturating_sub(last) >= 60_000) {
+                LAST_WARN_MS.store(now_ms, Relaxed);
+                tracing::warn!(
+                    "neural rendering: DLSS 5 Forced ON under critical VRAM pressure (strayed={} MiB, memory={:?}) - risk of DXGI_ERROR_DEVICE_HUNG (0x887A0006)",
+                    strayed_bytes >> 20,
+                    memory
+                );
+                crate::panels::notice(
+                    "DLSS 5 VRAM Warning",
+                    "VRAM full while DLSS 5 is Forced ON - risk of GPU hang (0x887A0006). Lower NR Scale to 50% or Upscaler Quality.",
+                );
+            }
+        } else {
+            STRESS_FRAMES.store(0, Relaxed);
+        }
     }
     NO_USE.store(false, Release);
     let Some(mut inputs) = inputs else {

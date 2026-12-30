@@ -312,6 +312,8 @@ pub(crate) fn landed(landing: Landing, bytes: usize, ok: bool) {
     }
 }
 
+pub(crate) use hooks::{has_rendered_frame, request_soft_reset};
+
 /// Streamed memory goes back to its pool, and others get it: nothing of it may be seen any more.
 pub(crate) fn memory_goes(address: usize, bytes: usize) {
     hooks::streamed_out(address, bytes);

@@ -2820,7 +2820,7 @@ function menyooLabel(mn?: MenyooStatus): string {
 function renderMenyooCard(): string {
   const mn = menyooStatus
   let pill = '<span class="readiness-pill"><span class="dot hollow"></span><span>Checking…</span></span>'
-  let sub = 'Menyoo DX12 trainer (F8 menu, F3 freecam, Spooner, Outfits & Vietnamese UI).'
+  let sub = 'Menyoo DX12 trainer (Insert menu, Home waypoint, End freecam, Spooner, Outfits & Vietnamese UI — conflict-free with F3/F5–F12).'
   let actions = ''
   if (mn) {
     if (mn.legacyDxgi) {
@@ -2832,8 +2832,8 @@ function renderMenyooCard(): string {
       sub = mn.reason || 'Menyoo files are incomplete.'
       actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>Repair Menyoo</button>`
     } else if (mn.installed && mn.enabled) {
-      pill = '<span class="readiness-pill"><span class="dot ok"></span><span>Enabled · Press F8</span></span>'
-      sub = `${mn.versionLabel} · ${mn.cardCount} preview cards · Conflict-free MenyooDX12.dll${mn.hasViLocale ? ' · vi-VN' : ''}`
+      pill = '<span class="readiness-pill"><span class="dot ok"></span><span>Enabled · Press Insert</span></span>'
+      sub = `${mn.versionLabel} · ${mn.cardCount} preview cards · Conflict-free MenyooDX12.dll (Insert / Home / End)${mn.hasViLocale ? ' · vi-VN' : ''}`
       actions = `
         <button type="button" class="btn sm" data-action="menyoo-toggle"${menyooBusy ? ' disabled' : ''}>Disable</button>
         <button type="button" class="btn sm ghost" data-action="menyoo-remove"${menyooBusy ? ' disabled' : ''}>Remove</button>`
@@ -2845,11 +2845,11 @@ function renderMenyooCard(): string {
         <button type="button" class="btn sm ghost" data-action="menyoo-remove"${menyooBusy ? ' disabled' : ''}>Remove</button>`
     } else if (mn.packageAvailable) {
       pill = '<span class="readiness-pill"><span class="dot live"></span><span>Ready · 1-Click</span></span>'
-      sub = `Bundled Menyoo DX12 ${mn.versionLabel} (F8 menu, 807 preview cards, Vietnamese UI, conflict-free MenyooDX12.dll).`
+      sub = `Bundled Menyoo DX12 ${mn.versionLabel} (Insert menu, Home waypoint, End freecam, 807 preview cards, Vietnamese UI).`
       actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>${icons.download}<span>${menyooBusy ? 'Installing…' : 'Install Menyoo'}</span></button>`
     } else {
       pill = '<span class="readiness-pill"><span class="dot live"></span><span>Online · 1-Click</span></span>'
-      sub = `Downloads and installs Menyoo DX12 ${mn.versionLabel} (SHA-256 verified, F8 menu, Vietnamese UI) automatically in 1 click.`
+      sub = `Downloads and installs Menyoo DX12 ${mn.versionLabel} (SHA-256 verified, Insert menu, Home waypoint, End freecam, Vietnamese UI) automatically in 1 click.`
       actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>${icons.download}<span>${menyooBusy ? 'Downloading…' : 'Download & Install'}</span></button>`
     }
   }
@@ -2859,7 +2859,7 @@ function renderMenyooCard(): string {
           <div class="rs-menyoo-badge" aria-hidden="true">M</div>
           <div class="rs-viethoa-copy">
             <div class="rs-viethoa-title-row">
-              <span class="rs-viethoa-title">Menyoo DX12 Trainer (F8)</span>
+              <span class="rs-viethoa-title">Menyoo DX12 Trainer (Insert)</span>
               ${pill}
             </div>
             <span class="rs-viethoa-sub">${esc(sub)}</span>
@@ -6028,16 +6028,62 @@ function updateMarketBadge(): void {
   badge.textContent = String(count)
 }
 
+const trophyFields: LaunchFieldMeta[] = [
+  {
+    key: 'trophies',
+    label: 'Record trophies',
+    description: 'Track all 54 in-game achievements and show unlock popups (takes effect on next launch).',
+    control: 'toggle',
+  },
+  {
+    key: 'trophySize',
+    label: 'Notice size',
+    description: 'Size of the achievement popup in game.',
+    control: 'segmented',
+    choices: [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']],
+  },
+  {
+    key: 'trophyVolume',
+    label: 'Unlock sound',
+    description: 'Volume of the achievement unlock chime.',
+    control: 'segmented',
+    choices: [['off', 'Off'], ['low', 'Low'], ['normal', 'Normal'], ['high', 'High']],
+  },
+  {
+    key: 'trophyProgress',
+    label: 'Progress milestones',
+    description: 'Show in-game popups at 25%, 50%, and 75% progress toward multi-step trophies.',
+    control: 'toggle',
+  },
+]
+
+const findLaunchField = (key: string): LaunchFieldMeta | undefined =>
+  launchFields.find(f => f.key === key) ?? trophyFields.find(f => f.key === key)
+
 const trophiesPage = createTrophiesPage({
   config: () => config,
-  recording: () => true,
+  recording: () => config.launch.trophies !== false,
   visible: () => tab === 'Trophies',
   redraw: () => renderPane(),
   notice: setNotice,
   esc,
-  row: () => '',
-  look: () => ({ trophySize: 'normal', trophyPlace: 'top-right', trophyVolume: 'normal' }),
-  places: [],
+  row: key => {
+    const field = trophyFields.find(f => f.key === key)
+    return field ? renderLaunchFieldRow(field) : ''
+  },
+  look: () => ({
+    trophySize: config.launch.trophySize || 'normal',
+    trophyPlace: config.launch.trophyPlace || 'top',
+    trophyVolume: config.launch.trophyVolume || 'normal',
+  }),
+  places: [
+    ['top-left', 'Top left'],
+    ['top', 'Top center'],
+    ['top-right', 'Top right'],
+    ['bottom-left', 'Bottom left'],
+    ['bottom', 'Bottom center'],
+    ['bottom-right', 'Bottom right'],
+  ],
   icons,
 })
 
@@ -6630,7 +6676,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   // Each console has its preset: graphics quality back to the game's own for that
   // console, Series S lighter, Series X with the finest textures (↺ restores).
   if (consoleChange) void replaceSettings('apply_console_preset', value as string)
-  const field = launchFields.find(f => f.key === key)
+  const field = findLaunchField(key)
   const label =
     key === 'resolution'
       ? 'Resolution'
@@ -6673,6 +6719,9 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
     void refreshSettingsWarnings()
   }
 
+  if (key === 'trophies' || key === 'trophySize' || key === 'trophyPlace' || key === 'trophyVolume' || key === 'trophyProgress') {
+    trophiesPage.changed(key)
+  }
   if (!optGuardSilent && prevValue !== value) {
     const warning = evaluateLaunchDowngrade(key, prevValue, value, label)
     if (warning) openOptGuardModal(warning)
@@ -6685,7 +6734,7 @@ function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: ke
     setLaunchOptionValue('resolution', resolutionForAspect(target.value, config.launch.resolution, resolutionChoices(), hardware))
     return
   }
-  const field = launchFields.find(f => f.key === key)
+  const field = findLaunchField(key)
   let value: string | boolean | number | null = target.value
   if (key === 'mipBias') {
     value = target.value.trim() || 'stable'
@@ -7594,6 +7643,9 @@ function selectTab(next: Tab, focus = false): void {
 
 async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
   switch (name) {
+    case 'trophies-more':
+      await trophiesPage.action(name)
+      break
     case 'dismiss-notice':
       setNotice()
       break
@@ -8628,7 +8680,7 @@ function gpuVramGb(): number {
 }
 
 function formatLaunchDisplayVal(key: keyof LaunchOptions, value: unknown): string {
-  const field = launchFields.find(f => f.key === key)
+  const field = findLaunchField(key)
   if (field?.words) return value === field.words[1] ? 'On' : 'Off'
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
   if (value == null || value === '') return 'Auto'

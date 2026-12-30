@@ -43,6 +43,11 @@ mod over;
 mod through;
 use through::{Record, Through, Turn};
 
+/// Requests a one-shot Streamline FG re-arm on the next present.
+pub(super) fn request_soft_rearm() {
+    through::request_soft_rearm();
+}
+
 /// Buffers of the window: one is on the screen, one waits for it, one is drawn into (four with frame generation or MFG unlocker). (`LARP_SWAP_BUFFERS`: 2 to 4, as in R&S Studio.)
 fn buffers() -> u32 {
     static COUNT: OnceLock<u32> = OnceLock::new();

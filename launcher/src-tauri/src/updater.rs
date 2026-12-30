@@ -1692,6 +1692,69 @@ mod tests {
         assert!(allowed_release_entry("packages/viethoa/../evil.dll").is_none());
     }
 
+    #[test]
+    fn bundled_mod_core_24_entries_all_allowed_and_extracted_safely() {
+        let entries: &[(&str, &[u8])] = &[
+            ("vise_core.dll", b"CORE"),
+            ("xinput1_4.dll", b"XINPUT"),
+            ("vise.ini", b"[vise]\ntick_hz=60\n"),
+            ("vise-bundle.json", b"{}"),
+            ("profiles/1.0.2.1.json", b"{}"),
+            ("profiles/natives.1.0.2.1.json", b"{}"),
+            ("plugins/vise-luau.asi", b"LUAU"),
+            ("plugins/vise-textures.asi", b"TEX"),
+            ("plugins/vise-vfs.asi", b"VFS"),
+            ("mods/ViceHook.dll", b"VH"),
+            ("mods/ViceHook.ini", b"[updates]\ncheck=1\n"),
+            ("scripts/lib/vise_helpers.luau", b"return {}"),
+            ("scripts/lib/vise_test.luau", b"return {}"),
+            ("licenses/VISE.txt", b"MIT"),
+            ("licenses/vicehook.txt", b"MIT"),
+            ("native/vise_core.dll", b"CORE"),
+            ("native/xinput1_4.dll", b"XINPUT"),
+            ("native/vise.ini", b"[vise]\ntick_hz=60\n"),
+            ("native/vise-bundle.json", b"{}"),
+            ("native/profiles/1.0.2.1.json", b"{}"),
+            ("native/profiles/natives.1.0.2.1.json", b"{}"),
+            ("native/plugins/vise-luau.asi", b"LUAU"),
+            ("native/plugins/vise-textures.asi", b"TEX"),
+            ("native/plugins/vise-vfs.asi", b"VFS"),
+        ];
+        assert_eq!(entries.len(), 24);
+        for (name, _) in entries {
+            assert!(allowed_release_entry(name).is_some(), "disallowed entry: {name}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("mods/disabled")).unwrap();
+        fs::create_dir_all(root.join("native")).unwrap();
+        fs::write(root.join("vise.ini"), b"user_vise=1\n").unwrap();
+        fs::write(root.join("native/vise.ini"), b"user_native_vise=1\n").unwrap();
+        fs::write(root.join("mods/ViceHook.ini"), b"user_vh=1\n").unwrap();
+        fs::write(root.join("mods/disabled/ViceHook.dll"), b"DISABLED").unwrap();
+
+        let zip_path = root.join("release.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            for (name, body) in entries {
+                zip.start_file(*name, opts).unwrap();
+                zip.write_all(body).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        let missing: Vec<String> = entries.iter().map(|(n, _)| (*n).to_owned()).collect();
+        let restored = extract_missing_mod_core_from_archive(fs::File::open(&zip_path).unwrap(), root, &missing).unwrap();
+        assert!(restored.contains(&"vise_core.dll".to_owned()));
+        assert!(restored.contains(&"native\\plugins\\vise-vfs.asi".to_owned()));
+        assert_eq!(fs::read(root.join("vise.ini")).unwrap(), b"user_vise=1\n");
+        assert_eq!(fs::read(root.join("native/vise.ini")).unwrap(), b"user_native_vise=1\n");
+        assert_eq!(fs::read(root.join("mods/ViceHook.ini")).unwrap(), b"user_vh=1\n");
+        assert!(!root.join("mods/ViceHook.dll").exists());
+        assert!(root.join("mods/disabled/ViceHook.dll").is_file());
+    }
+
     /// Network: `cargo test -- --ignored github_release_is_usable`.
     #[test]
     #[ignore]

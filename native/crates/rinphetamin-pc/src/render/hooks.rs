@@ -1049,8 +1049,63 @@ extern "system" fn query_ends(ctx: usize, q: usize, i: u32) {
     });
 }
 
+static HAS_RENDERED_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SOFT_RESET_REASON: Mutex<Option<&'static str>> = Mutex::new(None);
+
+/// Whether the renderer has finished at least one frame (guards live-change soft resets during boot).
+pub(crate) fn has_rendered_frame() -> bool {
+    HAS_RENDERED_FRAME.load(Relaxed)
+}
+
+/// Schedules a safe GPU cache purge, Streamline FG re-arm, and tickhold pacing reset.
+pub(crate) fn request_soft_reset(reason: &'static str) {
+    *SOFT_RESET_REASON.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
+    super::screen::request_soft_rearm();
+    super::tickhold::reset();
+}
+
+/// Pure decision function for post-eviction recovery: prevents WDDM `MakeResident` thrash loops
+/// when VRAM is already tight or when prior reclaims failed to reduce strayed bytes by >= 64 MiB.
+fn eviction_reclaim_plan(
+    now_ms: u64,
+    prev_ms: u64,
+    backoff_ms: u64,
+    last_strayed: u64,
+    strayed: u64,
+    used: u64,
+    room: u64,
+    recent_resize: bool,
+) -> (bool, bool, u64) {
+    const MIN_STRAYED: u64 = 128 << 20;
+    const MIN_FREE_HEADROOM: u64 = 512 << 20;
+    const EXTRA_HEADROOM: u64 = 256 << 20;
+    const MIN_PROGRESS: u64 = 64 << 20;
+    const BASE_BACKOFF_MS: u64 = 15_000;
+    const MAX_BACKOFF_MS: u64 = 60_000;
+
+    if strayed < MIN_STRAYED {
+        return (recent_resize, false, BASE_BACKOFF_MS);
+    }
+    let free = room.saturating_sub(used);
+    let needed = MIN_FREE_HEADROOM.max(strayed.saturating_add(EXTRA_HEADROOM));
+    let has_headroom = room > 0 && free >= needed;
+    if !has_headroom {
+        return (recent_resize, false, backoff_ms.clamp(BASE_BACKOFF_MS, MAX_BACKOFF_MS));
+    }
+    if !recent_resize && prev_ms != 0 && now_ms.saturating_sub(prev_ms) < backoff_ms {
+        return (false, false, backoff_ms.clamp(BASE_BACKOFF_MS, MAX_BACKOFF_MS));
+    }
+    let next_backoff_ms = if prev_ms != 0 && last_strayed > 0 && strayed.saturating_add(MIN_PROGRESS) >= last_strayed {
+        backoff_ms.max(BASE_BACKOFF_MS).saturating_mul(2).clamp(BASE_BACKOFF_MS, MAX_BACKOFF_MS)
+    } else {
+        BASE_BACKOFF_MS
+    };
+    (true, true, next_backoff_ms)
+}
+
 /// The frame is over: the engine has it shown.
 extern "system" fn frame_ends() -> u64 {
+    HAS_RENDERED_FRAME.store(true, Relaxed);
     listening("the frame's end", |s| {
         let ctx = s.frame_end.context();
         // SAFETY: the engine's thread at the end of its frame, with the context it goes on to use itself.
@@ -1084,6 +1139,7 @@ extern "system" fn frame_ends() -> u64 {
             clock.frame();
         }
         super::work::frame();
+        s.maybe_soft_reset();
         s.maybe_reclaim_after_eviction();
         s.forgotten();
         let mut parts = s.report.parts(s.frame_end.says(), super::pace::opt2()).peekable();
@@ -1097,11 +1153,28 @@ extern "system" fn frame_ends() -> u64 {
 }
 
 impl State {
-    /// Recovers evicted render targets and buffer heaps after a live resize/upscale spike
-    /// or once VRAM headroom returns while Windows still keeps >= 128 MiB strayed in RAM.
+    /// Flushes idle space heaps and retired targets via `Submission::still`, then re-arms
+    /// Streamline FG and tickhold pacing on the next frame after a live graphics change or F10 reset.
+    fn maybe_soft_reset(&self) {
+        let Some(reason) = SOFT_RESET_REASON.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        let purged = self.r.space.purge_idle_now();
+        self.r.textures.make_room();
+        super::screen::request_soft_rearm();
+        super::tickhold::reset();
+        tracing::info!(
+            "PC renderer: soft GPU/FG reset ({reason}): purged {purged} idle space heaps, re-armed Streamline FG & pacing"
+        );
+    }
+
+    /// Recovers evicted render targets and buffer heaps only when genuine VRAM headroom exists
+    /// and with exponential backoff (15s -> 30s -> 60s) to prevent WDDM MakeResident thrash loops.
     fn maybe_reclaim_after_eviction(&self) {
         use std::sync::atomic::AtomicU64;
         static LAST_RECLAIM_MS: AtomicU64 = AtomicU64::new(0);
+        static LAST_STRAYED: AtomicU64 = AtomicU64::new(0);
+        static BACKOFF_MS: AtomicU64 = AtomicU64::new(15_000);
         static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
         if !super::card::resize_reclaim_on() {
             return;
@@ -1109,27 +1182,49 @@ impl State {
         let now_ms = BEGAN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
         let recent_resize = super::textures::take_resize_burst();
         let strayed_before = super::strayed::bytes();
-        if !recent_resize && strayed_before < (128 << 20) {
+        let Some([used, room]) = super::card::memory_used() else {
+            if recent_resize {
+                let purged = self.r.space.purge_idle_now();
+                if purged > 0 {
+                    tracing::info!("PC renderer: resize recovery (no VRAM sample): purged {purged} idle space heaps");
+                }
+            }
+            return;
+        };
+        let prev_ms = LAST_RECLAIM_MS.load(Relaxed);
+        let backoff_ms = BACKOFF_MS.load(Relaxed);
+        let last_strayed = LAST_STRAYED.load(Relaxed);
+        let (should_purge, should_reclaim, next_backoff_ms) = eviction_reclaim_plan(
+            now_ms,
+            prev_ms,
+            backoff_ms,
+            last_strayed,
+            strayed_before,
+            used,
+            room,
+            recent_resize,
+        );
+        if !should_purge && !should_reclaim {
+            if strayed_before < (128 << 20) {
+                BACKOFF_MS.store(15_000, Relaxed);
+                LAST_STRAYED.store(0, Relaxed);
+            }
             return;
         }
-        let prev = LAST_RECLAIM_MS.load(Relaxed);
-        if !recent_resize && now_ms.saturating_sub(prev) < 5_000 {
-            return;
+        let purged = if should_purge { self.r.space.purge_idle_now() } else { 0 };
+        let (mut tex_n, mut tex_b, mut spc_n, mut spc_b) = (0, 0, 0, 0);
+        if should_reclaim {
+            LAST_RECLAIM_MS.store(now_ms, Relaxed);
+            LAST_STRAYED.store(strayed_before, Relaxed);
+            BACKOFF_MS.store(next_backoff_ms, Relaxed);
+            (tex_n, tex_b) = self.r.textures.reclaim_resident();
+            if tex_b < (256 << 20) && room.saturating_sub(used.saturating_add(tex_b)) >= (256 << 20) {
+                (spc_n, spc_b) = self.r.space.reclaim_resident();
+            }
         }
-        let Some([used, room]) = super::card::memory_used() else { return };
-        if !recent_resize && used.saturating_add(256 << 20) >= room {
-            return;
-        }
-        if strayed_before < (128 << 20) && !recent_resize {
-            return;
-        }
-        LAST_RECLAIM_MS.store(now_ms, Relaxed);
-        let purged = self.r.space.purge_idle_now();
-        let (tex_n, tex_b) = if strayed_before >= (128 << 20) { self.r.textures.reclaim_resident() } else { (0, 0) };
-        let (spc_n, spc_b) = if strayed_before >= (128 << 20) { self.r.space.reclaim_resident() } else { (0, 0) };
         if purged > 0 || tex_n > 0 || spc_n > 0 {
             tracing::info!(
-                "PC renderer: eviction/resize recovery: purged {} idle space heaps, MakeResident on {} targets ({} MiB) + {} space heaps ({} MiB), strayed_before={} MiB, used={}/{} MiB",
+                "PC renderer: eviction/resize recovery: purged {} idle space heaps, MakeResident on {} targets ({} MiB) + {} space heaps ({} MiB), strayed_before={} MiB, used={}/{} MiB, next_backoff={}s",
                 purged,
                 tex_n,
                 tex_b >> 20,
@@ -1137,7 +1232,8 @@ impl State {
                 spc_b >> 20,
                 strayed_before >> 20,
                 used >> 20,
-                room >> 20
+                room >> 20,
+                next_backoff_ms / 1_000
             );
         }
     }
@@ -1420,4 +1516,76 @@ pub(super) unsafe fn install(base: usize, r: Arc<Renderer>, lists: Arc<Submissio
     }
     tracing::info!("PC renderer: {} functions of the engine's are replaced or watched", table.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::eviction_reclaim_plan;
+
+    const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn tight_vram_never_runs_make_resident_even_on_resize() {
+        assert_eq!(
+            eviction_reclaim_plan(20_000, 0, 15_000, 0, 300 * MIB, 9_500 * MIB, 9_700 * MIB, true),
+            (true, false, 15_000)
+        );
+        assert_eq!(
+            eviction_reclaim_plan(20_000, 0, 15_000, 0, 300 * MIB, 9_500 * MIB, 9_700 * MIB, false),
+            (false, false, 15_000)
+        );
+        assert_eq!(
+            eviction_reclaim_plan(20_000, 0, 15_000, 0, 400 * MIB, 9_100 * MIB, 9_700 * MIB, true),
+            (true, false, 15_000),
+            "needs strayed + 256 MiB free headroom (656 MiB)"
+        );
+    }
+
+    #[test]
+    fn backoff_doubles_without_progress_and_resets_when_strayed_drops() {
+        let room = 10_000 * MIB;
+        let used = 8_000 * MIB;
+        // First reclaim runs with base 15s backoff.
+        assert_eq!(
+            eviction_reclaim_plan(10_000, 0, 15_000, 0, 300 * MIB, used, room, false),
+            (true, true, 15_000)
+        );
+        // Too soon within 15s backoff.
+        assert_eq!(
+            eviction_reclaim_plan(20_000, 10_000, 15_000, 300 * MIB, 300 * MIB, used, room, false),
+            (false, false, 15_000)
+        );
+        // After 15s with no drop >= 64 MiB: doubles to 30s.
+        assert_eq!(
+            eviction_reclaim_plan(25_000, 10_000, 15_000, 300 * MIB, 260 * MIB, used, room, false),
+            (true, true, 30_000)
+        );
+        // After 30s still no drop >= 64 MiB: doubles to 60s cap.
+        assert_eq!(
+            eviction_reclaim_plan(55_000, 25_000, 30_000, 260 * MIB, 250 * MIB, used, room, false),
+            (true, true, 60_000)
+        );
+        // Stays capped at 60s.
+        assert_eq!(
+            eviction_reclaim_plan(115_000, 55_000, 60_000, 250 * MIB, 250 * MIB, used, room, false),
+            (true, true, 60_000)
+        );
+        // Drops by >= 64 MiB: resets back to 15s.
+        assert_eq!(
+            eviction_reclaim_plan(175_000, 115_000, 60_000, 250 * MIB, 180 * MIB, used, room, false),
+            (true, true, 15_000)
+        );
+    }
+
+    #[test]
+    fn below_strayed_threshold_only_purges_idle_on_resize() {
+        assert_eq!(
+            eviction_reclaim_plan(10_000, 0, 30_000, 200 * MIB, 64 * MIB, 4_000 * MIB, 10_000 * MIB, true),
+            (true, false, 15_000)
+        );
+        assert_eq!(
+            eviction_reclaim_plan(10_000, 0, 30_000, 200 * MIB, 64 * MIB, 4_000 * MIB, 10_000 * MIB, false),
+            (false, false, 15_000)
+        );
+    }
 }
