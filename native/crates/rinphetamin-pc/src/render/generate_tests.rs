@@ -296,3 +296,12 @@ fn stands_failed_ignores_uninitialized_state() {
     let _ = gave_up.gave_up.set("device lost".into());
     assert_eq!(gave_up.failed().as_deref(), Some("device lost"));
 }
+
+#[test]
+fn optiscaler_xefg_routes_xess_generator_to_dlssg() {
+    use Generator::*;
+    assert_eq!(effective_who(3, true), 1);
+    assert_eq!(effective_who(3, false), 3);
+    assert_eq!(effective_who(2, true), 2);
+    assert_eq!(pick_generator(effective_who(3, true), true, || true, || true), Dlss);
+}

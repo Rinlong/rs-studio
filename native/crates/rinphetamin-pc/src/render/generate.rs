@@ -134,22 +134,32 @@ fn pick_generator(who: u32, dlss_ok: bool, xess_ok: impl FnOnce() -> bool, fsr_o
     }
 }
 
+fn effective_who(who: u32, optiscaler_xefg: bool) -> u32 {
+    if optiscaler_xefg && who == 3 { 1 } else { who }
+}
+
 /// The one that is chosen; if DLSS cannot be had (both Auto and explicit DLSS), falls back to XeSS then FSR.
 fn generator() -> Generator {
     let who = WHO.load(Relaxed);
+    let optiscaler = super::unlock::optiscaler_xefg_active();
+    let routed = effective_who(who, optiscaler);
     let asking = match XESS_START.load(Relaxed) {
         u32::MAX => ASKED.load(Relaxed),
         n => n,
     } > 0;
     let dlss_err = DLSS.failed();
     let picked = pick_generator(
-        who,
+        routed,
         dlss_err.is_none(),
         || asking && super::xefg::why_not().is_none(),
         || FSR.offers().is_ok(),
     );
+    static OPTI_ROUTED: AtomicBool = AtomicBool::new(false);
+    if optiscaler && who == 3 && picked == Generator::Dlss && !OPTI_ROUTED.swap(true, Relaxed) {
+        tracing::info!("frame generation: OptiScaler + dlssg-to-xefg active — routing XeSS frame generator through Streamline DLSS-G for Intel XeSS MFG (2x–6x)");
+    }
     static FELL_BACK: AtomicBool = AtomicBool::new(false);
-    if asking && matches!(who, 0 | 1) && picked != Generator::Dlss
+    if asking && matches!(routed, 0 | 1) && picked != Generator::Dlss
         && let Some(why) = dlss_err
         && !FELL_BACK.swap(true, Relaxed)
     {
@@ -244,10 +254,17 @@ pub(crate) fn status() -> String {
         }
         String::new()
     };
+    let optiscaler = super::unlock::optiscaler_xefg_active() && who == Generator::Dlss;
+    let opti_mult = optiscaler
+        .then(|| std::env::var("LARP_OPTISCALER_XEFG_MULT").ok())
+        .flatten()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| (2..=6).contains(n));
     match wanted {
         _ if asked == 0 => "Frame generation is off".into(),
         Ok(0) => "Frame generation rests while a cutscene plays".into(),
         Ok(_) if own => "No frame generation: it needs DLSS, FSR or XeSS as the upscaler".into(),
+        Ok(made) if optiscaler && made > 0 => format!("Frame generation: {}x by OptiScaler XeSS MFG", opti_mult.unwrap_or(made + 1)),
         Ok(made) if made < asked => format!("Frame generation: {}x by {name}, the most it does on this card{}", made + 1, instead()),
         Ok(made) => format!("Frame generation: {}x by {name}{}", made + 1, instead()),
         Err(why) => format!("No frame generation: {name}: {why}"),

@@ -1954,11 +1954,11 @@ button.fact-item:hover {
 
 .setting-info {
   display: flex;
-  flex: 1 1 240px;
+  flex: 1 1 260px;
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
-  min-width: 0;
+  min-width: min(260px, 100%);
 }
 
 .runtime-info {
@@ -3773,7 +3773,12 @@ button.fact-item:hover {
 }
 
 @media (max-width: 900px) {
-  .setting-row,
+  .setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding-block: 13px 14px;
+  }
+
   .runtime-row,
   .setting-row.is-path-row {
     grid-template-columns: minmax(0, 1fr);

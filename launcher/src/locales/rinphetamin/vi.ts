@@ -615,7 +615,7 @@ export default {
   "Select your VODKA profile folder (e.g. app.skuza.vodka)": "Chọn thư mục hồ sơ VODKA của bạn (ví dụ: app.skuza.vodka)",
   "Series S Preset applied (previous settings backed up to settings-old.ini)": "Đã áp dụng thiết lập Series S (cài đặt trước đó đã được sao lưu vào settings-old.ini)",
   "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Quality. Native DLAA on Series S is experimental up to 2560x1440.": "Series S mặc định ở chế độ Quality (1280x720 ở 1920x1080), Series X ở chế độ Quality. DLAA gốc trên Series S đang thử nghiệm tối đa 2560x1440.",
-  "Series S uses less VRAM and hits 60 FPS more easily; Series X uses higher console presets. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.": "Series S dùng ít VRAM hơn và dễ đạt 60 FPS hơn; Series X dùng thiết lập console cao hơn. PS5 Pro áp dụng thiết lập RTX 60 FPS đã tinh chỉnh; với 12 GB VRAM trở lên sẽ bật Max Ray Tracing.",
+  "Series S uses less VRAM and hits 60 FPS more easily; Series X uses higher console presets. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.": "Chỉ có 2 hệ máy gốc là Series S (ít VRAM hơn, dễ đạt 60 FPS) và Series X (pool texture 6,236 MiB đầy đủ). Preset PS5 Pro là gói đồ họa 1 chạm chạy trên nền Series X — khi chỉnh tay các mục bên dưới, dấu ✓ tự tắt để báo đang dùng cấu hình tùy chỉnh.",
   "Series X Preset applied (previous settings backed up to settings-old.ini)": "Đã áp dụng thiết lập Series X (cài đặt trước đó đã được sao lưu vào settings-old.ini)",
   "Series X · 3440x1440 · 0 workers": "Series X · 3440x1440 · 0 workers",
   "Series X · 3440x1440 · Ultrawide · 0 workers": "Series X · 3440x1440 · Ultrawide · 0 workers",
@@ -1337,5 +1337,6 @@ export default {
   "OptiScaler + dlssg-to-xefg MFG": "OptiScaler + dlssg-to-xefg MFG",
   "Frame Generation": "Tạo khung hình",
   "Upscaler": "Nâng độ phân giải",
+  "Preset PS5 Pro": "Preset PS5 Pro",
   "Ung ho R&S Studio": "Ủng hộ R&S Studio",
 }

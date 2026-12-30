@@ -3835,7 +3835,7 @@ function renderPs5ProPill(): string {
   const undo = hasSettingsBackup
     ? `<button type="button" class="ps5-undo" data-action="restore-settings-backup" title="Restore previous settings" aria-label="Restore previous settings"${disabled}>${icons.revert}</button>`
     : ''
-  return `<span class="ps5-sep" aria-hidden="true"></span><button type="button" class="ps5-pill" data-action="apply-ps5-pro-preset" aria-pressed="${active}" title="Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first."${disabled}>${active ? `<span class="ps5-pill-glyph">${icons.check}</span>` : ''}<span class="ps5-pill-text">PS5 Pro</span></button>${undo}`
+  return `<span class="ps5-sep" aria-hidden="true"></span><button type="button" class="ps5-pill" data-action="apply-ps5-pro-preset" aria-pressed="${active}" title="Preset đồ họa 60 FPS (chạy trên nền Series X). Chỉnh tay mục bên dưới sẽ tắt dấu ✓ để báo đang dùng cấu hình tùy chỉnh."${disabled}>${active ? `<span class="ps5-pill-glyph">${icons.check}</span>` : ''}<span class="ps5-pill-text">Preset PS5 Pro</span></button>${undo}`
 }
 
 function renderShareSettings(): string {

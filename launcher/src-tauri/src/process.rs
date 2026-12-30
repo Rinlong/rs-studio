@@ -436,11 +436,15 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
         .get("upscaler")
         .map(String::as_str)
         .unwrap_or("dlss");
-    let rr_active = config.launch.rr_force
-        || saved_settings
-            .get("ray_reconstruction")
-            .map(String::as_str)
-            == Some("on");
+    let upscaler_is_dlss = upscaler.is_empty()
+        || upscaler.eq_ignore_ascii_case("default")
+        || upscaler.eq_ignore_ascii_case("dlss");
+    let rr_active = upscaler_is_dlss
+        && (config.launch.rr_force
+            || saved_settings
+                .get("ray_reconstruction")
+                .map(String::as_str)
+                == Some("on"));
     if let Err(error) = optiscaler_xefg::install_with_options(
         active_dir,
         &sources,
