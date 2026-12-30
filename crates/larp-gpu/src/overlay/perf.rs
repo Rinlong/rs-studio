@@ -109,6 +109,8 @@ pub fn toggle() {
             sampler::clear();
             super::studio_perf::clear_backdrop_cache();
             LATEST_RATE.store(0, Ordering::Relaxed);
+            LATEST_SHOWN_FPS.store(0, Ordering::Relaxed);
+            LATEST_FG_MULT.store(0, Ordering::Relaxed);
             super::hide_corner();
         }
         Size::Mini | Size::Simple | Size::Full => {
@@ -137,6 +139,8 @@ pub fn set_size(target: Size) {
             sampler::clear();
             super::studio_perf::clear_backdrop_cache();
             LATEST_RATE.store(0, Ordering::Relaxed);
+            LATEST_SHOWN_FPS.store(0, Ordering::Relaxed);
+            LATEST_FG_MULT.store(0, Ordering::Relaxed);
             super::hide_corner();
         }
         Size::Mini | Size::Simple | Size::Full => {
@@ -170,6 +174,10 @@ static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 /// Latest smoothed `(fps, frame_ms)` published by the F9 sampler as packed f32
 /// bits (`(fps << 32) | ms`), `0` while unknown or F9 hidden.
 static LATEST_RATE: AtomicU64 = AtomicU64::new(0);
+/// Latest presented post-FG FPS published by the F9 sampler (`0` when inactive or FG off).
+static LATEST_SHOWN_FPS: AtomicU32 = AtomicU32::new(0);
+/// Latest measured FG multiplier published by the F9 sampler (`0` when inactive or FG off).
+static LATEST_FG_MULT: AtomicU32 = AtomicU32::new(0);
 
 /// Latest smoothed `(fps, frame_ms)` from the F9 sampler when active.
 pub(super) fn latest_rate() -> Option<(f32, f32)> {
@@ -180,6 +188,26 @@ pub(super) fn latest_rate() -> Option<(f32, f32)> {
     let fps = f32::from_bits((bits >> 32) as u32);
     let ms = f32::from_bits(bits as u32);
     (fps.is_finite() && ms.is_finite() && fps > 0.0).then_some((fps, ms))
+}
+
+/// Latest presented post-FG FPS from the F9 sampler when active.
+pub(super) fn latest_shown_fps() -> Option<f32> {
+    let bits = LATEST_SHOWN_FPS.load(Ordering::Relaxed);
+    if bits == 0 {
+        return None;
+    }
+    let v = f32::from_bits(bits);
+    (v.is_finite() && v > 0.0).then_some(v)
+}
+
+/// Latest measured FG multiplier from the F9 sampler when active.
+pub(super) fn latest_fg_multiplier() -> Option<f32> {
+    let bits = LATEST_FG_MULT.load(Ordering::Relaxed);
+    if bits == 0 {
+        return None;
+    }
+    let v = f32::from_bits(bits);
+    (v.is_finite() && v > 0.0).then_some(v)
 }
 
 /// The frame line's figures of the second just counted (`host`'s meter).
@@ -1236,6 +1264,18 @@ mod sampler {
                 let ms = (sum / n as f32).to_bits();
                 super::LATEST_RATE.store((u64::from(fps) << 32) | u64::from(ms), Ordering::Relaxed);
             }
+            if let Some(s) = shown.filter(|s| s.is_finite() && *s > 0.0) {
+                super::LATEST_SHOWN_FPS.store((s as f32).to_bits(), Ordering::Relaxed);
+                if title_rate > 0.0 {
+                    let mult = (s / title_rate).clamp(1.0, 9.9) as f32;
+                    super::LATEST_FG_MULT.store(mult.to_bits(), Ordering::Relaxed);
+                } else {
+                    super::LATEST_FG_MULT.store(0, Ordering::Relaxed);
+                }
+            } else {
+                super::LATEST_SHOWN_FPS.store(0, Ordering::Relaxed);
+                super::LATEST_FG_MULT.store(0, Ordering::Relaxed);
+            }
             let mut head = Vec::new();
             if n > 0 {
                 let rate = format!("{:.0}", n as f32 * 1000.0 / sum);
@@ -1416,6 +1456,14 @@ mod sampler {
                 _ if each > 0 => Some((each + 1) as f32),
                 _ => None,
             };
+            super::LATEST_SHOWN_FPS.store(
+                fg_shown_fps.map_or(0, f32::to_bits),
+                Ordering::Relaxed,
+            );
+            super::LATEST_FG_MULT.store(
+                fg_multiplier.map_or(0, f32::to_bits),
+                Ordering::Relaxed,
+            );
 
             let frame_times_ms: Vec<f32> = self.times.iter().copied().collect();
             let jitter_ms = compute_jitter_ms(&frame_times_ms);

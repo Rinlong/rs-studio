@@ -1184,12 +1184,9 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let full = snap.mode == HudMode::Full;
     let shown = valid(snap.fg_shown_fps);
     let real = valid(snap.fps);
-    let (big, real_line) = match shown {
-        Some(shown) => (Some(shown), real),
-        None => (real, None),
-    };
+    let big = shown.or(real);
 
-    // Big FPS: the presented rate, in plain white like the rest of the text.
+    // Big FPS: the presented rate (post-FG when frame generation is active).
     let big_font = if full { 36.0 } else { 28.0 } * s;
     let big_txt = big.map_or_else(|| draw_text!("--"), |v| draw_text!("{v:.0}"));
     let (bw, bh) = Canvas::measure_text(FontStyle::Numeric, big_font, &big_txt);
@@ -1197,27 +1194,13 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let big_rgb = if big.is_some() { p.fg } else { p.fg_muted };
     c.draw_text(r.x, big_y, FontStyle::Numeric, big_font, rgba(big_rgb, 255), TextAlign::Left, &big_txt);
 
-    // "FPS" in the R&S Studio accent, with the real rate under it when frame
-    // generation adds frames.
+    // "FPS" in the R&S Studio accent on the baseline (base/real FPS line removed).
     let unit_font = if full { 11.0 } else { 9.5 } * s;
     let unit_x = r.x + bw + 6.0 * s;
     let (_, uh) = Canvas::measure_text(FontStyle::UiBold, unit_font, "FPS");
     let unit_rgb = if theme.is_light { p.accent } else { theme.accent_primary };
-    match real_line {
-        Some(real) => {
-            let real_txt = draw_text!("{real:.0} {}", tr_ui("real"));
-            let rf = if full { 10.5 } else { 9.0 } * s;
-            let (_, rh) = Canvas::measure_text(FontStyle::Ui, rf, &real_txt);
-            let block = uh + 2.0 * s + rh;
-            let top = r.center_y() - block * 0.5;
-            c.draw_text(unit_x, top, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
-            c.draw_text(unit_x, top + uh + 2.0 * s, FontStyle::Ui, rf, rgba(p.fg_muted, 240), TextAlign::Left, &real_txt);
-        }
-        None => {
-            let y = big_y + bh - uh - (if full { 5.0 } else { 4.0 }) * s;
-            c.draw_text(unit_x, y, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
-        }
-    }
+    let y = big_y + bh - uh - (if full { 5.0 } else { 4.0 }) * s;
+    c.draw_text(unit_x, y, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
 
     // Frame time on the right.
     let ms_font = if full { 15.0 } else { 13.0 } * s;

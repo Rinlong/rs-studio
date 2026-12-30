@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "1.2.2"
+version = "1.2.3"
 
 [[package]]
 name = "larp-opus"
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "rinphetamin-overlay"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "smallvec",
  "tracing",

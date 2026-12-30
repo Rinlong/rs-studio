@@ -8721,12 +8721,11 @@ function evaluateLaunchDowngrade(
   }
   if (
     key === 'optiscalerXefgMultiplier' &&
-    config.launch.optiscalerXefg &&
-    Number(nextValue) >= 3 &&
+    ((config.launch.optiscalerXefg && Number(nextValue) >= 3) || Number(nextValue) >= 4) &&
     Number(nextValue) > Number(prevValue ?? 2)
   ) {
     return make(
-      `Hệ số nhân OptiScaler ${nextValue}× chèn thêm ${Number(nextValue) - 1} khung hình ảo giữa mỗi khung thật. Nếu FPS gốc dưới 45 sẽ tăng rõ rệt độ trễ thao tác và bóng mờ (ghosting). Khuyên dùng 2× hoặc hạ Path Tracing trước.`,
+      `Hệ số nhân Frame Gen ${nextValue}× chèn thêm ${Number(nextValue) - 1} khung hình ảo giữa mỗi khung thật. Nếu cấu hình máy không đáp ứng tốt (FPS gốc thấp dưới 45), hình ảnh sẽ dễ bị bóng mờ (ghosting), nhòe vật thể khi di chuyển và tăng độ trễ thao tác. Khuyên dùng 2× hoặc 3× nếu thấy nhòe.`,
       Math.max(2, Number(prevValue ?? 2)),
     )
   }
@@ -9041,6 +9040,12 @@ function evaluateTitleDowngrade(
     return make(
       `Frame Generation ${nextValue.toUpperCase()} trên máy 8 GB VRAM (${ramGb > 0 ? `${Math.round(ramGb)} GB RAM` : 'độ phân giải cao'}) dễ gây tràn bộ nhớ và tăng độ trễ rõ rệt. Khuyên dùng 2× hoặc Tắt.`,
       '2x',
+    )
+  }
+  if (key === 'frame_generation' && nextValue === '4x' && prevValue !== '4x') {
+    return make(
+      'Mức Tạo khung hình 4× chèn thêm 3 khung hình ảo giữa mỗi khung thật. Nếu cấu hình máy không đáp ứng tốt (FPS gốc thấp), hình ảnh sẽ rất dễ bị bóng mờ (ghosting), nhòe chi tiết chuyển động và tăng độ trễ chuột. Khuyên dùng 2× hoặc 3× để hình ảnh sạch hơn.',
+      prevValue && prevValue !== '4x' ? prevValue : '2x',
     )
   }
   if (key === 'ray_reconstruction' && nextValue === 'on' && prevValue !== 'on' && vram > 0 && vram <= 8.5) {

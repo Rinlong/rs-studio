@@ -2303,7 +2303,7 @@ pub(crate) fn audit_title_settings_warnings_with_context(
             "2x",
             "warn",
             "optiscaler_high_mult_latency",
-            format!("OptiScaler XeFG {}x làm tăng mạnh độ trễ chuột (ms) và dễ nhòe vật thể xa khi FPS gốc thấp (khuyến nghị 2x để mượt và nhạy).", ctx.optiscaler_mult),
+            format!("OptiScaler XeFG {}x: nếu cấu hình máy không đáp ứng tốt (FPS gốc thấp) sẽ rất dễ bị bóng mờ (ghosting), nhòe vật thể chuyển động và tăng độ trễ chuột (khuyến nghị 2x–3x nếu thấy nhòe).", ctx.optiscaler_mult),
         );
     }
     let pt_val = get("path_tracing").unwrap_or_default();
@@ -2355,6 +2355,16 @@ pub(crate) fn audit_title_settings_warnings_with_context(
             "yellow_filter_overrides_preset",
             "Ám vàng gốc của game đang ở mức cao — hãy kéo về 0% nếu muốn màu trắng sáng chuẩn NCG/NVE.".into(),
         );
+    }
+    if fg_val == "4x" && !out.iter().any(|w| w.key == "frame_generation") {
+        out.push(SettingWarning {
+            key: "frame_generation".into(),
+            current: "4x".into(),
+            recommended: "2x".into(),
+            severity: "warn",
+            code: "fg_4x_ghosting",
+            message: "Frame Generation 4x chèn 3 khung hình ảo mỗi khung thật — nếu cấu hình máy không đáp ứng tốt (FPS gốc thấp) sẽ dễ bị bóng mờ (ghosting) và tăng độ trễ chuột (khuyến nghị 2x–3x nếu thấy nhòe).".into(),
+        });
     }
     out
 }
@@ -3790,5 +3800,15 @@ mod tests {
         assert_eq!(pvals["texture_streaming_quality"], "medium");
         assert_eq!(pvals["upscaler_mode"], "quality");
         assert!(!cfg12.launch.rt_far_objects);
+
+        // FG 4x emits ghosting warning on 12 GB+ GPUs where no VRAM-tier FG warning fired.
+        let fg4_warns = audit_title_settings_warnings_with_context(
+            &Values::from([("frame_generation".into(), "4x".into())]),
+            Some(&make_gpu(VENDOR_NVIDIA, 16 << 30, "NVIDIA GeForce RTX 4080")),
+            "2560x1440",
+            None,
+            AuditContext::default(),
+        );
+        assert!(fg4_warns.iter().any(|w| w.code == "fg_4x_ghosting"), "expected fg_4x_ghosting in {fg4_warns:?}");
     }
 }

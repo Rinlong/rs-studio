@@ -97,11 +97,16 @@ pub(crate) fn model() -> &'static str {
     GAME.get().map_or("", |game| game.model)
 }
 
-/// A window of the game's gets the game's own icon (none before there is a game).
+/// A window of the game's gets the game's own icon (or the embedded fallback if missing).
 pub(crate) fn iconed(window: windows_sys::Win32::Foundation::HWND) {
     if let Some(game) = GAME.get() {
         icon::dress(window, &game.folder);
     }
+}
+
+/// Returns the cached `HICON` for `WM_GETICON` (`ICON_BIG = 1`, `ICON_SMALL = 0`, `ICON_SMALL2 = 2`).
+pub(crate) fn window_icon(which: usize) -> Option<isize> {
+    icon::cached().map(|[large, little]| if which == 1 { large } else { little })
 }
 
 /// Where the game's program is mapped.
@@ -192,6 +197,7 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
     // SAFETY: the build all of these are for, by its hash.
     unsafe {
         window::watched(base);
+        icon::prewarm(&game.folder);
         files::install(base, &game.folder, &game.temporary, &game.storage)?;
         streams::install(base)?;
         services::install(base, game)?;

@@ -135,10 +135,11 @@ fn game_logos(dir: &Path) -> Vec<(u32, PathBuf)> {
         .collect()
 }
 
-pub(crate) use imp::dress;
+pub(crate) use imp::{cached, dress, prewarm};
 
 mod imp {
     use super::*;
+    use std::sync::{Mutex, PoisonError};
     use windows::Win32::Foundation::GENERIC_READ;
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppPBGRA,
@@ -151,61 +152,125 @@ mod imp {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC, ReleaseDC,
     };
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
-    /// The game's window gets them. Returns at once: the pictures are read on a thread of their own.
-    pub(crate) fn dress(window: HWND, game: &Path) {
-        let (window, game) = (window as usize, game.to_owned());
-        let begun = std::thread::Builder::new().name("pc-icon".into()).spawn(move || {
-            if let Err(why) = run(window as HWND, &game) {
-                tracing::warn!("window: it has no icon: {why}");
+    const FALLBACK_PNG: &[u8] = include_bytes!("../../../../../launcher/src-tauri/icons/128x128.png");
+
+    static CACHED: Mutex<Option<([u32; 2], [isize; 2], bool)>> = Mutex::new(None);
+
+    pub(crate) fn cached() -> Option<[isize; 2]> {
+        CACHED.lock().unwrap_or_else(PoisonError::into_inner).map(|(_, icons, _)| icons)
+    }
+
+    fn load_or_cache(game: &Path, sizes: [u32; 2]) -> Result<([isize; 2], bool), String> {
+        {
+            let guard = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((cached_sizes, icons, is_fallback)) = *guard
+                && (cached_sizes == sizes || icons[0] != 0)
+            {
+                return Ok((icons, is_fallback));
             }
-        });
-        if let Err(e) = begun {
-            tracing::warn!("window: it has no icon: {e}");
+        }
+        let (made, is_fallback) = match icons(game, sizes) {
+            Ok(game_icons) => (game_icons, false),
+            Err(why) => {
+                tracing::warn!("window: game icon unavailable ({why}); using embedded R&S Studio fallback");
+                (fallback_icons(sizes)?, true)
+            }
+        };
+        let mut guard = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, existing, ex_fb)) = *guard {
+            Ok((existing, ex_fb))
+        } else {
+            *guard = Some((sizes, made, is_fallback));
+            Ok((made, is_fallback))
         }
     }
 
-    fn run(window: HWND, game: &Path) -> Result<(), String> {
+    /// Pre-decodes the game (or embedded fallback) icon early at startup so `CreateWindowExA`
+    /// and `ShowWindow` can apply it synchronously with zero delay.
+    pub(crate) fn prewarm(game: &Path) {
+        let game = game.to_owned();
+        let _ = std::thread::Builder::new().name("pc-icon-prewarm".into()).spawn(move || {
+            // SAFETY: plain DPI/metric queries.
+            let sizes = unsafe {
+                let dpi = GetDpiForSystem().max(96);
+                [wm::SM_CXICON, wm::SM_CXSMICON].map(|which| GetSystemMetricsForDpi(which, dpi).max(16) as u32)
+            };
+            match load_or_cache(&game, sizes) {
+                Ok((_, is_fallback)) => {
+                    let kind = if is_fallback { "R&S Studio fallback" } else { "the game's own" };
+                    tracing::info!("window: prewarmed {kind} icon, {} and {} pixels wide", sizes[0], sizes[1]);
+                }
+                Err(why) => tracing::warn!("window: icon prewarm failed: {why}"),
+            }
+        });
+    }
+
+    /// Applies the cached (or freshly decoded) icon synchronously on the calling thread so the
+    /// taskbar and Alt-Tab immediately see a real `HICON`.
+    pub(crate) fn dress(window: HWND, game: &Path) {
         // SAFETY: plain questions; Windows takes any number for a window.
-        let [big, small] = unsafe {
+        let sizes = unsafe {
             let dpi = GetDpiForWindow(window).max(96);
             [wm::SM_CXICON, wm::SM_CXSMICON].map(|which| GetSystemMetricsForDpi(which, dpi).max(16) as u32)
         };
-        let [large, little] = icons(game, [big, small])?;
-        if apply(window, [large, little]) {
-            tracing::info!("window: it has the game's own icon, {big} and {small} pixels wide");
+        match load_or_cache(game, sizes) {
+            Ok(([large, little], is_fallback)) => {
+                if apply(window, [large, little]) {
+                    let kind = if is_fallback { "R&S Studio fallback" } else { "the game's own" };
+                    tracing::info!("window: it has {kind} icon, {} and {} pixels wide", sizes[0], sizes[1]);
+                }
+            }
+            Err(why) => tracing::warn!("window: it has no icon: {why}"),
         }
-        Ok(())
     }
 
-    /// Sets both class and window icons so the taskbar sees them even if the engine thread is busy.
-    /// Returns `false` if `window` is no longer valid.
+    /// Sets both class (A & W) and window icons synchronously when on the owning thread, then
+    /// nudges DWM/Taskbar if the window is already visible.
     pub(super) fn apply(window: HWND, [large, little]: [isize; 2]) -> bool {
-        // SAFETY: icons that are never destroyed. Setting the class icons works immediately without
-        // waiting on the owning thread; SendMessageTimeoutW avoids deadlocking if the engine thread is busy.
+        // SAFETY: icons that are never destroyed. Calling SendMessageW directly when on the
+        // owning thread avoids cross-thread delays and ensures taskbar icon updates immediately.
         unsafe {
             if wm::IsWindow(window) == 0 {
                 return false;
             }
             wm::SetClassLongPtrW(window, wm::GCLP_HICON, large);
             wm::SetClassLongPtrW(window, wm::GCLP_HICONSM, little);
+            wm::SetClassLongPtrA(window, wm::GCLP_HICON, large);
+            wm::SetClassLongPtrA(window, wm::GCLP_HICONSM, little);
+            let same_thread = wm::GetWindowThreadProcessId(window, std::ptr::null_mut()) == GetCurrentThreadId();
             for (which, icon) in [(wm::ICON_BIG, large), (wm::ICON_SMALL, little)] {
-                let mut ignored = 0usize;
-                let sent = wm::SendMessageTimeoutW(
-                    window,
-                    wm::WM_SETICON,
-                    which as WPARAM,
-                    icon,
-                    wm::SMTO_ABORTIFHUNG,
-                    1000,
-                    &mut ignored,
-                );
-                if sent == 0 {
-                    // Fall back to the queue if the engine thread did not answer in time.
-                    wm::PostMessageW(window, wm::WM_SETICON, which as WPARAM, icon);
+                if same_thread {
+                    wm::SendMessageW(window, wm::WM_SETICON, which as WPARAM, icon);
+                } else {
+                    let mut ignored = 0usize;
+                    let sent = wm::SendMessageTimeoutW(
+                        window,
+                        wm::WM_SETICON,
+                        which as WPARAM,
+                        icon,
+                        wm::SMTO_ABORTIFHUNG,
+                        1000,
+                        &mut ignored,
+                    );
+                    if sent == 0 {
+                        wm::PostMessageW(window, wm::WM_SETICON, which as WPARAM, icon);
+                    }
                 }
+            }
+            if wm::IsWindowVisible(window) != 0 {
+                wm::SetWindowPos(
+                    window,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE | wm::SWP_FRAMECHANGED,
+                );
             }
         }
         true
@@ -219,6 +284,12 @@ mod imp {
         Ok([png_icon(&sources, sizes[0])?, png_icon(&sources, sizes[1])?])
     }
 
+    pub(super) fn fallback_icons(sizes: [u32; 2]) -> Result<[isize; 2], String> {
+        let big = decode_memory(FALLBACK_PNG, sizes[0]).map_err(|e| format!("fallback PNG ({}): {e}", sizes[0]))?;
+        let small = decode_memory(FALLBACK_PNG, sizes[1]).map_err(|e| format!("fallback PNG ({}): {e}", sizes[1]))?;
+        Ok([make_icon(&big, sizes[0])?, make_icon(&small, sizes[1])?])
+    }
+
     fn png_icon(sources: &[(u32, PathBuf)], size: u32) -> Result<isize, String> {
         let sizes: Vec<u32> = sources.iter().map(|(s, _)| *s).collect();
         let (_, path) = &sources[pick_source(&sizes, size).ok_or("no source")?];
@@ -226,26 +297,13 @@ mod imp {
         make_icon(&pixels, size)
     }
 
-    /// The image scaled to `size` square, straight-alpha BGRA.
-    fn decode(path: &Path, size: u32) -> windows::core::Result<Vec<u8>> {
-        use std::os::windows::ffi::OsStrExt;
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: COM calls on this thread, with a NUL-terminated path that outlives them.
+    fn scale_frame(factory: &IWICImagingFactory, frame: &IWICBitmapSource, size: u32) -> windows::core::Result<Vec<u8>> {
+        // SAFETY: COM calls on an initialized WIC factory and live frame source.
         unsafe {
-            // Already initialised another way is fine too.
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            let decoder = factory.CreateDecoderFromFilename(
-                PCWSTR(wide.as_ptr()),
-                None,
-                GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )?;
-            let frame = decoder.GetFrame(0)?;
             // Scale premultiplied, so edges do not pick up the colour behind clear pixels.
             let to_pre = factory.CreateFormatConverter()?;
             to_pre.Initialize(
-                &frame,
+                frame,
                 &GUID_WICPixelFormat32bppPBGRA,
                 WICBitmapDitherTypeNone,
                 None::<&IWICPalette>,
@@ -267,6 +325,39 @@ mod imp {
             let mut pixels = vec![0u8; (size * size * 4) as usize];
             source.CopyPixels(std::ptr::null(), size * 4, &mut pixels)?;
             Ok(pixels)
+        }
+    }
+
+    /// The image scaled to `size` square, straight-alpha BGRA.
+    fn decode(path: &Path, size: u32) -> windows::core::Result<Vec<u8>> {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: COM calls on this thread, with a NUL-terminated path that outlives them.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let decoder = factory.CreateDecoderFromFilename(
+                PCWSTR(wide.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )?;
+            let frame: IWICBitmapSource = decoder.GetFrame(0)?.cast()?;
+            scale_frame(&factory, &frame, size)
+        }
+    }
+
+    /// An in-memory PNG scaled to `size` square, straight-alpha BGRA.
+    fn decode_memory(bytes: &[u8], size: u32) -> windows::core::Result<Vec<u8>> {
+        // SAFETY: COM calls on this thread; `bytes` outlives the stream and decoder.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let stream = factory.CreateStream()?;
+            stream.InitializeFromMemory(bytes)?;
+            let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+            let frame: IWICBitmapSource = decoder.GetFrame(0)?.cast()?;
+            scale_frame(&factory, &frame, size)
         }
     }
 
@@ -447,6 +538,19 @@ mod tests {
     fn make_icon_rejects_bad_buffer_size() {
         assert!(imp::make_icon(&[], 0).is_err());
         assert!(imp::make_icon(&[0u8; 4], 16).is_err());
+    }
+
+    #[test]
+    fn fallback_png_decodes_to_valid_icons() {
+        use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+        let [big, small] = imp::fallback_icons([32, 16]).unwrap();
+        assert_ne!(big, 0);
+        assert_ne!(small, 0);
+        // SAFETY: freeing icons created above.
+        unsafe {
+            wm::DestroyIcon(big as wm::HICON);
+            wm::DestroyIcon(small as wm::HICON);
+        }
     }
 
     /// With the game's folder in `LARP_GAME_DIR`: both sizes can be made from what is there.

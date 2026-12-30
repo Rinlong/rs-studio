@@ -125,10 +125,8 @@ fn items(snap: &PerfSnapshot, detail: bool) -> Items {
 
     let rate = |v: f32| draw_text!("{:.0}", v.min(9999.0));
     let none = || draw_text!("--");
-    out.push(Item { label: "FPS", value: positive(snap.fps).map_or_else(none, rate), least: "00", tone: Tone::Accent, spare: 0 });
-    if let Some(shown) = positive(snap.fg_shown_fps) {
-        out.push(Item { label: "FG", value: rate(shown), least: "000", tone: Tone::Accent, spare: 0 });
-    }
+    let display_fps = positive(snap.fg_shown_fps).or_else(|| positive(snap.fps));
+    out.push(Item { label: "FPS", value: display_fps.map_or_else(none, rate), least: "000", tone: Tone::Accent, spare: 0 });
     if detail {
         if let Some(ms) = positive(snap.frame_ms) {
             let value = if ms < 99.95 { draw_text!("{ms:.1} ms") } else { draw_text!("{:.0} ms", ms.min(9999.0)) };
@@ -288,8 +286,8 @@ mod tests {
 
     #[test]
     fn it_says_the_essentials_in_one_row() {
-        assert_eq!(said(&snapshot(), true), "FPS 60 | FG 118 | 16.7 ms | 1% 50 | GPU 97% | CPU 55% | VRAM 8.4/16G | RAM 9.4G");
-        assert_eq!(said(&snapshot(), false), "FPS 60 | FG 118 | GPU 97% | CPU 55% | VRAM 8.4/16G");
+        assert_eq!(said(&snapshot(), true), "FPS 118 | 16.7 ms | 1% 50 | GPU 97% | CPU 55% | VRAM 8.4/16G | RAM 9.4G");
+        assert_eq!(said(&snapshot(), false), "FPS 118 | GPU 97% | CPU 55% | VRAM 8.4/16G");
         let warm = PerfSnapshot { gpu_temp_c: Some(64), fg_shown_fps: None, ..snapshot() };
         assert!(said(&warm, true).starts_with("FPS 60 | 16.7 ms | 1% 50 | GPU 97% 64\u{00B0} | CPU"));
     }
@@ -360,7 +358,10 @@ mod tests {
     fn the_same_figures_are_the_same_strip() {
         let first = key(&snapshot());
         assert_eq!(first, key(&PerfSnapshot { fps: Some(60.2), frame_times_ms: vec![1.0], ..snapshot() }));
-        assert_ne!(first, key(&PerfSnapshot { fps: Some(61.0), ..snapshot() }));
+        assert_eq!(first, key(&PerfSnapshot { fps: Some(61.0), ..snapshot() }));
+        assert_ne!(first, key(&PerfSnapshot { fg_shown_fps: Some(119.0), ..snapshot() }));
+        let no_fg = PerfSnapshot { fg_shown_fps: None, ..snapshot() };
+        assert_ne!(key(&no_fg), key(&PerfSnapshot { fps: Some(61.0), ..no_fg }));
         // A digit more or less does not move it: 9% is as wide as 55%.
         let wide = |cpu| whole(&items(&PerfSnapshot { cpu_pc_pct: Some(cpu), ..snapshot() }, true), 1.0);
         assert_eq!(wide(9.0), wide(55.0));

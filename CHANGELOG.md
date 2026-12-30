@@ -1,5 +1,18 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.2.3 (2026-12-31) — F9/F10 Post-FG Sync, Taskbar Icon Fix, Full VI Translations & FG 4×/6× Ghosting Warning
+
+- **Hide Real FPS in F9 & Sync Post-FG FPS + FG Multiplier in F10 (`studio_perf.rs`, `minibar.rs`, `perf.rs`, `facts.rs`, `studio_ui.rs`):**
+  - Removes the secondary `real` (`thực`) FPS sub-line in F9 Full/Simple and collapses the minibar to a single post-FG `FPS` readout.
+  - Publishes live post-FG FPS and measured FG multiplier from the F9 sampler (`LATEST_SHOWN_FPS`, `LATEST_FG_MULT`) and propagates OptiScaler XeFG multiplier (`LARP_OPTISCALER_XEFG_MULT`) through `facts.rs` so the F10 top bar and FG pill match F9 (`XeSS FG 6x` + post-FG FPS instead of stale `DLSS FG 2x` + real FPS).
+- **Taskbar Icon Fix (`icon.rs`, `window.rs`, `system/mod.rs`):**
+  - Prewarms and caches the game icon (with embedded R&S Studio `128×128` PNG fallback via WIC memory stream) early at startup and applies `WM_SETICON` + `GCLP_HICON`/`GCLP_HICONSM` synchronously on both `CreateWindowExA` and `ShowWindow`.
+  - Adds `WM_GETICON` handling and `WS_SYSMENU | WS_MINIMIZEBOX` on the borderless `BARE` window style so Windows 11 taskbar, Alt-Tab, and thumbnail preview always display the proper icon.
+- **Full Vietnamese Setting Descriptions (`vi.ts`):**
+  - Translates all 81 remaining English setting labels and descriptions (`aspect_ratio`, `supersampling`, `Stretch`, `HDR & FX`, `Ray Tracing`, `Audio`, `Overlay`, and controller chord hints).
+- **FG 4× / 6× Ghosting Warning (`main.ts`, `settings.rs`):**
+  - Adds OptGuard and settings-audit warnings (`fg_4x_ghosting` and updated `optiscaler_high_mult_latency`) warning that 4×/6× Frame Generation can cause ghosting and added latency on systems unable to sustain high base FPS.
+
 ## v1.2.2 (2026-12-30) — DLSS 5 Force On, XeSS + OptiScaler 6× Auto-Adopt/Fallback, Heavy RT/VRAM Optimizer & Classic Log Cleanup
 
 - **DLSS 5 `force on` ("Bắt buộc bật") End-to-End (`larp-game`, `neural.rs`, `nr.rs`, `settings/mod.rs`, `settings.rs`, `main.ts`):**

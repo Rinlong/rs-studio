@@ -15,6 +15,15 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
     let drawn = upscaler::draws_for(output);
     let (memory, kept) = (card::groups(), super::figures::kept());
     let (count, by) = (generate::wanted().unwrap_or(0), generate::asked().1);
+    let (generated_each, generator) = if count > 0 && super::unlock::optiscaler_xefg_active() {
+        let mult = std::env::var("LARP_OPTISCALER_XEFG_MULT")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .map_or((count + 1).clamp(2, 6), |m| m.clamp(2, 6));
+        (mult - 1, Some("XeSS"))
+    } else {
+        (count, Some(by.name()))
+    };
     let size = (output[0] > 0).then_some((output[0], output[1]));
     Now {
         drawn_for: drawn.map(|(_, [w, h])| [w, h, output[0], output[1]]),
@@ -29,8 +38,8 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
         ray_reconstruction: who == upscaler::Who::Dlss && dlss::last_was_rays(),
         neural_asked: neural::asked(),
         neural: neural::works(),
-        generated_each: count,
-        generator: Some(by.name()),
+        generated_each,
+        generator,
         hdr: hdr::on(),
         reflex: reflex::now() != 0,
         series_s: std::env::var("LARP_CONSOLE").is_ok_and(|which| which.trim().eq_ignore_ascii_case("series-s")),

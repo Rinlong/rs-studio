@@ -41,7 +41,7 @@ static PICTURE: AtomicU64 = AtomicU64::new(0);
 static BEFORE: Mutex<Option<RECT>> = Mutex::new(None);
 
 const ORDINARY: u32 = WS_OVERLAPPEDWINDOW;
-const BARE: u32 = WS_POPUP;
+const BARE: u32 = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX;
 
 pub(super) fn imports() -> Vec<Ours> {
     const WINDOWS: &str = "ext-ms-win-rtcore-ntuser-window-ansi-l1-1-0.dll";
@@ -283,6 +283,7 @@ extern "system" fn show(window: HWND, _how: i32) -> i32 {
     unsafe {
         let was = ShowWindow(window, SW_SHOW);
         SetForegroundWindow(window);
+        super::iconed(window);
         crate::panels::waiting::over();
         was
     }
@@ -375,6 +376,12 @@ fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Opti
     match message {
         // (All of it is painted anew with every frame.)
         WM_ERASEBKGND => return Some(1),
+        // (Ensure Windows 11 taskbar, Alt-Tab, and thumbnail preview always receive our real HICON.)
+        WM_GETICON => {
+            if let Some(icon) = super::window_icon(wparam) {
+                return Some(icon);
+            }
+        }
         // (Windows' own colours may be others now.)
         WM_SETTINGCHANGE => super::comfort::dress(window),
         WM_ACTIVATE if ABOVE_ALL.load(Acquire) => {

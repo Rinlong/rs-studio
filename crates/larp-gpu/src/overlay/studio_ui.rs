@@ -78,7 +78,7 @@ impl TelemetrySnapshot {
     pub(crate) fn capture_live() -> Self {
         let sample = super::advisor::latest_sample();
         let perf_rate = super::perf::latest_rate();
-        let (fps, frame_ms) = match perf_rate {
+        let (base_fps, frame_ms) = match perf_rate {
             Some((f, ms)) if f.is_finite() && f > 0.0 => (Some(f), Some(ms)),
             _ => match sample.and_then(|s| s.fps).filter(|f| f.is_finite() && *f > 0.0) {
                 Some(f) => (Some(f), Some(1000.0 / f)),
@@ -110,10 +110,31 @@ impl TelemetrySnapshot {
 
         let upscaler_badge = crate::dlss::active_preset().map(|preset| format!("DLSS · {preset}"));
 
-        let fg_badge = fg_badge(
-            crate::xefg::badge(),
-            crate::dlssfg::generated_each(),
+        let dlss_extra = crate::dlssfg::generated_each();
+        let optiscaler_mult = (dlss_extra > 0
+            && std::env::var("LARP_OPTISCALER_XEFG").is_ok_and(|v| v.trim() == "1"))
+        .then(|| {
+            std::env::var("LARP_OPTISCALER_XEFG_MULT")
+                .ok()
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .map_or((dlss_extra + 1).clamp(2, 6), |m| m.clamp(2, 6))
+        });
+        let measured_mult = super::perf::latest_fg_multiplier()
+            .map(|m| m.round() as u32)
+            .filter(|&m| m >= 2);
+        let xess_mult = crate::xefg::status().map(|(_, m)| m).filter(|&m| m >= 2);
+        let (effective_extra, fg_name) = resolve_effective_fg(
+            dlss_extra,
+            optiscaler_mult,
+            measured_mult,
             crate::dlssfg::running().map_or("FG", crate::dlssfg::Generator::name),
+        );
+        let fg_badge = fg_badge(crate::xefg::badge(), effective_extra, fg_name);
+        let fps = resolve_display_fps(
+            base_fps,
+            super::perf::latest_shown_fps(),
+            effective_extra,
+            xess_mult,
         );
 
         let rt_badge = if sample.is_some_and(|s| s.ray_reconstruction) {
@@ -1649,6 +1670,42 @@ fn paint_settings_card(
             0.0,
             [113, 113, 122, 255],
         );
+    }
+}
+
+fn resolve_effective_fg(
+    dlss_extra: u32,
+    optiscaler_mult: Option<u32>,
+    measured_mult: Option<u32>,
+    base_name: &'static str,
+) -> (u32, &'static str) {
+    if dlss_extra == 0 {
+        return (0, base_name);
+    }
+    let extra = measured_mult
+        .map(|m| m - 1)
+        .or_else(|| optiscaler_mult.map(|m| m - 1))
+        .unwrap_or(dlss_extra);
+    let name = if optiscaler_mult.is_some() { "XeSS" } else { base_name };
+    (extra, name)
+}
+
+fn resolve_display_fps(
+    base_fps: Option<f32>,
+    shown_fps: Option<f32>,
+    effective_extra: u32,
+    xess_mult: Option<u32>,
+) -> Option<f32> {
+    if let Some(shown) = shown_fps.filter(|v| v.is_finite() && *v > 0.0) {
+        return Some(shown);
+    }
+    let base = base_fps.filter(|v| v.is_finite() && *v > 0.0)?;
+    if effective_extra > 0 {
+        Some(base * (effective_extra + 1) as f32)
+    } else if let Some(m) = xess_mult.filter(|&m| m >= 2) {
+        Some(base * m as f32)
+    } else {
+        Some(base)
     }
 }
 
@@ -3474,6 +3531,14 @@ mod tests {
         assert_eq!(fg_badge(None, 0, "DLSS"), None);
         // In a test run XeSS never presents: its pill is none.
         assert_eq!(crate::xefg::badge(), None);
+        // Post-FG FPS and measured/OptiScaler multiplier stay aligned with F9 overlay.
+        assert_eq!(resolve_effective_fg(1, Some(6), Some(6), "DLSS"), (5, "XeSS"));
+        assert_eq!(resolve_effective_fg(1, Some(6), None, "DLSS"), (5, "XeSS"));
+        assert_eq!(resolve_effective_fg(0, Some(6), Some(6), "DLSS"), (0, "DLSS"));
+        assert_eq!(resolve_display_fps(Some(18.0), Some(106.0), 5, None), Some(106.0));
+        assert_eq!(resolve_display_fps(Some(18.0), None, 5, None), Some(108.0));
+        assert_eq!(resolve_display_fps(Some(30.0), None, 0, Some(2)), Some(60.0));
+        assert_eq!(resolve_display_fps(Some(45.0), None, 0, None), Some(45.0));
     }
 
     #[test]
