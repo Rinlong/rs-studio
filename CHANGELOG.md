@@ -1,5 +1,22 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.2.1 (2026-12-30) — XeSS + OptiScaler 6×, DLSS 5 12 GB Stability, Live 2-Way F10 Sync & UI/i18n Polish
+
+- **OptiScaler + `dlssg-to-xefg` (2×–6×) & XeSS Frame Gen Routing (`generate.rs`, `optiscaler_xefg.rs`, `process.rs`, `runtimes.rs`, `unlock.rs`, `support.rs`):**
+  - Routes `frame_generator = xess` through Streamline DLSS-G inside the native engine when OptiScaler is active (works live when toggled in F10) and preserves `Dx12Upscaler=xess` when Ray Reconstruction is off.
+  - Auto-adopts unmarked R&S Studio/Tequila `OptiScaler.ini` and byte-identical managed DLLs while continuing to preserve foreign player-owned `dxgi.dll`.
+  - Stops exporting `LARP_OPTISCALER_XEFG=1` when runtime sync fails, surfaces exact warnings in `launcher.log` and Settings (`optiscaler_missing_runtimes`), includes `optiscaler` and `dlssg-to-xefg` in bulk install when enabled (while excluding `mfg`), logs the active `dxgi.dll` path in `rinphetamin-native.log`, and appends the `OptiScaler.log` tail to `support-bundle.txt`.
+- **DLSS 5 (`neural_rendering`) 12 GB VRAM & Ultrawide Budget Fixes (`neural.rs`, `frames.rs`, `process.rs`):**
+  - Adds realistic `nvngx_dlssnr.dll` model VRAM to `needs()` (~830 MiB at 3440×1440 instead of only ~57 MiB bridge textures).
+  - Switches eviction-spiral detection to `frames::latest()` (reacts immediately to 260–444 ms stalls masked by the 90-frame median), cuts spiral threshold from 15/10 frames down to **4 frames**, and adds a **60 s cooldown** (`EVICTION_COOLDOWN`).
+  - Tightens high-res (`≥3440×1440` / 4K) `stream_budget` caps for **12 GB** (`4608/512` → **`3584/256 MiB`**, freeing 1.28 GiB VRAM) and **8 GB** (`2600` → **`2048 MiB`**, preventing PCIe RAM spill slowdowns).
+- **Live 2-Way F10 ↔ Launcher Sync, 3-Choice Conflict Modal, Full VI i18n & Layout Fix (`main.ts`, `rinphetamin-ui.css`, `vi.ts`, `controls.ts`, `settings/mod.rs`, `panels/f1`):**
+  - Fixes narrow 1-column text wrapping in Settings rows via flex wrap and stacked wide segmented controls.
+  - Completes 220+ Vietnamese translations and clarifies `Preset PS5 Pro` (applied on `Series X`).
+  - Upgrades `OptGuardModal` to 3-choice conflict resolution (`path_tracing ↔ standalone_rtao`, `neural_rendering ↔ path_tracing`, `optiscalerXefg ↔ xemfgStandalone/useMfgUnlocker`) and syncs `settings.ini` live between Launcher and F10 every 500 ms.
+- **Accurate Telemetry Engine Detection (`telemetry.rs`):**
+  - Labels Classic fallback sessions (`larp_gpu::host` without `rinphetamin_pc::`) as `Classic (fallback)` even when startup fallback headers scroll out of the log tail.
+
 ## v1.2.0 (2026-12-30) — R&S Color Studio, 12-Tab Settings & Ctrl+K, Corona Fix, 5-Engine Neo-Graphite Matte UI, Auto-Sync Việt hóa v3.0.1 & Smart Warnings
 
 - **R&S Color Studio (Lightroom & DaVinci) + `NCG Trắng Sáng` + `yellow_filter` Fix (`color_studio.rs`, `color-studio.ts`, `main.ts`, `vi.ts`, `i18n_vi.rs`):**
