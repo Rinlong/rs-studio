@@ -671,6 +671,9 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             (iter.next().is_none() && update_shader_name(name)).then_some(clean)
         }
         ("scripts" | "licenses" | "docs", Some(_)) => Some(clean),
+        ("packages", Some(sub)) if sub.as_os_str() == "viethoa" && iter.next().is_some() => {
+            Some(clean)
+        }
         ("native", Some(_)) => crate::native::SHIPPED.contains(&trimmed).then_some(clean),
         _ => None,
     }
@@ -1679,6 +1682,14 @@ mod tests {
         ));
         assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
         assert!(!allowed_update_url("https://evil.example.com/vodka-win64.zip"));
+    }
+
+    #[test]
+    fn allowed_release_entry_permits_only_safe_viethoa_package_paths() {
+        assert!(allowed_release_entry("packages/viethoa/rinphetamin-VietHoa.dll").is_some());
+        assert!(allowed_release_entry("packages/viethoa/RSStudio-VietHoa/text/data.dtx").is_some());
+        assert!(allowed_release_entry("packages/other/evil.dll").is_none());
+        assert!(allowed_release_entry("packages/viethoa/../evil.dll").is_none());
     }
 
     /// Network: `cargo test -- --ignored github_release_is_usable`.

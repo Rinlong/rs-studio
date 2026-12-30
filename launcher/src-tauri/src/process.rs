@@ -1518,6 +1518,10 @@ struct RunReport {
     foreign_dxgi_mod: bool,
     /// True when Streamline reported Hardware-Accelerated GPU Scheduling (HAGS) disabled.
     hags_disabled: bool,
+    /// Game archive name when DirectStorage zlib decompression failed (e.g. `data.rpf`).
+    corrupt_rpf: Option<String>,
+    /// True when a third-party overlay injected samplers before R&S Studio and broke shader caching.
+    overlay_sampler_conflict: bool,
     /// Why the native game says it cannot start.
     cannot: Option<String>,
 }
@@ -1538,7 +1542,27 @@ struct Findings {
     mfg_unlocker_loaded: bool,
     foreign_dxgi_mod: bool,
     hags_disabled: bool,
+    corrupt_rpf: Option<String>,
+    overlay_sampler_conflict: bool,
     cannot: Option<String>,
+}
+
+/// Extracts the corrupted `.rpf` archive name from DirectStorage zlib decompression failures.
+fn extract_corrupt_rpf(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    if !(lower.contains("dstorage:") && lower.contains("request failed") && lower.contains("zlib")) {
+        return None;
+    }
+    if let Some(pos) = lower.find("archive=\"") {
+        let rest = &line[pos + "archive=\"".len()..];
+        if let Some(end) = rest.find('"') {
+            let name = rest[..end].trim();
+            if !name.is_empty() {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    Some("game archive (.rpf)".to_owned())
 }
 
 /// Distinguishes real Shader Model 6.6 / Enhanced Barriers failures from benign
@@ -1612,6 +1636,12 @@ impl Findings {
         {
             self.hags_disabled = true;
         }
+        if self.corrupt_rpf.is_none() {
+            self.corrupt_rpf = extract_corrupt_rpf(text);
+        }
+        self.overlay_sampler_conflict |= (lower.contains("pipelines are not kept")
+            || lower.contains("pipelines cannot be kept"))
+            && lower.contains("had samplers before");
         if self.panic.is_none()
             && let Some(at) = lower.find("panicked at ")
         {
@@ -1655,6 +1685,8 @@ impl Findings {
             mfg_unlocker_loaded: self.mfg_unlocker_loaded,
             foreign_dxgi_mod: self.foreign_dxgi_mod,
             hags_disabled: self.hags_disabled,
+            corrupt_rpf: self.corrupt_rpf,
+            overlay_sampler_conflict: self.overlay_sampler_conflict,
             cannot: self.cannot,
         }
     }
@@ -2468,6 +2500,14 @@ fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -
     }
     if let Some(panic) = &report.panic {
         return diagnose_panic(kind, report.exit.code(), panic);
+    }
+    if let Some(archive) = &report.corrupt_rpf {
+        return format!(
+            "Corrupted game archive ({archive}): DirectStorage zlib decompression failed (bad header or zeroed data). Re-copy {archive} from a clean backup of your game folder and try again."
+        );
+    }
+    if report.overlay_sampler_conflict {
+        return "Third-party overlay conflict (pipelines cannot be kept): Another overlay or hook (MSI Afterburner / RTSS, Discord Overlay, NVIDIA App Overlay, or ReShade) injected samplers before R&S Studio and broke shader caching. Close external overlays and restart.".into();
     }
     let mut tail = read_recent_crash_tail(root, data_dir);
     for line in &report.fault {
@@ -3832,5 +3872,22 @@ mod tests {
         cfg.launch.keep_mod_job_hooks = true;
         let forced = prepare_command(&cfg, root, Kind::Play).unwrap();
         assert_eq!(keep_env(&forced).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn diagnoses_corrupt_rpf_zlib_and_overlay_sampler_conflict() {
+        let mut f_rpf = Findings::default();
+        f_rpf.read(r#"ERROR dstorage: request failed: zlib error archive="data.rpf" offset=0x1200"#);
+        let r_rpf = f_rpf.report(ExitStatus::default());
+        assert_eq!(r_rpf.corrupt_rpf.as_deref(), Some("data.rpf"));
+        let msg_rpf = diagnose_exit(Kind::Play, &r_rpf, Path::new("."), Path::new("."));
+        assert!(msg_rpf.contains("data.rpf") && msg_rpf.contains("zlib"), "{msg_rpf}");
+
+        let mut f_ov = Findings::default();
+        f_ov.read("WARN pipelines are not kept: a layer had samplers before the game's");
+        let r_ov = f_ov.report(ExitStatus::default());
+        assert!(r_ov.overlay_sampler_conflict);
+        let msg_ov = diagnose_exit(Kind::Play, &r_ov, Path::new("."), Path::new("."));
+        assert!(msg_ov.contains("overlay") && msg_ov.contains("samplers"), "{msg_ov}");
     }
 }

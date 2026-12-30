@@ -1635,6 +1635,7 @@ pub(crate) fn apply_hardware_profile_with_display(
         full.insert("frame_warp".into(), "off".into());
     }
     let high_res = is_high_res_display(&config.launch.resolution, display);
+    let qhd_plus = is_1440p_or_higher(&config.launch.resolution, display);
     if tier == VramTier::Gb8 {
         if high_res {
             full.insert("texture_quality".into(), "medium".into());
@@ -1644,16 +1645,21 @@ pub(crate) fn apply_hardware_profile_with_display(
             ) {
                 full.insert("upscaler_mode".into(), "performance".into());
             }
-            if full.get("frame_generation").map(String::as_str) == Some("4x") {
-                full.insert("frame_generation".into(), "3x".into());
+            if matches!(full.get("frame_generation").map(String::as_str), Some("3x" | "4x")) {
+                full.insert("frame_generation".into(), "2x".into());
             }
-        } else if is_1440p_or_higher(&config.launch.resolution, display)
-            && matches!(
+            full.insert("upscaler_sharpening".into(), "0.3".into());
+        } else if qhd_plus {
+            if matches!(
                 full.get("upscaler_mode").map(String::as_str),
                 Some("native" | "ultra quality" | "quality")
-            )
-        {
-            full.insert("upscaler_mode".into(), "balanced".into());
+            ) {
+                full.insert("upscaler_mode".into(), "balanced".into());
+            }
+            if matches!(full.get("frame_generation").map(String::as_str), Some("3x" | "4x")) {
+                full.insert("frame_generation".into(), "2x".into());
+            }
+            full.insert("upscaler_sharpening".into(), "0.3".into());
         }
     } else if matches!(tier, VramTier::Gb10 | VramTier::Gb12)
         && high_res
@@ -1716,7 +1722,9 @@ pub(crate) fn apply_hardware_profile_with_display(
         }
         (VramTier::Gb8, p) => {
             config.launch.stream_budget = Some(if high_res {
-                2600
+                2200
+            } else if qhd_plus {
+                2400
             } else if p == "low" {
                 3072
             } else {
@@ -1942,6 +1950,13 @@ pub(crate) fn enforce_safe_title_settings_with_res(
     Ok(healed)
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AuditContext {
+    pub optiscaler_xefg: bool,
+    pub optiscaler_mult: u32,
+    pub ram_bytes: u64,
+}
+
 /// Evaluates current `settings.ini` values against the GPU tier and returns non-blocking
 /// warnings for heavy or experimental overrides. Never mutates `settings.ini`.
 pub(crate) fn audit_title_settings_warnings(
@@ -1949,6 +1964,24 @@ pub(crate) fn audit_title_settings_warnings(
     gpu: Option<&GpuPresetProfile>,
     resolution: &str,
     display: Option<(u32, u32)>,
+) -> Vec<SettingWarning> {
+    audit_title_settings_warnings_with_context(
+        existing,
+        gpu,
+        resolution,
+        display,
+        AuditContext::default(),
+    )
+}
+
+/// Evaluates current `settings.ini` values along with runtime launch context (OptiScaler
+/// multiplier, system RAM) and returns non-blocking warnings without mutating `settings.ini`.
+pub(crate) fn audit_title_settings_warnings_with_context(
+    existing: &Values,
+    gpu: Option<&GpuPresetProfile>,
+    resolution: &str,
+    display: Option<(u32, u32)>,
+    ctx: AuditContext,
 ) -> Vec<SettingWarning> {
     let mut out = Vec::new();
     let get = |k: &str| existing.get(k).map(|s| s.trim().to_ascii_lowercase());
@@ -1963,188 +1996,256 @@ pub(crate) fn audit_title_settings_warnings(
         });
     };
 
-    let Some(g) = gpu else {
-        return out;
-    };
-    let high_res = is_high_res_display(resolution, display);
-    let qhd_plus = is_1440p_or_higher(resolution, display);
-    let fhd_plus = is_1080p_or_higher(resolution, display);
-    let tier = VramTier::from_bytes(g.vram_bytes);
     let fg_val = get("frame_generation").unwrap_or_default();
     let fg_on = matches!(fg_val.as_str(), "2x" | "3x" | "4x");
     let fg_gen = get("frame_generator").unwrap_or_default();
+    let mut tier_for_ram = VramTier::Unknown;
 
-    if g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss(&g.name) && fg_gen == "dlss" && fg_on {
-        if nvidia_supports_sm86_int8(&g.name) {
-            push(
-                "frame_generator",
-                "dlss",
-                "xess",
-                "info",
-                "sm86_int8_fg",
-                "RTX 30 (Ampere): đang bật SM86 INT8 DLSS Frame Generation (dlssg_sm86.dll, thử nghiệm, tốn thêm VRAM). Nếu không ổn định hãy chuyển về XeSS FG.".into(),
-            );
-        } else if !nvidia_supports_dlss_fg(&g.name) {
-            push(
-                "frame_generator",
-                "dlss",
-                "xess",
-                "warn",
-                "turing_no_dlss_fg",
-                "RTX 20 (Turing) không có DLSS FG gốc lẫn SM86 INT8 FG — engine sẽ tự chuyển sang XeSS 2x.".into(),
-            );
+    if let Some(g) = gpu {
+        let high_res = is_high_res_display(resolution, display);
+        let qhd_plus = is_1440p_or_higher(resolution, display);
+        let fhd_plus = is_1080p_or_higher(resolution, display);
+        let tier = VramTier::from_bytes(g.vram_bytes);
+        tier_for_ram = tier;
+
+        if g.vendor_id == VENDOR_NVIDIA && nvidia_supports_dlss(&g.name) && fg_gen == "dlss" && fg_on {
+            if nvidia_supports_sm86_int8(&g.name) {
+                push(
+                    "frame_generator",
+                    "dlss",
+                    "xess",
+                    "info",
+                    "sm86_int8_fg",
+                    "RTX 30 (Ampere): đang bật SM86 INT8 DLSS Frame Generation (dlssg_sm86.dll, thử nghiệm, tốn thêm VRAM). Nếu không ổn định hãy chuyển về XeSS FG.".into(),
+                );
+            } else if !nvidia_supports_dlss_fg(&g.name) {
+                push(
+                    "frame_generator",
+                    "dlss",
+                    "xess",
+                    "warn",
+                    "turing_no_dlss_fg",
+                    "RTX 20 (Turing) không có DLSS FG gốc lẫn SM86 INT8 FG — engine sẽ tự chuyển sang XeSS 2x.".into(),
+                );
+            }
+        }
+
+        match tier {
+            VramTier::Gb4 => {
+                if let Some(tq) = get("texture_quality").filter(|v| matches!(v.as_str(), "medium" | "high" | "ultra")) {
+                    push("texture_quality", &tq, "low", "warn", "vram_4gb_textures", "GPU 4 GB: Texture trên mức Low rất dễ tràn VRAM gây tụt FPS hoặc mất mặt đường.".into());
+                }
+                if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
+                    push("texture_streaming_quality", &ts, "low", "warn", "vram_4gb_streaming", "GPU 4 GB: nên giữ Texture Streaming ở Low để tránh tràn bộ nhớ.".into());
+                }
+                if get("ray_reconstruction").as_deref() == Some("on") {
+                    push("ray_reconstruction", "on", "off", "warn", "vram_4gb_rr", "GPU 4 GB: bật Ray Reconstruction sẽ chiếm quá nhiều VRAM.".into());
+                }
+                if get("neural_rendering").as_deref() == Some("on") {
+                    push("neural_rendering", "on", "off", "warn", "vram_4gb_nr", "GPU 4 GB: DLSS 5 Neural Rendering có thể gây treo hoặc tụt còn vài FPS.".into());
+                }
+                if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
+                    push("path_tracing", &pt, "off", "warn", "vram_4gb_pt", "GPU 4 GB: Path Tracing rất nặng VRAM và GPU trên card 4 GB.".into());
+                }
+                if get("standalone_rtao").as_deref() == Some("on") {
+                    push("standalone_rtao", "on", "off", "warn", "vram_4gb_rtao", "GPU 4 GB: Standalone RTAO làm giảm mạnh FPS.".into());
+                }
+                if let Some(bvh) = get("bvh_quality").filter(|v| v != "low") {
+                    push("bvh_quality", &bvh, "low", "warn", "vram_4gb_bvh", "GPU 4 GB: BVH trên Low tiêu thụ nhiều VRAM cho cấu trúc tia.".into());
+                }
+                if let Some(up) = get("upscaler_mode") {
+                    let over = if fhd_plus {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced" | "performance")
+                    } else {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced")
+                    };
+                    if over {
+                        let rec = if fhd_plus { "ultra performance" } else { "performance" };
+                        push("upscaler_mode", &up, rec, "warn", "vram_4gb_upscale", format!("GPU 4 GB: mức upscale '{up}' vượt ngưỡng an toàn (khuyến nghị '{rec}')."));
+                    }
+                }
+            }
+            VramTier::Gb6 => {
+                if let Some(td) = get("texture_detail").filter(|v| matches!(v.as_str(), "full" | "default")) {
+                    push("texture_detail", &td, "1 level down", "warn", "vram_6gb_tex_detail", "GPU 6 GB: nên đặt Texture Detail ở '1 level down' để tránh lỗi mất texture/caro.".into());
+                }
+                if let Some(tq) = get("texture_quality").filter(|v| matches!(v.as_str(), "high" | "ultra")) {
+                    push("texture_quality", &tq, "medium", "warn", "vram_6gb_textures", "GPU 6 GB: Texture High/Ultra dễ tràn VRAM (khuyến nghị Medium).".into());
+                }
+                if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
+                    push("texture_streaming_quality", &ts, "low", "warn", "vram_6gb_streaming", "GPU 6 GB: nên để Texture Streaming ở Low.".into());
+                }
+                if get("ray_reconstruction").as_deref() == Some("on") {
+                    push("ray_reconstruction", "on", "off", "warn", "vram_6gb_rr", "GPU 6 GB: Ray Reconstruction chiếm nhiều VRAM và dễ tự tạm dừng.".into());
+                }
+                if get("neural_rendering").as_deref() == Some("on") {
+                    push("neural_rendering", "on", "off", "warn", "vram_6gb_nr", "GPU 6 GB: DLSS 5 Neural Rendering rất dễ đẩy VRAM ra RAM.".into());
+                }
+                if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
+                    push("path_tracing", &pt, "off", "warn", "vram_6gb_pt", "GPU 6 GB: Path Tracing rất nặng trên card 6 GB.".into());
+                }
+                if get("standalone_rtao").as_deref() == Some("on") {
+                    push("standalone_rtao", "on", "off", "warn", "vram_6gb_rtao", "GPU 6 GB: Standalone RTAO làm nặng GPU đáng kể.".into());
+                }
+                if let Some(bvh) = get("bvh_quality").filter(|v| v != "low") {
+                    push("bvh_quality", &bvh, "low", "warn", "vram_6gb_bvh", "GPU 6 GB: nên giữ BVH ở Low.".into());
+                }
+                if let Some(up) = get("upscaler_mode") {
+                    let over = if qhd_plus {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced" | "performance")
+                    } else {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality")
+                    };
+                    if over {
+                        let rec = if qhd_plus { "ultra performance" } else { "performance" };
+                        push("upscaler_mode", &up, rec, "warn", "vram_6gb_upscale", format!("GPU 6 GB: '{up}' có nguy cơ tràn VRAM (khuyến nghị '{rec}')."));
+                    }
+                }
+            }
+            VramTier::Gb8 => {
+                if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
+                    push("texture_streaming_quality", &ts, "low", "warn", "vram_8gb_streaming", "GPU 8 GB: nên giữ Texture Streaming ở Low.".into());
+                }
+                if let Some(bvh) = get("bvh_quality").filter(|v| matches!(v.as_str(), "high" | "ultra")) {
+                    push("bvh_quality", &bvh, "medium", "warn", "vram_8gb_bvh", "GPU 8 GB: BVH High/Ultra ăn nhiều VRAM (khuyến nghị Medium).".into());
+                }
+                if get("ray_reconstruction").as_deref() == Some("on") {
+                    push("ray_reconstruction", "on", "off", "warn", "vram_8gb_rr", "GPU 8 GB: Ray Reconstruction dễ gây thiếu VRAM.".into());
+                }
+                if get("neural_rendering").as_deref() == Some("on") {
+                    push("neural_rendering", "on", "off", "warn", "vram_8gb_nr", "GPU 8 GB: DLSS 5 Neural Rendering có thể tụt mạnh FPS khi hết VRAM.".into());
+                }
+                if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
+                    push("path_tracing", &pt, "off", "warn", "vram_8gb_pt", "GPU 8 GB: Path Tracing nặng VRAM và GPU (khuyến nghị Off).".into());
+                }
+                if get("standalone_rtao").as_deref() == Some("on") {
+                    push("standalone_rtao", "on", "off", "warn", "vram_8gb_rtao", "GPU 8 GB: Standalone RTAO làm nặng GPU.".into());
+                }
+                if high_res && fg_val == "4x" {
+                    push("frame_generation", "4x", "2x", "warn", "vram_8gb_fg4x", "GPU 8 GB ở ≥3440×1440: Frame Gen 4x tốn thêm bộ đệm khung hình, dễ tràn VRAM sang RAM và tụt 10–12 FPS trong nhà/nhiệm vụ (khuyến nghị 2x).".into());
+                } else if qhd_plus && matches!(fg_val.as_str(), "3x" | "4x") {
+                    push("frame_generation", &fg_val, "2x", "warn", "vram_8gb_fg3x_uw", "GPU 8 GB ở ≥2560×1080: Frame Gen 3x/4x tốn thêm bộ đệm khung hình, dễ đẩy VRAM sang RAM và tụt 10–12 FPS trong nhà/nhiệm vụ (khuyến nghị 2x).".into());
+                }
+                if let Some(up) = get("upscaler_mode") {
+                    let over = if high_res {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced")
+                    } else if qhd_plus {
+                        matches!(up.as_str(), "native" | "ultra quality" | "quality")
+                    } else {
+                        false
+                    };
+                    if over {
+                        let rec = if high_res { "performance" } else { "balanced" };
+                        push("upscaler_mode", &up, rec, "warn", "vram_8gb_upscale", format!("GPU 8 GB ở độ phân giải cao: '{up}' dễ tràn VRAM (khuyến nghị '{rec}')."));
+                    }
+                }
+            }
+            VramTier::Gb10 => {
+                if get("ray_reconstruction").as_deref() == Some("on") {
+                    push("ray_reconstruction", "on", "off", "warn", "vram_10gb_rr", "GPU 10 GB: Ray Reconstruction dễ gây áp lực VRAM ở độ phân giải cao.".into());
+                }
+                if get("neural_rendering").as_deref() == Some("on") {
+                    push("neural_rendering", "on", "off", "warn", "vram_10gb_nr", "GPU 10 GB: DLSS 5 Neural Rendering có thể bị đẩy ra RAM và tụt FPS.".into());
+                }
+                if get("path_tracing").as_deref() == Some("full") {
+                    push("path_tracing", "full", "lite", "warn", "vram_10gb_pt", "GPU 10 GB: Path Tracing Full ngốn mạnh VRAM/GPU (khuyến nghị Lite hoặc Off).".into());
+                }
+                if get("standalone_rtao").as_deref() == Some("on") {
+                    push("standalone_rtao", "on", "off", "warn", "vram_10gb_rtao", "GPU 10 GB: Standalone RTAO làm giảm mạnh FPS cơ sở.".into());
+                }
+                if high_res {
+                    if let Some(up) = get("upscaler_mode").filter(|v| matches!(v.as_str(), "native" | "ultra quality")) {
+                        push("upscaler_mode", &up, "quality", "warn", "vram_10gb_upscale", format!("GPU 10 GB ở ≥3440×1440: '{up}' rất dễ tràn VRAM (khuyến nghị 'quality')."));
+                    }
+                }
+            }
+            VramTier::Gb12 => {
+                if high_res {
+                    if let Some(up) = get("upscaler_mode").filter(|v| matches!(v.as_str(), "native" | "ultra quality")) {
+                        push("upscaler_mode", &up, "quality", "warn", "vram_12gb_upscale", format!("GPU 12 GB ở ≥3440×1440: '{up}' dễ tràn ngân sách 10 GiB DXGI và tụt còn 3–8 FPS (khuyến nghị 'quality')."));
+                    }
+                }
+                if get("path_tracing").as_deref() == Some("full") {
+                    push("path_tracing", "full", "off", "warn", "vram_12gb_pt", "GPU 12 GB: Path Tracing Full ở độ phân giải cao làm tăng mạnh tải GPU và áp lực bộ nhớ (khuyến nghị Lite hoặc Off).".into());
+                }
+                if get("standalone_rtao").as_deref() == Some("on") {
+                    let pt_active = matches!(get("path_tracing").as_deref(), Some("lite" | "full"));
+                    if pt_active {
+                        push("standalone_rtao", "on", "off", "info", "vram_12gb_rtao_paused", "Standalone RTAO đang tạm dừng tự động vì Path Tracing đang bật (không cộng dồn tải GPU/VRAM).".into());
+                    } else {
+                        push("standalone_rtao", "on", "off", "warn", "vram_12gb_rtao", "GPU 12 GB: Standalone RTAO cộng thêm tải lớn lên GPU khi chạy cùng Ray Tracing.".into());
+                    }
+                }
+                if get("neural_rendering").as_deref() == Some("on") {
+                    push("neural_rendering", "on", "off", "warn", "vram_12gb_nr", "GPU 12 GB: DLSS 5 Neural Rendering có thể tự tạm dừng hoặc tụt FPS khi budget VRAM dưới 10 GiB.".into());
+                }
+            }
+            VramTier::Gb16 | VramTier::Gb24Plus | VramTier::Unknown => {}
         }
     }
 
-    match tier {
-        VramTier::Gb4 => {
-            if let Some(tq) = get("texture_quality").filter(|v| matches!(v.as_str(), "medium" | "high" | "ultra")) {
-                push("texture_quality", &tq, "low", "warn", "vram_4gb_textures", "GPU 4 GB: Texture trên mức Low rất dễ tràn VRAM gây tụt FPS hoặc mất mặt đường.".into());
-            }
-            if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
-                push("texture_streaming_quality", &ts, "low", "warn", "vram_4gb_streaming", "GPU 4 GB: nên giữ Texture Streaming ở Low để tránh tràn bộ nhớ.".into());
-            }
-            if get("ray_reconstruction").as_deref() == Some("on") {
-                push("ray_reconstruction", "on", "off", "warn", "vram_4gb_rr", "GPU 4 GB: bật Ray Reconstruction sẽ chiếm quá nhiều VRAM.".into());
-            }
-            if get("neural_rendering").as_deref() == Some("on") {
-                push("neural_rendering", "on", "off", "warn", "vram_4gb_nr", "GPU 4 GB: DLSS 5 Neural Rendering có thể gây treo hoặc tụt còn vài FPS.".into());
-            }
-            if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
-                push("path_tracing", &pt, "off", "warn", "vram_4gb_pt", "GPU 4 GB: Path Tracing rất nặng VRAM và GPU trên card 4 GB.".into());
-            }
-            if get("standalone_rtao").as_deref() == Some("on") {
-                push("standalone_rtao", "on", "off", "warn", "vram_4gb_rtao", "GPU 4 GB: Standalone RTAO làm giảm mạnh FPS.".into());
-            }
-            if let Some(bvh) = get("bvh_quality").filter(|v| v != "low") {
-                push("bvh_quality", &bvh, "low", "warn", "vram_4gb_bvh", "GPU 4 GB: BVH trên Low tiêu thụ nhiều VRAM cho cấu trúc tia.".into());
-            }
-            if let Some(up) = get("upscaler_mode") {
-                let over = if fhd_plus {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced" | "performance")
-                } else {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced")
-                };
-                if over {
-                    let rec = if fhd_plus { "ultra performance" } else { "performance" };
-                    push("upscaler_mode", &up, rec, "warn", "vram_4gb_upscale", format!("GPU 4 GB: mức upscale '{up}' vượt ngưỡng an toàn (khuyến nghị '{rec}')."));
-                }
-            }
-        }
-        VramTier::Gb6 => {
-            if let Some(td) = get("texture_detail").filter(|v| matches!(v.as_str(), "full" | "default")) {
-                push("texture_detail", &td, "1 level down", "warn", "vram_6gb_tex_detail", "GPU 6 GB: nên đặt Texture Detail ở '1 level down' để tránh lỗi mất texture/caro.".into());
-            }
-            if let Some(tq) = get("texture_quality").filter(|v| matches!(v.as_str(), "high" | "ultra")) {
-                push("texture_quality", &tq, "medium", "warn", "vram_6gb_textures", "GPU 6 GB: Texture High/Ultra dễ tràn VRAM (khuyến nghị Medium).".into());
-            }
-            if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
-                push("texture_streaming_quality", &ts, "low", "warn", "vram_6gb_streaming", "GPU 6 GB: nên để Texture Streaming ở Low.".into());
-            }
-            if get("ray_reconstruction").as_deref() == Some("on") {
-                push("ray_reconstruction", "on", "off", "warn", "vram_6gb_rr", "GPU 6 GB: Ray Reconstruction chiếm nhiều VRAM và dễ tự tạm dừng.".into());
-            }
-            if get("neural_rendering").as_deref() == Some("on") {
-                push("neural_rendering", "on", "off", "warn", "vram_6gb_nr", "GPU 6 GB: DLSS 5 Neural Rendering rất dễ đẩy VRAM ra RAM.".into());
-            }
-            if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
-                push("path_tracing", &pt, "off", "warn", "vram_6gb_pt", "GPU 6 GB: Path Tracing rất nặng trên card 6 GB.".into());
-            }
-            if get("standalone_rtao").as_deref() == Some("on") {
-                push("standalone_rtao", "on", "off", "warn", "vram_6gb_rtao", "GPU 6 GB: Standalone RTAO làm nặng GPU đáng kể.".into());
-            }
-            if let Some(bvh) = get("bvh_quality").filter(|v| v != "low") {
-                push("bvh_quality", &bvh, "low", "warn", "vram_6gb_bvh", "GPU 6 GB: nên giữ BVH ở Low.".into());
-            }
-            if let Some(up) = get("upscaler_mode") {
-                let over = if qhd_plus {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced" | "performance")
-                } else {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality")
-                };
-                if over {
-                    let rec = if qhd_plus { "ultra performance" } else { "performance" };
-                    push("upscaler_mode", &up, rec, "warn", "vram_6gb_upscale", format!("GPU 6 GB: '{up}' có nguy cơ tràn VRAM (khuyến nghị '{rec}')."));
-                }
-            }
-        }
-        VramTier::Gb8 => {
-            if let Some(ts) = get("texture_streaming_quality").filter(|v| v != "low") {
-                push("texture_streaming_quality", &ts, "low", "warn", "vram_8gb_streaming", "GPU 8 GB: nên giữ Texture Streaming ở Low.".into());
-            }
-            if let Some(bvh) = get("bvh_quality").filter(|v| matches!(v.as_str(), "high" | "ultra")) {
-                push("bvh_quality", &bvh, "medium", "warn", "vram_8gb_bvh", "GPU 8 GB: BVH High/Ultra ăn nhiều VRAM (khuyến nghị Medium).".into());
-            }
-            if get("ray_reconstruction").as_deref() == Some("on") {
-                push("ray_reconstruction", "on", "off", "warn", "vram_8gb_rr", "GPU 8 GB: Ray Reconstruction dễ gây thiếu VRAM.".into());
-            }
-            if get("neural_rendering").as_deref() == Some("on") {
-                push("neural_rendering", "on", "off", "warn", "vram_8gb_nr", "GPU 8 GB: DLSS 5 Neural Rendering có thể tụt mạnh FPS khi hết VRAM.".into());
-            }
-            if let Some(pt) = get("path_tracing").filter(|v| !matches!(v.as_str(), "off" | "default")) {
-                push("path_tracing", &pt, "off", "warn", "vram_8gb_pt", "GPU 8 GB: Path Tracing nặng VRAM và GPU (khuyến nghị Off).".into());
-            }
-            if get("standalone_rtao").as_deref() == Some("on") {
-                push("standalone_rtao", "on", "off", "warn", "vram_8gb_rtao", "GPU 8 GB: Standalone RTAO làm nặng GPU.".into());
-            }
-            if high_res && fg_val == "4x" {
-                push("frame_generation", "4x", "3x", "warn", "vram_8gb_fg4x", "GPU 8 GB ở ≥3440×1440: FG 4x tốn thêm bộ đệm khung hình dễ tràn VRAM.".into());
-            }
-            if let Some(up) = get("upscaler_mode") {
-                let over = if high_res {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality" | "balanced")
-                } else if qhd_plus {
-                    matches!(up.as_str(), "native" | "ultra quality" | "quality")
-                } else {
-                    false
-                };
-                if over {
-                    let rec = if high_res { "performance" } else { "balanced" };
-                    push("upscaler_mode", &up, rec, "warn", "vram_8gb_upscale", format!("GPU 8 GB ở độ phân giải cao: '{up}' dễ tràn VRAM (khuyến nghị '{rec}')."));
-                }
-            }
-        }
-        VramTier::Gb10 => {
-            if get("ray_reconstruction").as_deref() == Some("on") {
-                push("ray_reconstruction", "on", "off", "warn", "vram_10gb_rr", "GPU 10 GB: Ray Reconstruction dễ gây áp lực VRAM ở độ phân giải cao.".into());
-            }
-            if get("neural_rendering").as_deref() == Some("on") {
-                push("neural_rendering", "on", "off", "warn", "vram_10gb_nr", "GPU 10 GB: DLSS 5 Neural Rendering có thể bị đẩy ra RAM và tụt FPS.".into());
-            }
-            if get("path_tracing").as_deref() == Some("full") {
-                push("path_tracing", "full", "lite", "warn", "vram_10gb_pt", "GPU 10 GB: Path Tracing Full ngốn mạnh VRAM/GPU (khuyến nghị Lite hoặc Off).".into());
-            }
-            if get("standalone_rtao").as_deref() == Some("on") {
-                push("standalone_rtao", "on", "off", "warn", "vram_10gb_rtao", "GPU 10 GB: Standalone RTAO làm giảm mạnh FPS cơ sở.".into());
-            }
-            if high_res {
-                if let Some(up) = get("upscaler_mode").filter(|v| matches!(v.as_str(), "native" | "ultra quality")) {
-                    push("upscaler_mode", &up, "quality", "warn", "vram_10gb_upscale", format!("GPU 10 GB ở ≥3440×1440: '{up}' rất dễ tràn VRAM (khuyến nghị 'quality')."));
-                }
-            }
-        }
-        VramTier::Gb12 => {
-            if high_res {
-                if let Some(up) = get("upscaler_mode").filter(|v| matches!(v.as_str(), "native" | "ultra quality")) {
-                    push("upscaler_mode", &up, "quality", "warn", "vram_12gb_upscale", format!("GPU 12 GB ở ≥3440×1440: '{up}' dễ tràn ngân sách 10 GiB DXGI và tụt còn 3–8 FPS (khuyến nghị 'quality')."));
-                }
-            }
-            if get("path_tracing").as_deref() == Some("full") {
-                push("path_tracing", "full", "off", "warn", "vram_12gb_pt", "GPU 12 GB: Path Tracing Full ở độ phân giải cao làm tăng mạnh tải GPU và áp lực bộ nhớ (khuyến nghị Lite hoặc Off).".into());
-            }
-            if get("standalone_rtao").as_deref() == Some("on") {
-                let pt_active = matches!(get("path_tracing").as_deref(), Some("lite" | "full"));
-                if pt_active {
-                    push("standalone_rtao", "on", "off", "info", "vram_12gb_rtao_paused", "Standalone RTAO đang tạm dừng tự động vì Path Tracing đang bật (không cộng dồn tải GPU/VRAM).".into());
-                } else {
-                    push("standalone_rtao", "on", "off", "warn", "vram_12gb_rtao", "GPU 12 GB: Standalone RTAO cộng thêm tải lớn lên GPU khi chạy cùng Ray Tracing.".into());
-                }
-            }
-            if get("neural_rendering").as_deref() == Some("on") {
-                push("neural_rendering", "on", "off", "warn", "vram_12gb_nr", "GPU 12 GB: DLSS 5 Neural Rendering có thể tự tạm dừng hoặc tụt FPS khi budget VRAM dưới 10 GiB.".into());
-            }
-        }
-        VramTier::Gb16 | VramTier::Gb24Plus | VramTier::Unknown => {}
+    // Cross-tier non-blocking warnings for latency, heavy combos, RAM spill, and color tint.
+    let opti_high = ctx.optiscaler_xefg && ctx.optiscaler_mult >= 3;
+    if opti_high {
+        let cur = format!("{}x", ctx.optiscaler_mult);
+        push(
+            "optiscalerXefgMultiplier",
+            &cur,
+            "2x",
+            "warn",
+            "optiscaler_high_mult_latency",
+            format!("OptiScaler XeFG {}x làm tăng mạnh độ trễ chuột (ms) và dễ nhòe vật thể xa khi FPS gốc thấp (khuyến nghị 2x để mượt và nhạy).", ctx.optiscaler_mult),
+        );
+    }
+    let pt_val = get("path_tracing").unwrap_or_default();
+    if pt_val == "full" && (matches!(fg_val.as_str(), "3x" | "4x") || opti_high) {
+        push(
+            "path_tracing",
+            "full",
+            "lite",
+            "warn",
+            "pt_full_high_fg_latency",
+            "Path Tracing Full kết hợp Frame Gen 3x+ làm giảm FPS gốc và đẩy độ trễ đầu vào lên ~90–150 ms (khuyến nghị PT Lite/Off hoặc FG 2x để phản hồi nhanh hơn).".into(),
+        );
+    }
+    if get("neural_rendering").as_deref() == Some("on") && matches!(pt_val.as_str(), "lite" | "full") {
+        push(
+            "neural_rendering",
+            "on",
+            "off",
+            "warn",
+            "nr_plus_pt_heavy",
+            "Bật đồng thời DLSS 5 Neural Rendering và Path Tracing ngốn rất nặng GPU/VRAM (dễ tụt FPS gốc và gây giật khựng).".into(),
+        );
+    }
+    if ctx.ram_bytes > 0
+        && ctx.ram_bytes <= (17u64 << 30)
+        && matches!(tier_for_ram, VramTier::Gb4 | VramTier::Gb6 | VramTier::Gb8)
+        && matches!(fg_val.as_str(), "3x" | "4x")
+    {
+        push(
+            "frame_generation",
+            &fg_val,
+            "2x",
+            "warn",
+            "ram_16gb_vram_spill",
+            "Máy ≤16 GB RAM + GPU ≤8 GB VRAM: bật FG 3x/4x dễ tràn sang bộ nhớ chia sẻ gây giật mạnh khi tải khu vực mới (khuyến nghị 2x).".into(),
+        );
+    }
+    if get("color_preset").is_some_and(|p| !p.is_empty() && p != "default")
+        && get("yellow_filter")
+            .and_then(|v| v.trim_end_matches('%').parse::<u32>().ok())
+            .is_some_and(|pct| pct >= 50)
+    {
+        let cur = existing.get("yellow_filter").map(String::as_str).unwrap_or("100%");
+        push(
+            "yellow_filter",
+            cur,
+            "0%",
+            "info",
+            "yellow_filter_overrides_preset",
+            "Ám vàng gốc của game đang ở mức cao — hãy kéo về 0% nếu muốn màu trắng sáng chuẩn NCG/NVE.".into(),
+        );
     }
     out
 }
@@ -3234,10 +3335,11 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(uw_cfg.launch.stream_budget, Some(2600));
+        assert_eq!(uw_cfg.launch.stream_budget, Some(2200));
         assert_eq!(uw_vals["texture_quality"], "medium");
         assert_eq!(uw_vals["upscaler_mode"], "performance");
         assert_eq!(uw_vals["frame_generation"], "2x");
+        assert_eq!(uw_vals["upscaler_sharpening"], "0.3");
 
         let mut auto_uw_cfg = crate::config::Config::default();
         auto_uw_cfg.launch.resolution = DEFAULT.into();
@@ -3249,10 +3351,14 @@ mod tests {
             Some((3440, 1440)),
         )
         .unwrap();
-        assert_eq!(auto_uw_cfg.launch.stream_budget, Some(2600));
+        assert_eq!(auto_uw_cfg.launch.stream_budget, Some(2200));
         assert_eq!(auto_uw_vals["texture_quality"], "medium");
         assert_eq!(auto_uw_vals["upscaler_mode"], "performance");
-        assert_ne!(auto_uw_vals["frame_generation"], "4x");
+        assert!(
+            matches!(auto_uw_vals["frame_generation"].as_str(), "off" | "2x"),
+            "expected off or 2x on 8GB auto ultrawide ps5_pro, got {}",
+            auto_uw_vals["frame_generation"]
+        );
 
         let mut cfg_2560 = crate::config::Config::default();
         cfg_2560.launch.resolution = "2560x1080".into();
@@ -3264,6 +3370,13 @@ mod tests {
             Some((3440, 1440)),
         )
         .unwrap();
+        assert_eq!(cfg_2560.launch.stream_budget, Some(2400));
+        assert!(
+            matches!(vals_2560["frame_generation"].as_str(), "off" | "2x"),
+            "expected off or 2x on 8GB 2560x1080 medium, got {}",
+            vals_2560["frame_generation"]
+        );
+        assert_eq!(vals_2560["upscaler_sharpening"], "0.3");
         assert_eq!(vals_2560["texture_quality"], "high");
 
         atomic_write(&path(temp.path()), "texture_quality = high\r\nupscaler_mode = quality\r\nframe_generation = 4x\r\n".as_bytes()).unwrap();
@@ -3344,5 +3457,48 @@ mod tests {
         assert_eq!(reloaded.get("path_tracing").map(String::as_str), Some("full"));
         assert_eq!(reloaded.get("standalone_rtao").map(String::as_str), Some("on"));
         assert_eq!(reloaded.get("sharper_textures").map(String::as_str), Some("on"));
+    }
+
+    #[test]
+    fn audit_context_emits_non_blocking_latency_uw_ram_and_yellow_filter_warnings() {
+        let gpu_8g = make_gpu(VENDOR_NVIDIA, 8 << 30, "NVIDIA GeForce RTX 5060");
+        let vals = Values::from([
+            ("frame_generation".into(), "3x".into()),
+            ("path_tracing".into(), "full".into()),
+            ("neural_rendering".into(), "on".into()),
+            ("color_preset".into(), "nve_crystal".into()),
+            ("yellow_filter".into(), "95%".into()),
+        ]);
+        let ctx = AuditContext {
+            optiscaler_xefg: true,
+            optiscaler_mult: 6,
+            ram_bytes: 16u64 << 30,
+        };
+        let warns = audit_title_settings_warnings_with_context(
+            &vals,
+            Some(&gpu_8g),
+            "2560x1080",
+            None,
+            ctx,
+        );
+        for expected in [
+            "vram_8gb_fg3x_uw",
+            "optiscaler_high_mult_latency",
+            "pt_full_high_fg_latency",
+            "nr_plus_pt_heavy",
+            "ram_16gb_vram_spill",
+            "yellow_filter_overrides_preset",
+        ] {
+            assert!(
+                warns.iter().any(|w| w.code == expected),
+                "missing warning {expected} in {warns:?}"
+            );
+        }
+        // Cross-tier warnings still fire even without GPU detection.
+        let no_gpu = audit_title_settings_warnings_with_context(&vals, None, "1920x1080", None, ctx);
+        assert!(no_gpu.iter().any(|w| w.code == "optiscaler_high_mult_latency"));
+        assert!(no_gpu.iter().any(|w| w.code == "pt_full_high_fg_latency"));
+        assert!(no_gpu.iter().any(|w| w.code == "nr_plus_pt_heavy"));
+        assert!(no_gpu.iter().any(|w| w.code == "yellow_filter_overrides_preset"));
     }
 }

@@ -1074,5 +1074,12 @@ export default {
   "try Series S profile to cut VRAM usage": "thử hồ sơ Series S để giảm mức dùng VRAM",
   "unknown date": "không rõ ngày",
   "will be created on edit": "sẽ được tạo khi chỉnh sửa",
+  "Yellow filter": "Ám vàng gốc của game (0% = trắng sáng · 100% = mặc định)",
+  "Controls the game's vanilla warm yellow-green tint: 0% removes yellow tint completely (clean white), 100% keeps full original yellow tint. (1.0.2.1)": "Độ ám vàng gốc của game: kéo về 0% để khử ám vàng hoàn toàn (trắng sáng như NCG/VODKA), 100% là màu vàng gốc.",
+  "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)": "Độ ám vàng gốc của game: kéo về 0% để khử ám vàng hoàn toàn (trắng sáng như NCG/VODKA), 100% là màu vàng gốc.",
+  "Update available": "Có bản mới",
+  "Update VietHoa": "Cập nhật Việt hóa",
+  "Updating VietHoa…": "Đang cập nhật Việt hóa…",
+  "VietHoa updated": "Đã cập nhật Việt hóa",
   "Tiếng Việt": "Tiếng Việt",
 }

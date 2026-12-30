@@ -19,10 +19,11 @@ use crate::{Reply, config::Config, process, reply};
 
 pub const DLL_NAME: &str = "rinphetamin-VietHoa.dll";
 pub const PACK_DIR_NAME: &str = "RSStudio-VietHoa";
-pub const VERSION_LABEL: &str = "v3.0";
+pub const VERSION_LABEL: &str = "v3.0.1";
+const VERSION_MARKER_FILE: &str = ".rs-viethoa-version";
 pub const KNOWN_STRING_COUNT: u64 = 579_495;
 const VIETHOA_BUNDLE_URL: &str =
-    "https://github.com/Rinlong/rs-studio/releases/download/v1.1.0-viethoa/RSStudio-VietHoa-v3.0.zip";
+    "https://github.com/Rinlong/rs-studio/releases/download/v1.2.0-viethoa/RSStudio-VietHoa-v3.0.zip";
 const VIETHOA_BUNDLE_SHA256: &str =
     "805f6673db0cfa9b4e6d695b4b5219b333f5311389565e42f1c7302c77a5c57f";
 const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
@@ -35,6 +36,8 @@ pub struct VietHoaStatus {
     pub installed: bool,
     pub dll_enabled: bool,
     pub repair: bool,
+    pub update_available: bool,
+    pub installed_version: String,
     pub reason: String,
     pub session_state: &'static str,
     pub alternate: bool,
@@ -45,6 +48,13 @@ pub struct VietHoaStatus {
     pub has_font: bool,
     pub string_count: u64,
     pub version_label: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VietHoaSyncResult {
+    pub updated: bool,
+    pub status: VietHoaStatus,
 }
 
 fn find_package_dir(root: &Path) -> Option<PathBuf> {
@@ -148,7 +158,7 @@ fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
 
 fn download_and_extract_bundle(root: &Path) -> Result<PathBuf> {
     let client = Client::builder()
-        .user_agent("RS-Studio-Launcher/1.1.0")
+        .user_agent("RS-Studio-Launcher/1.2.0")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(180))
         .build()
@@ -292,6 +302,25 @@ fn runtime_root(config: &Config) -> Result<PathBuf> {
     anyhow::bail!("Select rinphetamin.exe first")
 }
 
+fn read_installed_version(pack: &Path) -> Option<String> {
+    fs::read_to_string(pack.join(VERSION_MARKER_FILE))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn is_complete_nonempty_pack(loader: &Path, pack: &Path) -> bool {
+    let dll_ok = fs::metadata(loader.join(DLL_NAME))
+        .is_ok_and(|m| m.is_file() && m.len() > 0);
+    if !dll_ok {
+        return false;
+    }
+    let assets_ok = ASSETS.iter().all(|&(name, _, _)| {
+        fs::metadata(pack.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+    });
+    assets_ok && count_pack_assets(pack) == (3, true)
+}
+
 pub fn status_for(root: &Path) -> VietHoaStatus {
     let mods = root.join("mods");
     let disabled = mods.join("disabled");
@@ -299,33 +328,78 @@ pub fn status_for(root: &Path) -> VietHoaStatus {
     let off = disabled.join(DLL_NAME).is_file();
     let custom = std::env::var_os("LARP_VIETHOA_DIR").filter(|v| !v.is_empty());
     let pack = custom.as_ref().map(|v| root.join(v)).unwrap_or_else(|| mods.join(PACK_DIR_NAME));
-    let (dtx_count,has_font) = count_pack_assets(&pack);
+    let (dtx_count, has_font) = count_pack_assets(&pack);
     let present = dll_enabled || off || pack.is_dir();
-    let verdict = if dll_enabled && off { Err(anyhow!("Duplicate enabled and disabled DLL")) }
-        else if present { validate_set(if dll_enabled { &mods } else { &disabled }, &pack, false) }
-        else { Err(anyhow!("Not installed")) };
+    let loader_dir = if dll_enabled { &mods } else { &disabled };
+    let dup_enabled_disabled = dll_enabled && off;
+    let primary_ok = present && !dup_enabled_disabled && validate_set(loader_dir, &pack, true).is_ok();
+    let verdict = if dup_enabled_disabled {
+        Err(anyhow!("Duplicate enabled and disabled DLL"))
+    } else if present {
+        validate_set(loader_dir, &pack, false)
+    } else {
+        Err(anyhow!("Not installed"))
+    };
     let installed = verdict.is_ok();
-    let external = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(|v|root.join(v));
-    let dirs = [Some(mods.clone()),Some(root.join("native/mods")),external.clone()];
-    let alternate = dirs.iter().flatten().any(|p|p.join("cnf_viethoa.asi").is_file())
-        || ["plugins","native/plugins"].iter().any(|p|root.join(p).join("cnf_viethoa.asi").is_file());
+    let outdated_complete = present
+        && !dup_enabled_disabled
+        && !primary_ok
+        && is_complete_nonempty_pack(loader_dir, &pack);
+    let update_available = outdated_complete;
+    let repair = present && !installed && !update_available;
+    let installed_version = if primary_ok {
+        read_installed_version(&pack).unwrap_or_else(|| VERSION_LABEL.into())
+    } else if update_available {
+        read_installed_version(&pack).unwrap_or_else(|| {
+            if installed { "v3.0".into() } else { "bản cũ".into() }
+        })
+    } else {
+        String::new()
+    };
+    let external = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(|v| root.join(v));
+    let dirs = [Some(mods.clone()), Some(root.join("native/mods")), external.clone()];
+    let alternate = dirs.iter().flatten().any(|p| p.join("cnf_viethoa.asi").is_file())
+        || ["plugins", "native/plugins"].iter().any(|p| root.join(p).join("cnf_viethoa.asi").is_file());
     let native_mods = root.join("native/mods");
     let dup_native_dll = native_mods.join(DLL_NAME).is_file()
         && !same_file::is_same_file(&native_mods, &mods).unwrap_or(false);
-    let reason = if let Err(err) = verdict { err.to_string() }
-        else if !dll_enabled { "DLL disabled".into() }
-        else if dup_native_dll { "Duplicate VietHoa DLL in native/mods".into() }
-        else if dirs.iter().flatten().any(|p|larp_modman::is_all_off(p)) || larp_modman::env_off() { "All mods disabled".into() }
-        else if std::env::var("LARP_VIETHOA").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(),"0"|"off")) { "LARP_VIETHOA disabled".into() }
-        else if external.is_some_and(|p| p.join(DLL_NAME).is_file() && !same_file::is_same_file(p,&mods).unwrap_or(false)) { "LARP_MODS_DIR overrides DLL".into() }
-        else {String::new()};
+    let reason = if dup_enabled_disabled {
+        "Duplicate enabled and disabled DLL".into()
+    } else if update_available && !installed {
+        format!("Có bản Việt hóa mới ({VERSION_LABEL})")
+    } else if let Err(err) = verdict {
+        err.to_string()
+    } else if !dll_enabled {
+        "DLL disabled".into()
+    } else if dup_native_dll {
+        "Duplicate VietHoa DLL in native/mods".into()
+    } else if dirs.iter().flatten().any(|p| larp_modman::is_all_off(p)) || larp_modman::env_off() {
+        "All mods disabled".into()
+    } else if std::env::var("LARP_VIETHOA").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off")) {
+        "LARP_VIETHOA disabled".into()
+    } else if external.is_some_and(|p| p.join(DLL_NAME).is_file() && !same_file::is_same_file(p, &mods).unwrap_or(false)) {
+        "LARP_MODS_DIR overrides DLL".into()
+    } else {
+        String::new()
+    };
     let enabled = installed && dll_enabled && reason.is_empty();
     VietHoaStatus {
-        package_available: !installed && find_package_dir(root).is_some(),
-        installed, enabled, dll_enabled, repair: present && !installed, reason, alternate,
+        package_available: (!installed || update_available) && find_package_dir(root).is_some(),
+        installed,
+        enabled,
+        dll_enabled,
+        repair,
+        update_available,
+        installed_version,
+        reason,
+        alternate,
         session_state: crate::session::localization(root),
-        dll_name:DLL_NAME, pack_dir:pack.display().to_string(), dtx_count,has_font,
-        string_count:KNOWN_STRING_COUNT,version_label:VERSION_LABEL,
+        dll_name: DLL_NAME,
+        pack_dir: pack.display().to_string(),
+        dtx_count,
+        has_font,
+        string_count: KNOWN_STRING_COUNT,
+        version_label: VERSION_LABEL,
     }
 }
 
@@ -376,8 +450,15 @@ fn replace_set(mods: &Path, staged: &Path, finish: impl FnOnce() -> Result<()>) 
 }
 
 pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
-    let _lock = INSTALL.lock().map_err(|_|anyhow!("VietHoa installer busy"))?;
-    ensure!(!std::env::var_os("LARP_VIETHOA_DIR").is_some_and(|v| !v.is_empty()), "Custom LARP_VIETHOA_DIR active. Check the selected pack first.");
+    install_into_inner(root, false)
+}
+
+fn install_into_inner(root: &Path, preserve_disabled: bool) -> Result<VietHoaStatus> {
+    let _lock = INSTALL.lock().map_err(|_| anyhow!("VietHoa installer busy"))?;
+    ensure!(
+        !std::env::var_os("LARP_VIETHOA_DIR").is_some_and(|v| !v.is_empty()),
+        "Custom LARP_VIETHOA_DIR active. Check the selected pack first."
+    );
     let mods = root.join("mods");
     if let Some(game_dir) = larp_modman::game_folder_of(&mods) {
         bail!(
@@ -389,7 +470,7 @@ pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
         Some(existing) => existing,
         None => download_and_extract_bundle(root).map_err(|e| {
             anyhow!(
-                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v1.1.0-viethoa)."
+                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v1.2.0-viethoa)."
             )
         })?,
     };
@@ -397,19 +478,44 @@ pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
 
     let temp = tempfile::tempdir_in(&mods)?;
     let stage = temp.path();
-    fs::copy(pkg.join(DLL_NAME),stage.join(DLL_NAME))?;
-    for &(file,_,_) in ASSETS {
+    fs::copy(pkg.join(DLL_NAME), stage.join(DLL_NAME))?;
+    for &(file, _, _) in ASSETS {
         let dst = stage.join(PACK_DIR_NAME).join(file);
         fs::create_dir_all(dst.parent().unwrap())?;
-        fs::copy(pkg.join(PACK_DIR_NAME).join(file),dst)?;
+        fs::copy(pkg.join(PACK_DIR_NAME).join(file), dst)?;
     }
+    fs::write(stage.join(PACK_DIR_NAME).join(VERSION_MARKER_FILE), VERSION_LABEL)?;
     validate_set(stage, &stage.join(PACK_DIR_NAME), true)?;
-    replace_set(&mods,stage,|| {
-        larp_modman::set_position(&mods,DLL_NAME,1)?;
-        ensure!(larp_modman::list(&mods)?.iter().find(|m|m.enabled).is_some_and(|m|m.name.eq_ignore_ascii_case(DLL_NAME)), "Could not set VietHoa load order");
+    replace_set(&mods, stage, || {
+        larp_modman::set_position(&mods, DLL_NAME, 1)?;
+        ensure!(
+            larp_modman::list(&mods)?
+                .iter()
+                .find(|m| m.enabled)
+                .is_some_and(|m| m.name.eq_ignore_ascii_case(DLL_NAME)),
+            "Could not set VietHoa load order"
+        );
+        if preserve_disabled {
+            larp_modman::set_enabled(&mods, DLL_NAME, false)?;
+        }
         Ok(())
     })?;
     Ok(status_for(root))
+}
+
+/// Automatically updates an already-installed outdated VietHoa pack without installing
+/// for users who opted out or overriding a custom `LARP_VIETHOA_DIR`.
+pub fn sync_if_outdated_in(root: &Path) -> Result<VietHoaSyncResult> {
+    if std::env::var_os("LARP_VIETHOA_DIR").is_some_and(|v| !v.is_empty()) {
+        return Ok(VietHoaSyncResult { updated: false, status: status_for(root) });
+    }
+    let st = status_for(root);
+    if !st.update_available || larp_modman::game_folder_of(&root.join("mods")).is_some() {
+        return Ok(VietHoaSyncResult { updated: false, status: st });
+    }
+    let was_disabled = !st.dll_enabled && root.join("mods/disabled").join(DLL_NAME).is_file();
+    let updated = install_into_inner(root, was_disabled)?;
+    Ok(VietHoaSyncResult { updated: true, status: updated })
 }
 
 pub fn toggle_in(root: &Path, enabled: bool) -> Result<VietHoaStatus> {
@@ -444,6 +550,15 @@ pub fn viethoa_status(config: Config) -> Reply<VietHoaStatus> {
 pub async fn install_viethoa(config: Config) -> Reply<VietHoaStatus> {
     tauri::async_runtime::spawn_blocking(move || {
         reply(runtime_root(&config).and_then(|root| install_into(&root)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn sync_viethoa_if_outdated(config: Config) -> Reply<VietHoaSyncResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        reply(runtime_root(&config).and_then(|root| sync_if_outdated_in(&root)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -583,5 +698,38 @@ mod tests {
         // Failed extract leaves stale viethoa.previous intact until validation passes.
         assert!(extract_verified_bundle(&zip_path, &dst).is_err());
         assert!(stale_prev.is_dir());
+    }
+
+    #[test]
+    fn outdated_complete_pack_reports_update_available_not_corrupted_and_sync_skips_uninstalled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+
+        // When not installed, auto-sync must do nothing.
+        let r_empty = sync_if_outdated_in(root).unwrap();
+        assert!(!r_empty.updated && !r_empty.status.installed && !r_empty.status.update_available);
+
+        // When all 4 assets + DLL exist and are non-empty with old hashes, mark as updateAvailable (not repair/corrupted).
+        let mods = root.join("mods");
+        let pack = mods.join(PACK_DIR_NAME);
+        fs::create_dir_all(pack.join("text")).unwrap();
+        fs::create_dir_all(pack.join("movies")).unwrap();
+        fs::write(mods.join(DLL_NAME), b"old-dll").unwrap();
+        for &(asset, _, _) in ASSETS {
+            fs::write(pack.join(asset), b"old-asset").unwrap();
+        }
+        fs::write(pack.join(VERSION_MARKER_FILE), "v2.2").unwrap();
+        let st = status_for(root);
+        assert!(st.update_available, "{st:?}");
+        assert!(!st.repair, "{st:?}");
+        assert_eq!(st.installed_version, "v2.2");
+        assert!(st.reason.contains(VERSION_LABEL), "{}", st.reason);
+
+        // Missing file reverts to repair (not updateAvailable) and auto-sync skips it.
+        fs::remove_file(pack.join(ASSETS[3].0)).unwrap();
+        let st_broken = status_for(root);
+        assert!(!st_broken.update_available && st_broken.repair);
+        let r_broken = sync_if_outdated_in(root).unwrap();
+        assert!(!r_broken.updated);
     }
 }

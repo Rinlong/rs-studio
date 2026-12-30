@@ -72,8 +72,42 @@ export const DEFAULT_COLOR_STUDIO: ColorStudioProfile = {
   wipe: 0.0,
 }
 
+const NCG_CLEAN_PROFILE: ColorStudioProfile = {
+  enabled: true,
+  preset: 'ncg_clean',
+  strength: 1.0,
+  exposureEv: 0.06,
+  contrast: 0.08,
+  highlights: -0.05,
+  shadows: 0.06,
+  whites: 0.05,
+  blacks: -0.02,
+  temp: -0.16,
+  tint: -0.03,
+  vibrance: 0.10,
+  saturation: 0.04,
+  skinProtect: 0.70,
+  lift: [0, 0, 0],
+  gamma: [0, 0, 0],
+  gain: [1, 1, 1],
+  splitShadow: [0.5, 0.5, 0.5],
+  splitShadowStrength: 0.0,
+  splitHighlight: [0.5, 0.5, 0.5],
+  splitHighlightStrength: 0.0,
+  splitBalance: 0.0,
+  pivot: 0.18,
+  toe: 0.0,
+  shoulder: 0.0,
+  clarity: 0.0,
+  halation: 0.0,
+  vignette: 0.0,
+  filmGrain: 0.0,
+  wipe: 0.0,
+}
+
 const CURATED: { id: string; name: string; desc: string; swatch: string }[] = [
   { id: 'default', name: 'Mặc định game', desc: 'Giữ nguyên màu gốc', swatch: 'linear-gradient(135deg, #27272a 0%, #52525b 50%, #a1a1aa 100%)' },
+  { id: 'ncg_clean', name: 'NCG Trắng Sáng', desc: 'Khử ám vàng 0%, trắng trong tự nhiên kiểu VODKA', swatch: 'linear-gradient(135deg, #1b2838 0%, #7da4bd 50%, #f4f7fa 100%)' },
   { id: 'natural', name: 'Natural', desc: 'Trong trẻo, cân bằng trắng', swatch: 'linear-gradient(135deg, #263849 0%, #5c8a7a 52%, #e6dfc8 100%)' },
   { id: 'photoreal_vip', name: 'Photoreal', desc: 'Điện ảnh, giữ màu da', swatch: 'linear-gradient(135deg, #161922 0%, #6b7280 48%, #f5cfa0 100%)' },
   { id: 'vice_sunset', name: 'Vice Sunset', desc: 'Hồng ấm & xanh hoàng hôn', swatch: 'linear-gradient(135deg, #262030 0%, #d9667a 52%, #e5b869 100%)' },
@@ -250,7 +284,7 @@ export function createColorStudio(host: ColorStudioHost) {
 
         <div class="cs-section">
           <div class="cs-section-head">
-            <h4 class="cs-section-title">10 Bộ màu gốc (Shader tích hợp 0 tụt FPS)</h4>
+            <h4 class="cs-section-title">11 Bộ màu gốc (Shader tích hợp 0 tụt FPS)</h4>
             <div class="cs-save-row">
               <input type="text" class="cs-save-input" id="cs-preset-name" placeholder="Tên preset mới…" maxlength="48">
               <button type="button" class="btn sm primary" data-cs-action="save-preset">Lưu Preset</button>
@@ -258,14 +292,18 @@ export function createColorStudio(host: ColorStudioHost) {
           </div>
           <div class="cs-presets-grid">
             ${CURATED.map(
-              c => `
-                <button type="button" class="cs-preset-card${curPreset === c.id ? ' is-active' : ''}" data-color-preset="${c.id}" aria-pressed="${curPreset === c.id}">
+              c => {
+                const ncgActive = profile.enabled && profile.preset === 'ncg_clean'
+                const isActive = c.id === 'ncg_clean' ? ncgActive : (!ncgActive && curPreset === c.id)
+                return `
+                <button type="button" class="cs-preset-card${isActive ? ' is-active' : ''}" data-color-preset="${c.id}" aria-pressed="${isActive}">
                   <span class="cs-preset-swatch" style="background:${c.swatch}"></span>
                   <span class="cs-preset-meta">
                     <span class="cs-preset-name">${esc(c.name)}</span>
                     <span class="cs-preset-desc">${esc(c.desc)}</span>
                   </span>
-                </button>`,
+                </button>`
+              },
             ).join('')}
           </div>
           ${
@@ -520,5 +558,24 @@ export function createColorStudio(host: ColorStudioHost) {
     })
   }
 
-  return { render, wire, resetCache: () => { loadedFor = '' } }
+  function applyQuickPreset(presetId: string): void {
+    if (presetId === 'ncg_clean') {
+      profile = structuredClone(NCG_CLEAN_PROFILE)
+    } else if (presetId === 'default') {
+      profile.enabled = false
+      profile.preset = 'default'
+    } else {
+      profile.preset = presetId
+    }
+    scheduleSave()
+    host.onRedraw()
+  }
+
+  return {
+    render,
+    wire,
+    applyQuickPreset,
+    isNcgCleanActive: () => profile.enabled && profile.preset === 'ncg_clean',
+    resetCache: () => { loadedFor = '' },
+  }
 }

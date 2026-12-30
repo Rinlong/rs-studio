@@ -211,9 +211,73 @@ fn latest_launcher_session_start(lines: &[&str]) -> usize {
         .rposition(|l| {
             l.contains("[launcher] Play")
                 || l.contains("Launching ")
-                || l.contains("=== ")
+                || l.trim_start().starts_with("=== ")
         })
         .unwrap_or(0)
+}
+
+/// Filters `crashes.log` blocks (`unix time <secs>, ...`) so stale crashes from earlier
+/// sessions are never bundled into a newer clean session report.
+pub fn filter_crashes_since(raw: &str, min_unix_secs: u64) -> Option<String> {
+    let mut kept: Vec<String> = Vec::new();
+    let mut current_ts: Option<u64> = None;
+    let mut current_block: Vec<&str> = Vec::new();
+
+    let flush = |ts: Option<u64>, block: &mut Vec<&str>, out: &mut Vec<String>| {
+        if !block.is_empty() && ts.is_some_and(|t| t >= min_unix_secs) {
+            out.push(block.join("\n"));
+        }
+        block.clear();
+    };
+
+    for line in raw.lines() {
+        if let Some(rest) = line.trim_start().strip_prefix("unix time ") {
+            flush(current_ts, &mut current_block, &mut kept);
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            current_ts = digits.parse::<u64>().ok();
+        }
+        if current_ts.is_some() {
+            current_block.push(line);
+        }
+    }
+    flush(current_ts, &mut current_block, &mut kept);
+    if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join("\n"))
+    }
+}
+
+fn infer_session_start_unix(frame_raw: Option<&str>, native_log_path: &Path, failed: bool) -> Option<u64> {
+    if let Some(raw) = frame_raw {
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(tok) = trimmed.split_whitespace().next()
+                && let Ok(ms) = tok.parse::<u64>()
+            {
+                let secs = ms / 1000;
+                if secs >= 1_600_000_000 {
+                    return Some(secs.saturating_sub(30));
+                }
+            }
+        }
+    }
+    if let Ok(meta) = fs::metadata(native_log_path)
+        && let Ok(t) = meta.created().or_else(|_| meta.modified())
+        && let Ok(dur) = t.duration_since(UNIX_EPOCH)
+    {
+        return Some(dur.as_secs().saturating_sub(30));
+    }
+    if failed {
+        return SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs().saturating_sub(600));
+    }
+    None
 }
 
 /// Preserves both the startup/fallback header (first 150 lines) and the exit tail
@@ -351,8 +415,19 @@ fn build_diagnostic_zip(
         .map(|s| anonymizer.clean(&s));
 
     let crash_path = config.paths.data_dir.join("7952987A").join("crashes.log");
-    let crash_excerpt = read_tail_bytes(&crash_path, 1 << 20)
-        .map(|s| anonymizer.clean(&tail_lines_of(&s, MAX_CRASH_TAIL)));
+    let session_start_ts = infer_session_start_unix(
+        frame_raw.as_deref(),
+        &logs_dir.join("rinphetamin-native.log"),
+        failed,
+    );
+    let crash_excerpt = read_tail_bytes(&crash_path, 1 << 20).and_then(|s| {
+        let filtered = match session_start_ts {
+            Some(min_ts) => filter_crashes_since(&s, min_ts)?,
+            None if !failed => return None,
+            None => s,
+        };
+        Some(anonymizer.clean(&tail_lines_of(&filtered, MAX_CRASH_TAIL)))
+    });
 
     let launcher_raw = read_tail_bytes(&logs_dir.join("launcher.log"), 4 << 20);
     let launcher_excerpt = launcher_raw
@@ -904,5 +979,27 @@ mod tests {
         assert!(preview.files.iter().any(|f| f == "session-status.txt"));
         assert!(preview.files.iter().any(|f| f == "launcher-session.log"));
         assert!(!preview.session_status.contains("SecretPerson"));
+    }
+
+    #[test]
+    fn filter_crashes_since_drops_stale_entries_and_engine_detect_ignores_inline_markers() {
+        let crashes = concat!(
+            "unix time 1798430291, process 100\n",
+            "larp: host GPU failure: old crash 0x887A002B\n",
+            "unix time 1798625000, process 200\n",
+            "larp: host GPU failure: current crash 0x887A0006\n",
+        );
+        let filtered = filter_crashes_since(crashes, 1798624000).expect("should keep current");
+        assert!(!filtered.contains("old crash"));
+        assert!(filtered.contains("current crash 0x887A0006"));
+        assert!(filter_crashes_since(crashes, 1798630000).is_none());
+
+        let log = concat!(
+            "[launcher] Play\n",
+            "[stdout] engine         native: not used: missing dxil\n",
+            "   backtrace === inline separator\n",
+            "[stdout] running game\n",
+        );
+        assert_eq!(detect_actual_engine(crate::config::ENGINE_NATIVE, Some(log)), "Classic (fallback)");
     }
 }

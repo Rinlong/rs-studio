@@ -2369,6 +2369,7 @@ fn lookup_label(lang: OverlayLang, key: &str) -> Option<&'static str> {
             ("Weather", "Thời tiết"),
             ("Wheel weapon switch", "Lăn chuột đổi vũ khí"),
             ("Window mode", "Chế độ cửa sổ"),
+            ("Yellow filter", "Ám vàng gốc (0% = trắng sáng)"),
         ],
         OverlayLang::ZhCn => &[
             ("Aim and speed vignette", "瞄准与高速移动暗角"),

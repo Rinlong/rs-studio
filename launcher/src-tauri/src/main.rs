@@ -285,6 +285,9 @@ fn audit_settings_warnings(
     state: State<'_, Launcher>,
     data_dir: PathBuf,
     resolution: String,
+    optiscaler_xefg: Option<bool>,
+    optiscaler_mult: Option<u32>,
+    ram_bytes: Option<u64>,
 ) -> Reply<Vec<settings::SettingWarning>> {
     let _lock = state.settings_io.lock().unwrap();
     reply((|| {
@@ -292,11 +295,16 @@ fn audit_settings_warnings(
         let existing = settings::load(&dir)?;
         let gpu = settings::detect_gpu();
         let display = hardware::primary_display();
-        Ok(settings::audit_title_settings_warnings(
+        Ok(settings::audit_title_settings_warnings_with_context(
             &existing,
             gpu.as_ref(),
             &resolution,
             display,
+            settings::AuditContext {
+                optiscaler_xefg: optiscaler_xefg.unwrap_or(false),
+                optiscaler_mult: optiscaler_mult.unwrap_or(2),
+                ram_bytes: ram_bytes.unwrap_or(0),
+            },
         ))
     })())
 }
@@ -1152,6 +1160,7 @@ fn main() {
             trophies::list_trophies,
             viethoa::viethoa_status,
             viethoa::install_viethoa,
+            viethoa::sync_viethoa_if_outdated,
             viethoa::toggle_viethoa,
             viethoa::remove_viethoa,
             menyoo::menyoo_status,

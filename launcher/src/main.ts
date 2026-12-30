@@ -121,6 +121,7 @@ import type {
   UpdateProgress,
   Values,
   VietHoaStatus,
+  VietHoaSyncResult,
   VodkaImportOptions,
   VodkaImportReport as BaseImportReport,
   VodkaProfilePreview,
@@ -313,6 +314,7 @@ function renderGameConflictBanner(): string {
 let lastProxyUndoId: string | undefined
 let vietHoaStatus: VietHoaStatus | undefined
 let vietHoaBusy = false
+let vietHoaAutoSynced = false
 let menyooStatus: MenyooStatus | undefined
 let menyooBusy = false
 let activeProfileId: string | undefined
@@ -2446,6 +2448,9 @@ async function refreshSettingsWarnings(): Promise<void> {
     const list = await invoke<SettingWarning[]>('audit_settings_warnings', {
       dataDir: config.paths.dataDir,
       resolution: config.launch.resolution || '1920x1080',
+      optiscalerXefg: Boolean(config.launch.optiscalerXefg),
+      optiscalerMult: Number(config.launch.optiscalerXefgMultiplier ?? 2),
+      ramBytes: Number(hardware?.ramBytes ?? 0),
     })
     if (req !== settingsWarnReq) return
     settingWarnings = Array.isArray(list) ? list : []
@@ -2560,6 +2565,7 @@ function renderHardwareProfilesCard(): string {
 }
 
 function vietHoaLabel(vh?: VietHoaStatus): string {
+  if (vh?.updateAvailable) return `VietHoa · Có bản mới ${vh.versionLabel}`
   if (vh?.repair) return 'VietHoa · Repair'
   if (!vh?.installed) return 'Install VietHoa'
   if (!vh.enabled) return 'VietHoa: Off'
@@ -2573,7 +2579,17 @@ function renderVietHoaCard(): string {
   let sub = `Community Vietnamese pack · ${countText} lines with unified Jason & Lucia pronouns.`
   let actions = ''
   if (vh) {
-    if (vh.repair) {
+    if (vh.updateAvailable) {
+      const fromVer = vh.installedVersion ? `${vh.installedVersion} → ${vh.versionLabel}` : vh.reason
+      pill = `<span class="readiness-pill"><span class="dot live"></span><span>${vietHoaBusy ? 'Đang cập nhật…' : 'Có bản mới'}</span></span>`
+      sub = `${fromVer} · ${vh.dtxCount} DTX + font`
+      actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Updating VietHoa…' : 'Update VietHoa'}</span></button>`
+      if (vh.installed) {
+        actions += `
+        <button type="button" class="btn sm" data-action="viethoa-toggle"${vietHoaBusy || (vh.dllEnabled && !vh.enabled) ? ' disabled' : ''}>${vh.dllEnabled ? 'Disable' : 'Enable'}</button>
+        <button type="button" class="btn sm ghost" data-action="viethoa-remove"${vietHoaBusy ? ' disabled' : ''}>Remove</button>`
+      }
+    } else if (vh.repair) {
       pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Repair needed</span></span>'
       sub = vh.reason
       actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>Repair VietHoa</button>`
@@ -2638,11 +2654,35 @@ function updateTopVietHoaPill(): void {
   }
 }
 
+async function autoSyncVietHoaOnce(): Promise<void> {
+  if (vietHoaAutoSynced || vietHoaBusy || !vietHoaStatus?.updateAvailable) return
+  vietHoaAutoSynced = true
+  vietHoaBusy = true
+  if (tab === 'Play' || tab === 'Mods') renderPane()
+  try {
+    const res = await invoke<VietHoaSyncResult>('sync_viethoa_if_outdated', { config })
+    vietHoaStatus = res.status
+    updateTopVietHoaPill()
+    if (res.updated) {
+      await refreshMods()
+      setNotice(`Đã tự động cập nhật Việt hóa lên ${res.status.versionLabel}.`)
+    }
+  } catch {
+    // Silent offline fallback: user still sees the manual "Update VietHoa" button.
+  } finally {
+    vietHoaBusy = false
+    if (tab === 'Play' || tab === 'Mods') renderPane()
+  }
+}
+
 async function refreshVietHoa(): Promise<void> {
   try {
     vietHoaStatus = await invoke<VietHoaStatus>('viethoa_status', { config })
     updateTopVietHoaPill()
     if (tab === 'Play' || tab === 'Mods') renderPane()
+    if (vietHoaStatus?.updateAvailable && !vietHoaAutoSynced) {
+      void autoSyncVietHoaOnce()
+    }
   } catch {
     vietHoaStatus = undefined
     updateTopVietHoaPill()
@@ -2844,6 +2884,7 @@ async function removeMenyoo(): Promise<void> {
 
 const COLOR_PRESETS: { id: string; name: string; desc: string; swatch: string; vip?: boolean }[] = [
   { id: 'default', name: 'Mặc định game', desc: 'Tắt ReShade · giữ nguyên màu gốc', swatch: 'linear-gradient(135deg, #272b35 0%, #525969 50%, #98a2b3 100%)' },
+  { id: 'ncg_clean', name: 'NCG Trắng Sáng', desc: 'Khử ám vàng 0%, trắng trong tự nhiên kiểu VODKA', swatch: 'linear-gradient(135deg, #1b2838 0%, #7da4bd 50%, #f4f7fa 100%)', vip: true },
   { id: 'natural', name: 'Natural', desc: 'Cân bằng trắng tự nhiên, trong trẻo', swatch: 'linear-gradient(135deg, #263849 0%, #5c8a7a 52%, #e6dfc8 100%)' },
   { id: 'photoreal_vip', name: 'Photoreal VIP', desc: 'Tương phản điện ảnh, màu da chuẩn', swatch: 'linear-gradient(135deg, #161922 0%, #6b7280 48%, #f5cfa0 100%)', vip: true },
   { id: 'vice_sunset', name: 'Vice Sunset', desc: 'Hoàng hôn Vice City hồng – xanh ngọc', swatch: 'linear-gradient(135deg, #1b1742 0%, #ff5fa2 52%, #38bdf8 100%)', vip: true },
@@ -2861,8 +2902,9 @@ function renderColorPresetSection(): string {
   const strRaw = settingValue('color_preset_strength')
   const curStr = !strRaw || strRaw === 'default' ? '100%' : strRaw
   const strengths = ['25%', '50%', '75%', '100%', '125%']
+  const ncgActive = colorStudio.isNcgCleanActive()
   const cards = COLOR_PRESETS.map(p => {
-    const active = cur === p.id
+    const active = p.id === 'ncg_clean' ? ncgActive : (!ncgActive && cur === p.id)
     return `
       <button type="button" class="rs-color-card${active ? ' is-active' : ''}" data-color-preset="${p.id}" aria-pressed="${active}">
         <span class="rs-color-swatch" style="background:${p.swatch}"></span>
@@ -4577,12 +4619,34 @@ function renderAbout(): string {
       </div>`
 }
 
+function applyColorPresetSelection(presetId: string): void {
+  if (presetId === 'ncg_clean') {
+    saveTitleSetting('color_preset', 'nve_crystal', 'Color Preset')
+    saveTitleSetting('yellow_filter', '0%', 'Yellow filter')
+    colorStudio.applyQuickPreset('ncg_clean')
+    setNotice('Đã bật NCG Trắng Sáng + tự đưa Ám vàng gốc về 0%.')
+  } else if (presetId === 'nve_crystal' || presetId === 'natural') {
+    saveTitleSetting('color_preset', presetId, 'Color Preset')
+    saveTitleSetting('yellow_filter', '0%', 'Yellow filter')
+    colorStudio.applyQuickPreset(presetId)
+    setNotice('Đã áp dụng bộ màu + tự đưa Ám vàng gốc về 0% để tránh ám vàng.')
+  } else if (presetId === 'default') {
+    saveTitleSetting('color_preset', 'default', 'Color Preset')
+    saveTitleSetting('yellow_filter', 'default', 'Yellow filter')
+    colorStudio.applyQuickPreset('default')
+  } else {
+    saveTitleSetting('color_preset', presetId, 'Color Preset')
+    colorStudio.applyQuickPreset(presetId)
+  }
+  if (tab === 'Settings' && settingsTab === 'color') drawSettingsTabContent()
+  void refreshSettingsWarnings()
+}
+
 const colorStudio = createColorStudio({
   dataDir: () => config.paths.dataDir,
   activePreset: () => settingValue('color_preset') || 'default',
   onPresetSelected: preset => {
-    saveTitleSetting('color_preset', preset, 'Color Preset')
-    if (tab === 'Settings' && settingsTab === 'color') drawSettingsTabContent()
+    applyColorPresetSelection(preset)
   },
   onNotice: (msg, isError) => setNotice(msg, isError),
   onRedraw: () => {
@@ -6435,6 +6499,9 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
     if (cb) cb.checked = config.launch.keepModJobHooks
   }
   if (key === 'engine') void refreshMfgStatus()
+  if (key === 'optiscalerXefg' || key === 'optiscalerXefgMultiplier' || key === 'resolution') {
+    void refreshSettingsWarnings()
+  }
 
   if (!optGuardSilent && prevValue !== value) {
     const warning = evaluateLaunchDowngrade(key, prevValue, value, label)
@@ -9169,8 +9236,7 @@ function wireEvents(): void {
         saveTitleSetting('frame_rate', button.dataset.easyFps, 'FPS Cap')
         updateEasyHome()
       } else if (button.dataset.colorPreset) {
-        saveTitleSetting('color_preset', button.dataset.colorPreset, 'Color Preset')
-        drawSettingsTabContent()
+        applyColorPresetSelection(button.dataset.colorPreset)
       } else if (button.dataset.colorStrength) {
         saveTitleSetting('color_preset_strength', button.dataset.colorStrength, 'Color Preset Strength')
         drawSettingsTabContent()
@@ -9993,6 +10059,7 @@ async function detectHardware(): Promise<void> {
   }
   const meta = el('topbar-meta')
   if (meta && tab === 'Play') meta.textContent = getTopbarSubtitle()
+  void refreshSettingsWarnings()
   void maybeAutoInitializeProfile()
 }
 

@@ -1367,7 +1367,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "yellow_filter",
         page: Page::Picture,
         label: "Yellow filter",
-        about: "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
+        about: "Controls the game's vanilla warm yellow-green tint: 0% removes yellow tint completely (clean white), 100% keeps full original yellow tint. (1.0.2.1)",
         target: Target::ColorFilter,
         choices: PERCENT,
         when: When::Now,

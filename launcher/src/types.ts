@@ -112,6 +112,8 @@ export interface LogReportPreview {
 export interface VietHoaStatus {
   dllEnabled: boolean
   repair: boolean
+  updateAvailable: boolean
+  installedVersion: string
   reason: string
   sessionState: 'unknown' | 'error' | 'missing' | 'confirmed' | 'disabled' | 'partial' | 'ambiguous'
   alternate: boolean
@@ -124,6 +126,11 @@ export interface VietHoaStatus {
   hasFont: boolean
   stringCount: number
   versionLabel: string
+}
+
+export interface VietHoaSyncResult {
+  updated: boolean
+  status: VietHoaStatus
 }
 
 export interface MenyooStatus {
