@@ -47,6 +47,8 @@ pub struct MenyooStatus {
     pub dll_enabled: bool,
     pub repair: bool,
     pub legacy_dxgi: bool,
+    pub foreign_dxgi: bool,
+    pub foreign_dxgi_path: Option<String>,
     pub reason: String,
     pub enabled: bool,
     pub dll_name: &'static str,
@@ -133,15 +135,20 @@ fn validate_set(loader: &Path, stuff: &Path) -> Result<()> {
     Ok(())
 }
 
+/// True ONLY when `mods\dxgi.dll` matches a verified Menyoo DX12 SHA-256.
+/// Never treats an unknown `dxgi.dll` as Menyoo merely because `menyooStuff/` exists.
 fn is_legacy_menyoo_dxgi(mods: &Path) -> bool {
     let legacy = mods.join(LEGACY_DLL_NAME);
-    if !legacy.is_file() {
-        return false;
+    legacy.is_file() && digest(&legacy).is_ok_and(|h| h == MENYOO_DLL_SHA256)
+}
+
+fn foreign_dxgi_path(mods: &Path) -> Option<PathBuf> {
+    let path = mods.join(LEGACY_DLL_NAME);
+    if path.is_file() && !digest(&path).is_ok_and(|h| h == MENYOO_DLL_SHA256) {
+        Some(path)
+    } else {
+        None
     }
-    if digest(&legacy).is_ok_and(|h| h == MENYOO_DLL_SHA256) {
-        return true;
-    }
-    mods.join(STUFF_DIR_NAME).is_dir()
 }
 
 fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
@@ -334,6 +341,8 @@ pub fn status_for(root: &Path) -> MenyooStatus {
     let dll_enabled = mods.join(DLL_NAME).is_file();
     let off = disabled.join(DLL_NAME).is_file();
     let legacy_dxgi = is_legacy_menyoo_dxgi(&mods);
+    let foreign_dxgi_file = foreign_dxgi_path(&mods);
+    let foreign_dxgi = foreign_dxgi_file.is_some();
     let stuff = mods.join(STUFF_DIR_NAME);
     let card_count = count_cards(&stuff);
     let has_vi_lang = stuff.join("languages").join("vi-VN.json").is_file();
@@ -355,13 +364,15 @@ pub fn status_for(root: &Path) -> MenyooStatus {
     } else if !dll_enabled {
         "DLL disabled".into()
     } else if legacy_dxgi {
-        "Legacy mods\\dxgi.dll also present — click Repair to clean up".into()
+        "Legacy Menyoo mods\\dxgi.dll also present — click Repair to clean up".into()
+    } else if let Some(ref fp) = foreign_dxgi_file {
+        format!("Unrecognized {} detected — kept untouched (may conflict with Streamline/DLSS-G)", fp.display())
     } else if dirs.iter().any(|p| larp_modman::is_all_off(p)) || larp_modman::env_off() {
         "All mods disabled".into()
     } else {
         String::new()
     };
-    let enabled = installed && dll_enabled && !legacy_dxgi && reason.is_empty();
+    let enabled = installed && dll_enabled && !legacy_dxgi && (reason.is_empty() || foreign_dxgi);
     MenyooStatus {
         package_available: !installed && find_package_dir(root).is_some(),
         installed,
@@ -369,6 +380,8 @@ pub fn status_for(root: &Path) -> MenyooStatus {
         dll_enabled,
         repair: present && (!installed || legacy_dxgi),
         legacy_dxgi,
+        foreign_dxgi,
+        foreign_dxgi_path: foreign_dxgi_file.map(|p| p.display().to_string()),
         reason,
         dll_name: DLL_NAME,
         stuff_dir: stuff.display().to_string(),
@@ -623,14 +636,57 @@ mod tests {
     fn status_detects_missing_and_legacy_dxgi() {
         let dir = tempfile::tempdir().unwrap();
         let st = status_for(dir.path());
-        assert!(!st.installed && !st.enabled && !st.legacy_dxgi);
+        assert!(!st.installed && !st.enabled && !st.legacy_dxgi && !st.foreign_dxgi);
 
+        // Unknown-hash dxgi.dll beside menyooStuff/ MUST NOT be classified as legacy Menyoo.
         let mods = dir.path().join("mods");
         fs::create_dir_all(mods.join(STUFF_DIR_NAME)).unwrap();
-        fs::write(mods.join(LEGACY_DLL_NAME), b"legacy-dxgi").unwrap();
+        fs::write(mods.join(LEGACY_DLL_NAME), b"foreign-reshade-dxgi").unwrap();
         let st2 = status_for(dir.path());
-        assert!(!st2.installed && st2.legacy_dxgi && st2.repair);
-        assert!(st2.reason.contains("dxgi.dll"));
+        assert!(!st2.installed && !st2.legacy_dxgi && st2.foreign_dxgi);
+        assert!(st2.foreign_dxgi_path.as_deref().is_some_and(|p| p.contains("dxgi.dll")));
+    }
+
+    #[test]
+    fn foreign_dxgi_standalone_is_untouched_and_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join(LEGACY_DLL_NAME), b"other-mod-dxgi").unwrap();
+        let st = status_for(dir.path());
+        assert!(!st.legacy_dxgi && st.foreign_dxgi && !st.repair);
+        assert!(mods.join(LEGACY_DLL_NAME).is_file());
+    }
+
+    #[test]
+    fn replace_set_preserves_foreign_dxgi_and_rolls_back_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        let staged = dir.path().join("staged");
+        fs::create_dir_all(mods.join(STUFF_DIR_NAME)).unwrap();
+        fs::create_dir_all(staged.join(STUFF_DIR_NAME)).unwrap();
+        fs::write(mods.join(LEGACY_DLL_NAME), b"other-mod-dxgi").unwrap();
+        fs::write(mods.join(larp_modman::ORDER_FILE), "VietHoa.dll\n").unwrap();
+        fs::write(mods.join(STUFF_DIR_NAME).join("keep.txt"), b"old").unwrap();
+        fs::write(staged.join(DLL_NAME), b"new-dll").unwrap();
+        fs::write(staged.join(STUFF_DIR_NAME).join("keep.txt"), b"new").unwrap();
+
+        let err = replace_set(&mods, &staged, is_legacy_menyoo_dxgi(&mods), || bail!("simulated failure"));
+        assert!(err.is_err());
+        assert_eq!(fs::read(mods.join(LEGACY_DLL_NAME)).unwrap(), b"other-mod-dxgi");
+        assert_eq!(fs::read_to_string(mods.join(larp_modman::ORDER_FILE)).unwrap(), "VietHoa.dll\n");
+        assert_eq!(fs::read(mods.join(STUFF_DIR_NAME).join("keep.txt")).unwrap(), b"old");
+        assert!(!mods.join(DLL_NAME).exists());
+    }
+
+    #[test]
+    fn legacy_dxgi_hash_check_rejects_non_matching_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir_all(mods.join(STUFF_DIR_NAME)).unwrap();
+        fs::write(mods.join(LEGACY_DLL_NAME), b"not-menyoo").unwrap();
+        assert!(!is_legacy_menyoo_dxgi(&mods));
+        assert!(foreign_dxgi_path(&mods).is_some());
     }
 
     #[test]

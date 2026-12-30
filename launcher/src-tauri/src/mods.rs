@@ -1300,6 +1300,30 @@ fn rewrite_relocated_config(
     Ok(())
 }
 
+/// Returns `true` if `dir` has ANY marker of a real or partial game installation
+/// (or cannot be read safely). Never isolate `game_scarlett_master.exe` when true.
+fn has_sibling_game_markers(dir: &Path) -> bool {
+    const MARKERS: &[&str] = &["appdata0.rpf", "shaders.rpf", "data/ttdb", "update", "x64"];
+    if MARKERS.iter().any(|m| dir.join(m).exists()) {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        // Unreadable directory: err on the safe side and treat as potential game dir.
+        return true;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("rpf"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn diagnose_game_folder_conflict_for(
     runtime_root: &Path,
     configured_game_dir: &Path,
@@ -1314,6 +1338,7 @@ pub fn diagnose_game_folder_conflict_for(
     };
     let status = crate::pcsetup::game_folder(&conflict_dir);
     if matches!(status, crate::pcsetup::GameFolder::Lacks(_))
+        && !has_sibling_game_markers(&conflict_dir)
         && game_c.as_ref().is_none_or(|g| g != &conflict_c)
     {
         let isolated = conflict_dir
@@ -1322,7 +1347,7 @@ pub fn diagnose_game_folder_conflict_for(
         return Some(GameFolderConflictInfo {
             kind: GameFolderConflictKind::StrayExeInAncestor,
             summary: format!(
-                "Phát hiện file {} rơi lẻ ở {} (không phải bộ game đầy đủ). Bấm tự động sửa để cách ly vào {}.",
+                "Phát hiện file {} rơi lẻ ở {} (không có tệp game đi kèm). Bấm tự động sửa để cách ly an toàn vào {} (có thể hoàn tác).",
                 larp_modman::GAME_EXE,
                 conflict_dir.display(),
                 isolated.display()
@@ -1371,13 +1396,13 @@ pub fn execute_game_folder_autofix_for(
         .context("No game folder conflict detected")?;
     match info.kind {
         GameFolderConflictKind::StrayExeInAncestor => {
-            // Hard safety invariant: NEVER move `game_scarlett_master.exe` out of a real/whole game folder.
+            // Hard safety invariant: NEVER move `game_scarlett_master.exe` out of a real or partial game folder.
             ensure!(
                 matches!(
                     crate::pcsetup::game_folder(&info.conflict_dir),
                     crate::pcsetup::GameFolder::Lacks(_)
-                ),
-                "Refusing to isolate {} from a complete game folder ({})",
+                ) && !has_sibling_game_markers(&info.conflict_dir),
+                "Refusing to isolate {} from a real or partial game folder ({})",
                 larp_modman::GAME_EXE,
                 info.conflict_dir.display()
             );
@@ -1393,13 +1418,23 @@ pub fn execute_game_folder_autofix_for(
                 ensure!(n == fs::metadata(&src)?.len(), "Incomplete copy while isolating stray exe");
                 fs::remove_file(&src)?;
             }
+            // Write reversible undo manifest beside the isolated file.
+            let manifest = iso_dir.join("undo.json");
+            let _ = fs::write(
+                &manifest,
+                serde_json::json!({
+                    "original": src.display().to_string(),
+                    "isolated": dst.display().to_string(),
+                })
+                .to_string(),
+            );
             Ok(AutoFixConflictReport {
                 kind: info.kind,
                 relaunch_required: false,
                 new_dir: None,
                 isolated_file: Some(dst.clone()),
                 files_copied: 1,
-                summary: format!("Đã cách ly file rác {} vào {}.", larp_modman::GAME_EXE, dst.display()),
+                summary: format!("Đã cách ly file rác {} vào {} (có undo.json để khôi phục).", larp_modman::GAME_EXE, dst.display()),
             })
         }
         GameFolderConflictKind::LauncherInsideGameFolder
@@ -2545,8 +2580,27 @@ pub(crate) mod tests {
         let report = execute_game_folder_autofix_for(&rt, &rt, &cfg, None, false).unwrap();
         assert!(!report.relaunch_required);
         assert!(!parent.join(larp_modman::GAME_EXE).exists());
-        assert!(report.isolated_file.unwrap().is_file());
+        let iso = report.isolated_file.unwrap();
+        assert!(iso.is_file());
+        assert!(iso.parent().unwrap().join("undo.json").is_file());
         assert!(diagnose_game_folder_conflict_for(&rt, &cfg.paths.game_dir).is_none());
+    }
+
+    #[test]
+    fn autofix_partial_game_dir_never_isolates_exe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let partial = tmp.path().join("PartialGTA6");
+        let rt = partial.join("rs-studio-win64");
+        fs::create_dir_all(&rt).unwrap();
+        fs::write(partial.join(larp_modman::GAME_EXE), b"GAME").unwrap();
+        fs::write(partial.join("appdata0.rpf"), b"RPF").unwrap(); // missing ttdb_graphics.ttpf
+        let mut cfg = Config::initial(&rt);
+        cfg.paths.larp_exe = rt.join("rinphetamin.exe");
+        cfg.paths.game_dir = tmp.path().join("other-game");
+
+        let diag = diagnose_game_folder_conflict_for(&rt, &cfg.paths.game_dir).unwrap();
+        assert_eq!(diag.kind, GameFolderConflictKind::LauncherInsideGameFolder);
+        assert!(partial.join(larp_modman::GAME_EXE).is_file());
     }
 
     #[test]

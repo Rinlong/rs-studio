@@ -79,13 +79,15 @@ fn decode_bytes(enc: &[u8], mask: &[u8; 8]) -> Option<String> {
         .filter(|s| s.starts_with("https://"))
 }
 
-/// Resolves the developer report endpoint: runtime `RS_TELEMETRY_WEBHOOK` override first,
-/// then compile-time encoded release endpoint.
+/// Resolves the developer report endpoint: runtime `RS_TELEMETRY_PROXY_URL` first,
+/// then runtime `RS_TELEMETRY_WEBHOOK`, then compile-time encoded release endpoint.
 pub fn configured_endpoint() -> Option<String> {
-    if let Ok(raw) = std::env::var("RS_TELEMETRY_WEBHOOK") {
-        let trimmed = raw.trim();
-        if trimmed.starts_with("https://") {
-            return Some(trimmed.to_owned());
+    for var in ["RS_TELEMETRY_PROXY_URL", "RS_TELEMETRY_WEBHOOK"] {
+        if let Ok(raw) = std::env::var(var) {
+            let trimmed = raw.trim();
+            if trimmed.starts_with("https://") {
+                return Some(trimmed.to_owned());
+            }
         }
     }
     decode_bytes(TELEMETRY_ENDPOINT_ENC, &TELEMETRY_MASK)

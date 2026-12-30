@@ -1894,6 +1894,7 @@ fn comment_only(line: &str) -> Option<String> {
 
 fn rewrite(text: &str, changes: &Values) -> Result<String> {
     let defs: HashMap<_, _> = SETTINGS.iter().filter(|def| !def.ini_only()).map(|def| (def.key, def)).collect();
+    let is_known_file_key = |key: &str| defs.contains_key(key) || extra_setting(key).is_some();
     for (key, value) in changes {
         if let Some(def) = defs.get(key.as_str()) {
             ensure!(!def.at_launch(), "{key} is a launch setting");
@@ -1937,6 +1938,13 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
             } else {
                 explicit_defaults.remove(key);
             }
+        } else if let Some(extra) = extra_setting(key) {
+            let v = value.split([';', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
+            if v == DEFAULT {
+                explicit_defaults.insert(key);
+            } else if extra.choices.contains(&v.as_str()) {
+                explicit_defaults.remove(key);
+            }
         }
     }
     let mut written = HashSet::new();
@@ -1946,10 +1954,11 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
             out.push(line.to_owned());
             continue;
         };
-        let Some(def) = defs.get(key) else {
+        if !is_known_file_key(key) {
             out.push(line.to_owned());
             continue;
-        };
+        }
+        let at_launch = defs.get(key).is_some_and(|d| d.at_launch());
 
         if let Some(new) = changes.get(key) {
             if new != DEFAULT && last.get(key) == Some(&i) {
@@ -1970,7 +1979,7 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
             } else if let Some(comment) = comment_only(line) {
                 out.push(comment);
             }
-        } else if def.at_launch()
+        } else if at_launch
             || explicit_defaults.contains(key)
             || value.eq_ignore_ascii_case(DEFAULT)
         {
@@ -1983,7 +1992,7 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
     }
 
     for (page, section) in [(Page::Picture, "picture"), (Page::Untested, "untested")] {
-        let additions: Vec<_> = SETTINGS
+        let mut additions: Vec<_> = SETTINGS
             .iter()
             .filter_map(|def| {
                 let value = changes.get(def.key)?;
@@ -1991,6 +2000,16 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
                     .then(|| format!("{} = {value}", def.key))
             })
             .collect();
+        if page == Page::Picture {
+            for extra in EXTRA_SETTINGS {
+                if let Some(value) = changes.get(extra.key)
+                    && value != DEFAULT
+                    && !written.contains(extra.key)
+                {
+                    additions.push(format!("{} = {value}", extra.key));
+                }
+            }
+        }
         if additions.is_empty() {
             continue;
         }
@@ -3041,5 +3060,24 @@ mod tests {
         let qhd_warns = audit_title_settings_warnings(&after_qhd, rtx4050_6g.as_ref(), "2560x1600", None);
         assert!(qhd_warns.iter().any(|w| w.code == "vram_6gb_tex_detail"));
         assert!(qhd_warns.iter().any(|w| w.code == "vram_6gb_upscale"));
+    }
+
+    #[test]
+    fn extra_settings_persist_through_rewrite_and_load() {
+        let temp = tempfile::tempdir().unwrap();
+        let changes = Values::from([
+            ("path_tracing".into(), "full".into()),
+            ("standalone_rtao".into(), "on".into()),
+            ("sharper_textures".into(), "on".into()),
+        ]);
+        let saved = save(temp.path(), &changes).unwrap();
+        assert_eq!(saved.get("path_tracing").map(String::as_str), Some("full"));
+        assert_eq!(saved.get("standalone_rtao").map(String::as_str), Some("on"));
+        assert_eq!(saved.get("sharper_textures").map(String::as_str), Some("on"));
+
+        let reloaded = load(temp.path()).unwrap();
+        assert_eq!(reloaded.get("path_tracing").map(String::as_str), Some("full"));
+        assert_eq!(reloaded.get("standalone_rtao").map(String::as_str), Some("on"));
+        assert_eq!(reloaded.get("sharper_textures").map(String::as_str), Some("on"));
     }
 }

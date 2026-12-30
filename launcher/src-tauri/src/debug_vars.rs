@@ -21,7 +21,7 @@ pub struct Problem {
 }
 
 const NO_VALUE: &str = "needs a value, as in NAME=1";
-const NOT_OURS: &str = "is not a LARP_ or RS_ variable";
+const NOT_OURS: &str = "is not a LARP_, RS_, or RSSTUDIO_ variable";
 const OWNED: &str = "is set by the launcher itself: use its setting";
 
 /// A line as players paste it: `NAME=1`, `set NAME=1`, `set "NAME=1"`, `export NAME=1`, `$env:NAME = "1"`.
@@ -51,7 +51,7 @@ pub fn read(text: &str, owned: impl Fn(&str) -> bool) -> Read {
             continue;
         }
         let (name, value) = split(line);
-        let ours = ["LARP_", "RS_"].iter().any(|start| name.strip_prefix(start).is_some_and(|rest| !rest.is_empty()))
+        let ours = ["LARP_", "RS_", "RSSTUDIO_"].iter().any(|start| name.strip_prefix(start).is_some_and(|rest| !rest.is_empty()))
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
         let why = if !ours {
             NOT_OURS
@@ -114,6 +114,21 @@ mod tests {
         let lines: Vec<_> = read.problems.iter().map(|p| (p.line, p.why)).collect();
         assert_eq!(lines, [(1, NOT_OURS), (2, NOT_OURS), (3, NO_VALUE), (4, NO_VALUE), (5, OWNED), (6, NOT_OURS), (7, NOT_OURS)]);
         assert_eq!(read.problems[4].text, "LARP_VSYNC");
+    }
+
+    #[test]
+    fn rsstudio_prefixed_variables_are_accepted() {
+        let read = reads("RSSTUDIO_QUAD=1\nRSSTUDIO_NATIVE_LIST=C:\\list.bin\nRS_LOG_TRANSITIONS=1\nPATH=C:\\");
+        assert_eq!(
+            read.active,
+            [
+                ("RSSTUDIO_QUAD".into(), "1".into()),
+                ("RSSTUDIO_NATIVE_LIST".into(), "C:\\list.bin".into()),
+                ("RS_LOG_TRANSITIONS".into(), "1".into()),
+            ]
+        );
+        assert_eq!(read.problems.len(), 1);
+        assert_eq!(read.problems[0].why, NOT_OURS);
     }
 
     #[test]

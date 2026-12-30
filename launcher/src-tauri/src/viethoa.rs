@@ -24,7 +24,7 @@ pub const KNOWN_STRING_COUNT: u64 = 579_495;
 const VIETHOA_BUNDLE_URL: &str =
     "https://github.com/Rinlong/rs-studio/releases/download/v1.1.0-viethoa/RSStudio-VietHoa-v3.0.zip";
 const VIETHOA_BUNDLE_SHA256: &str =
-    "908c280169cbdcbe0890c8327af041c9de0fbce5bf4daab8ce139c61a8b07b6f";
+    "805f6673db0cfa9b4e6d695b4b5219b333f5311389565e42f1c7302c77a5c57f";
 const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_VIETHOA_ENTRY_BYTES: u64 = 96 * 1024 * 1024;
 
@@ -227,8 +227,8 @@ const ASSETS: &[(&str, u64, &str)] = &[
     ("text/story000.dtx", 25935572, "4a1b62d6136db3025a808d7f0667aed1e454c56059a0a5fed06dbb0fc1a46e1c"),
     ("movies/926563-1ad215aec65fc7a5.gfx", 1341666, "8fec8c509a9f8a9b6374ab3af3a327592c1b698319192ad19477337d4c94a5e6"),
 ];
-const PRIMARY: &str = "2c4cb196790cdcfb4de196984304d50cad48c3e95cb229eece3110f79a931506";
-const PREVIOUS: &str = "afff441ae8a4c6359ec633b75f388f33ea340a3bff75c3f152469019992d45f9";
+const PRIMARY: &str = "02fa82ce0e62065d8e9cebafdefa8c92d48d8196b33eaa93251696199e6a3d1d";
+const PREVIOUS: &str = "2c4cb196790cdcfb4de196984304d50cad48c3e95cb229eece3110f79a931506";
 
 fn digest(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
