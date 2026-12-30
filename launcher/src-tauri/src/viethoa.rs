@@ -19,12 +19,12 @@ use crate::{Reply, config::Config, process, reply};
 
 pub const DLL_NAME: &str = "rinphetamin-VietHoa.dll";
 pub const PACK_DIR_NAME: &str = "RSStudio-VietHoa";
-pub const VERSION_LABEL: &str = "v2.2";
+pub const VERSION_LABEL: &str = "v3.0";
 pub const KNOWN_STRING_COUNT: u64 = 579_495;
 const VIETHOA_BUNDLE_URL: &str =
-    "https://github.com/Rinlong/rs-studio/releases/download/v0.9.0-viethoa/RSStudio-VietHoa-v2.2.zip";
+    "https://github.com/Rinlong/rs-studio/releases/download/v1.1.0-viethoa/RSStudio-VietHoa-v3.0.zip";
 const VIETHOA_BUNDLE_SHA256: &str =
-    "caf13b233c0dff49f1bcd78b0aa784ccfa4922547aaaadc7a7f59567c4d25f37";
+    "908c280169cbdcbe0890c8327af041c9de0fbce5bf4daab8ce139c61a8b07b6f";
 const MAX_VIETHOA_ZIP_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_VIETHOA_ENTRY_BYTES: u64 = 96 * 1024 * 1024;
 
@@ -148,7 +148,7 @@ fn extract_verified_bundle(zip_path: &Path, dst_pkg: &Path) -> Result<()> {
 
 fn download_and_extract_bundle(root: &Path) -> Result<PathBuf> {
     let client = Client::builder()
-        .user_agent("RS-Studio-Launcher/0.9.0")
+        .user_agent("RS-Studio-Launcher/1.1.0")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(180))
         .build()
@@ -222,9 +222,9 @@ fn count_pack_assets(pack_dir: &Path) -> (usize, bool) {
 // Both published loaders share the same four payload files. New installs use
 // the pinned 1-click release. Keep existing AIO installations readable.
 const ASSETS: &[(&str, u64, &str)] = &[
-    ("text/data.dtx", 32073533, "a845e66716877351fcfcdfcf4c8dff1aae39509e43b1d2692bc35c15ddb0e914"),
-    ("text/shared_minigame000.dtx", 292060, "02f870434834535b87d7293321f1a45f8435abdd66ada20b96db0a18b134e8ac"),
-    ("text/story000.dtx", 24994397, "98bea9f059853f3c1730de3d197793296735a4adf28d7118911861823743bbb3"),
+    ("text/data.dtx", 34552467, "ec667e385a27802d8debb9f0587632a1e50448d1676f7ba95662d1b344bcf12f"),
+    ("text/shared_minigame000.dtx", 306996, "cfcbb843896c70efc774dfbe7dbfdd0f03fa00ff0d2e9949abb80f0515ebaba5"),
+    ("text/story000.dtx", 25935572, "4a1b62d6136db3025a808d7f0667aed1e454c56059a0a5fed06dbb0fc1a46e1c"),
     ("movies/926563-1ad215aec65fc7a5.gfx", 1341666, "8fec8c509a9f8a9b6374ab3af3a327592c1b698319192ad19477337d4c94a5e6"),
 ];
 const PRIMARY: &str = "2c4cb196790cdcfb4de196984304d50cad48c3e95cb229eece3110f79a931506";
@@ -389,7 +389,7 @@ pub fn install_into(root: &Path) -> Result<VietHoaStatus> {
         Some(existing) => existing,
         None => download_and_extract_bundle(root).map_err(|e| {
             anyhow!(
-                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v0.9.0-viethoa)."
+                "Could not install VietHoa automatically: {e}. You can also download the All-in-One Vietnamese release (v1.1.0-viethoa)."
             )
         })?,
     };

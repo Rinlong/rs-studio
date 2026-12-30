@@ -15,6 +15,18 @@ pub use title::{Page, SETTINGS};
 pub type Values = BTreeMap<String, String>;
 pub const DEFAULT: &str = "default";
 
+pub fn output_name(name: &str) -> String {
+    let text: String = name
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, ';' | '#') { ' ' } else { c })
+        .collect();
+    text.trim().chars().take(80).collect()
+}
+
+fn is_output_name(name: &str) -> bool {
+    !name.is_empty() && output_name(name) == name
+}
+
 // Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later.
 // 0.6.0: changes graphics options only (`apply_ps5_pro_preset_for`).
 const PS5_PRO_PRESET: &[(&str, &str)] = &[
@@ -848,11 +860,29 @@ pub fn shareable_keys() -> impl Iterator<Item = &'static str> {
 
 /// Whether `value` is one of `key`'s choices (or `default`).
 pub fn valid_choice(key: &str, value: &str) -> bool {
+    if key == "audio_device" {
+        return value == DEFAULT || (!value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control));
+    }
+    if key == "audio_device_name" {
+        return value == DEFAULT || is_output_name(value);
+    }
     SETTINGS
         .iter()
         .find(|def| def.key == key && !def.ini_only() && !def.at_launch())
         .is_some_and(|def| value == DEFAULT || def.choices.iter().any(|choice| choice.text == value))
         || extra_setting(key).is_some_and(|def| value == DEFAULT || def.choices.contains(&value))
+}
+
+/// Saves `settings-old.ini`, then resets all graphics/upscaling/sound/advanced keys to defaults.
+pub fn reset_all_settings(data_dir: &Path) -> Result<Values> {
+    let mut changes = Values::new();
+    for key in shareable_keys() {
+        changes.insert(key.to_owned(), DEFAULT.to_owned());
+    }
+    for key in ["color_preset", "color_preset_strength", "yellow_filter", "color_temperature", "exposure", "shadow_lift", "nr_style", "nr_preset", "fast_startup"] {
+        changes.insert(key.to_owned(), DEFAULT.to_owned());
+    }
+    save_with_backup(data_dir, &changes)
 }
 
 /// Saves the current settings.ini to settings-old.ini, then applies `changes`
@@ -2293,7 +2323,12 @@ mod tests {
             .filter(|def| def.page == Page::Picture && !PICTURE_QUALITY.contains(&def.key))
             .map(|def| {
                 let preset = PS5_PRO_PRESET.iter().find(|(key, _)| *key == def.key).map(|&(_, value)| value);
-                let choice = def.choices.iter().find(|choice| Some(choice.text) != preset).unwrap();
+                let choice = def
+                    .choices
+                    .iter()
+                    .find(|choice| Some(choice.text) != preset && choice.text != DEFAULT)
+                    .or_else(|| def.choices.iter().find(|choice| Some(choice.text) != preset))
+                    .unwrap();
                 (def.key.into(), choice.text.into())
             })
             .collect();

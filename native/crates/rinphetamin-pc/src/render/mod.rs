@@ -38,6 +38,7 @@ mod crash;
 pub(crate) mod cvv;
 mod driver;
 mod driver_profile;
+pub(crate) mod startup_profiles;
 pub(crate) mod created;
 pub mod desc;
 pub(crate) mod dlss;

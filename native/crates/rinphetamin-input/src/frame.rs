@@ -570,6 +570,11 @@ pub(crate) fn show(pad: PadState) {
 }
 
 #[cfg(test)]
+pub(crate) fn reset_shown() {
+    *lock(&SHOWN) = Shown { pad: PadState::REST, before: 0 };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::pad::{B, X};

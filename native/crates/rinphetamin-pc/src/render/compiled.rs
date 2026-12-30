@@ -82,6 +82,26 @@ fn load_quarantine(path: &Path, head: &[u8; HEAD]) -> std::collections::HashSet<
     set
 }
 
+fn save_quarantine(path: &Path, head: &[u8; HEAD], names: &std::collections::HashSet<Name>) {
+    if names.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    let Ok(f) = opts.open(path) else { return };
+    if write_all(&f, head, 0).is_err() {
+        return;
+    }
+    let mut off = HEAD as u64;
+    for &name in names {
+        if write_all(&f, &name.to_le_bytes(), off).is_err() {
+            return;
+        }
+        off += 16;
+    }
+}
+
 fn append_quarantine(path: &Path, head: &[u8; HEAD], name: Name) {
     let needs_head = std::fs::metadata(path).map_or(true, |m| m.len() < HEAD as u64);
     let mut opts = OpenOptions::new();
@@ -641,6 +661,13 @@ impl Compiled {
             return;
         }
         self.coming.begin(name);
+        if quarantine_enabled() {
+            let mut q = lock(&self.quarantined);
+            if q.remove(&name) {
+                W6_QUARANTINED.store(q.len() as u64, Relaxed);
+                save_quarantine(&self.quarantine_path, &self.head, &q);
+            }
+        }
         let sent = match &self.to_write {
             Some(Sink::Direct(send)) => send.send((name, blob)).is_ok(),
             Some(Sink::Batched(send, budget)) => {

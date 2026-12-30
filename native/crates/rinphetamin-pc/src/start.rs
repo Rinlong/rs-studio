@@ -242,6 +242,7 @@ fn set_up() -> Result<Option<usize>, String> {
     let host = rinphetamin_input::Host { image: image.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
     // Only the recording setup touches the title image here. All later hooks must see the moved arrays.
     let began = Instant::now();
+    engine::fast_startup::before_device(title::BUILD, base, image.info());
     let recording = || {
         let start = Instant::now();
         engine::threads::recording_threads(base);
@@ -271,6 +272,7 @@ fn set_up() -> Result<Option<usize>, String> {
         render::reflex::install(base, hooks);
         rinphetamin_sound::install(base, rinphetamin_sound::Host { begins: Some(engine::placement::sounds), ..rinphetamin_sound::Host::from_env() })?;
         engine::install(base)?;
+        engine::fast_startup::install(title::BUILD, base, image.info())?;
         render::watch_scene_bars(base);
         settings::install(base)?;
         render::install(base, &places)?;

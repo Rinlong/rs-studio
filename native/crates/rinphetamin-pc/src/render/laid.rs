@@ -20,10 +20,25 @@ pub(crate) fn set_exposure(ev: f32) {
 
 /// Scene tint from Darner's render/laid.rs (b71ed85, GPL-3.0-or-later).
 static WARMTH: AtomicU32 = AtomicU32::new(0);
+/// Built-in zero-overhead ReShade color preset (0 = default/bypass, 1..=9 = looks).
+static GRADE: AtomicU32 = AtomicU32::new(0);
+/// Intensity multiplier for the active in-game color preset (`0.0..=1.5`, default `1.0`).
+static GRADE_STRENGTH: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 
 /// The picture under the interface is bluer (down to -1) or yellower (up to 1; 0: as the engine made it).
 pub(crate) fn set_warmth(warmth: f32) {
     WARMTH.store(if warmth.is_finite() { warmth.clamp(-1.0, 1.0) } else { 0.0 }.to_bits(), Relaxed);
+}
+
+/// Active built-in ReShade color preset (`0` = game default, `1..=9` = curated looks).
+pub(crate) fn set_color_preset(grade: u32) {
+    GRADE.store(grade.min(9), Relaxed);
+}
+
+/// Intensity of the active in-game color preset (`0.0..=1.5`, default `1.0`).
+pub(crate) fn set_color_preset_strength(strength: f32) {
+    let s = if strength.is_finite() { strength.clamp(0.0, 1.5) } else { 1.0 };
+    GRADE_STRENGTH.store(s.to_bits(), Relaxed);
 }
 
 /// How large the radar is, of its usual size.
@@ -70,6 +85,10 @@ pub(super) struct Wanted {
     /// There is a radar.
     pub(super) radar: bool,
     pub(super) lift: f32,
+    /// Built-in ReShade color preset id (`0..=9`).
+    pub(super) grade: u32,
+    /// Built-in ReShade color preset strength (`0.0..=1.5`).
+    pub(super) grade_strength: f32,
 }
 
 impl Wanted {
@@ -84,6 +103,8 @@ impl Wanted {
             at_edge: AT_EDGE.load(Relaxed),
             lift: f32::from_bits(LIFT.load(Relaxed)),
             radar: drew != 0 && frames::so_far() <= drew + LATELY,
+            grade: GRADE.load(Relaxed).min(9),
+            grade_strength: f32::from_bits(GRADE_STRENGTH.load(Relaxed)).clamp(0.0, 1.5),
         }
     }
 
@@ -125,7 +146,7 @@ mod tests {
     #[test]
     fn tint_preserves_neutral_luminance_in_both_colour_spaces() {
         for (bright, weights) in [(false, [0.2126, 0.7152, 0.0722]), (true, [0.2627, 0.678, 0.0593])] {
-            let tint = |warmth| Wanted { exposure: 0.0, warmth, lift: 0.0, scale: 1.0, at_edge: false, radar: false }.tint(bright);
+            let tint = |warmth| Wanted { exposure: 0.0, warmth, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0 }.tint(bright);
             assert_eq!(tint(0.0), [1.0; 3]);
             for warmth in [-1.0, -0.25, 0.25, 1.0] {
                 let rgb = tint(warmth);
@@ -138,7 +159,7 @@ mod tests {
 
     #[test]
     fn the_radar_moves_only_if_it_is_there_and_somebody_wants_it() {
-        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar };
+        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar, grade: 0, grade_strength: 1.0 };
         let (own, usual, ultra) = ([3840, 2160], [2560, 1440], [3440, 1440]);
         assert_eq!(w(1.0, false, true).places(usual, own), [1.0, 0.0, 0.0]);
         assert_eq!(w(1.0, true, true).places(usual, own), [1.0, 0.0, 0.0], "the edges are the same");

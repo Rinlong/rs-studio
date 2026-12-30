@@ -181,6 +181,11 @@ impl Placement {
 
 /// The most blocks of the title's memory that the card is shown.
 const SHOWS: usize = 4096;
+/// `LARP_PC_SPACE_DIRECT_TAIL=0`: without Resizable BAR the frames' data that the processor reads too gets a copy in ordinary memory, as before.
+fn direct_tail() -> bool {
+    super::dlss_inputs::says("LARP_PC_SPACE_DIRECT_TAIL")
+}
+
 /// How much is taken at the most until two kinds of memory lie in a row.
 const TRIED: u64 = 3 << 30;
 
@@ -2119,16 +2124,19 @@ impl Space {
         let cpu = first_heap.cpu;
         let upload = first_heap.gpu_upload;
         let on_card = if first_heap.local { card * GRANULE } else { 0 };
-        let copy = (own != 0).then(|| self.heap(own * GRANULE)).transpose().inspect_err(|_| self.unaccount_arena(&heaps))?;
+        // Without card memory the processor can write, the copy would be ordinary memory too: the card reads the tail over the bus either way.
+        let direct = !self.local_upload && cvv::probe::shared() && direct_tail();
+        let copy = (own != 0 && !direct).then(|| self.heap(own * GRANULE)).transpose().inspect_err(|_| self.unaccount_arena(&heaps))?;
         let copy_local = copy.as_ref().is_some_and(|h| h.local);
         // SAFETY: two mappings that stay (below), on 64 KiB each; memory of a new heap is nought.
         let cached = copy.as_ref().map(|c| unsafe { Cached::new(cpu + (card * GRANULE) as usize, c.cpu, (own * GRANULE) as usize) });
         let first = b.heaps.len() as u32;
+        let tail = if heaps.len() == 1 { (first, card) } else { (first + 1, 0) };
         b.heaps.extend(heaps.into_iter().map(|(_, h)| Tiles::whole(h)));
-        let second = b.heaps.len() as u32;
+        let second = if copy.is_some() { (b.heaps.len() as u32, 0) } else { tail };
         b.heaps.extend(copy.map(Tiles::whole));
         let mut runs = Vec::new();
-        for (heap, tile, count) in [(first, 0, card), (second, card, own)].into_iter().filter(|(.., count)| *count != 0) {
+        for ((heap, begins), tile, count) in [((first, 0), 0, card), (second, card, own)].into_iter().filter(|(.., count)| *count != 0) {
             let start_g = from + tile;
             let mut done = 0u64;
             while done < count {
@@ -2137,15 +2145,16 @@ impl Space {
                 let to_in_win = (g * GRANULE % STEP) / GRANULE;
                 let left_in_win = (STEP / GRANULE) - to_in_win;
                 let chunk = (count - done).min(left_in_win);
-                runs.push(Run { window, earlier: 0, to: to_in_win as u32, heap, from: done as u32, tiles: chunk as u32 });
+                runs.push(Run { window, earlier: 0, to: to_in_win as u32, heap, from: (begins + done) as u32, tiles: chunk as u32 });
                 done += chunk;
             }
             for t in 0..count {
-                b.places.insert(from + tile + t, (heap, t as u32));
+                let own_t = (begins + t) as u32;
+                b.places.insert(from + tile + t, (heap, own_t));
                 let mut has_earlier = false;
                 for (window, earlier, to) in self.seen_earlier(from + tile + t) {
                     has_earlier = true;
-                    runs.push(Run { window, earlier, to, heap, from: t as u32, tiles: 1 });
+                    runs.push(Run { window, earlier, to, heap, from: own_t, tiles: 1 });
                 }
                 if has_earlier {
                     self.set_also_before(from + tile + t, true);
@@ -2672,7 +2681,11 @@ impl Space {
                     let location = if b.copy_local { "on the card" } else { "in shared memory" };
                     format!(", the last {} MiB with a copy {location}: {}", c.len() >> 20, c.line())
                 });
-                format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)
+                if b.on_card == 0 && b.cached.is_none() {
+                    format!("; the frames' data: {} MiB of ordinary memory, all of it read by the card in place", b.len >> 20)
+                } else {
+                    format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)
+                }
             })
             + if self.staged { "; staged buffers" } else if cvv::using_shared_fallback() { "; shared fallback in use" } else { "" }
             + "; "

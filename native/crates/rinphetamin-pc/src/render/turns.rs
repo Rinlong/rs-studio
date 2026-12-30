@@ -384,7 +384,7 @@ mod tests {
                     std::thread::yield_now();
                 }
                 assert!(turns.job(&seen), "the second frame's");
-                assert_eq!(seen.told_of(), vec![], "the first is not there yet");
+                assert_eq!(seen.told_of(), Vec::<u64>::new(), "the first is not there yet");
                 go.send(()).unwrap();
                 assert!(first.join().unwrap());
             });

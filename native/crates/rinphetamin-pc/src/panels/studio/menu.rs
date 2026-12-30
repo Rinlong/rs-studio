@@ -11,6 +11,7 @@ use rinphetamin_input::mnk;
 use rinphetamin_overlay::overlay::{self, Band, MenuHit, Panel, Row, Span, Tone, advisor};
 
 use super::controls;
+use super::mods_page::ModsPage;
 use crate::panels::f1;
 use crate::render;
 use crate::settings::{self, Shown};
@@ -44,10 +45,15 @@ pub(super) const PICTURE_PAGE: usize = 0;
 pub(super) const HDR_FX_PAGE: usize = 1;
 const UNTESTED_PAGE: usize = 2;
 pub(super) const CONTROLS_PAGE: usize = 3;
+/// The installed mods, to be looked at (`mods_page`).
+pub(super) const MODS_PAGE: usize = 4;
 /// What R&S Studio's other way to run the game does not have.
-pub(super) const NATIVE_PAGE: usize = 4;
-pub(super) const PAGE_COUNT: usize = 5;
-const PAGE_NAMES: [&str; PAGE_COUNT] = ["Picture", "HDR & FX", "Untested", "Controls", "Native"];
+pub(super) const NATIVE_PAGE: usize = 5;
+pub(super) const PAGE_COUNT: usize = 6;
+
+fn page_names() -> [&'static str; PAGE_COUNT] {
+    ["Picture", "HDR & FX", "Untested", "Controls", larp_core::i18n::text("menu.f10.mods.tab"), "Native"]
+}
 
 type Pick = Option<usize>;
 
@@ -78,6 +84,7 @@ pub(super) struct Menu {
     raw_seen: &'static str,
     rr_paused: bool,
     exit_pending: bool,
+    pub(super) mods: ModsPage,
 }
 
 /// Where R&S Studio has an option in its menu; new ones stand on the first page.
@@ -85,6 +92,7 @@ fn page_of(def: &Setting) -> usize {
     use larp_game::settings::Page;
     match def.key {
         "pad_first_person" => return HDR_FX_PAGE,
+        "color_preset" | "color_preset_strength" => return HDR_FX_PAGE,
         "rr_preset" | "path_tracing" | "standalone_rtao" => return PICTURE_PAGE,
         "exposure" | "hdr_brightness_multiplier" | "hdr_peak_nits" => return HDR_FX_PAGE,
         _ => {}
@@ -113,6 +121,14 @@ fn on_page(page: usize) -> Vec<Shown> {
             let one = all.remove(from);
             let to = all.iter().position(|o| o.def.key == after).map_or(all.len(), |n| n + 1);
             all.insert(to, one);
+        }
+    }
+    if page == HDR_FX_PAGE {
+        for (slot, key) in [(0usize, "color_preset"), (1usize, "color_preset_strength")] {
+            if let Some(from) = all.iter().position(|o| o.def.key == key) {
+                let one = all.remove(from);
+                all.insert(slot.min(all.len()), one);
+            }
         }
     }
     all
@@ -159,6 +175,19 @@ fn text(o: &Shown, pick: Pick) -> String {
         None if target == Target::FirstPersonFov => "Game default".into(),
         Some(i) if target == Target::FirstPersonFov => format!("{} deg", o.def.choices[i].text),
         Some(i) if target == Target::Upscaler && o.def.choices[i].text == "off" => "Game Default (TAAU)".into(),
+        Some(i) if target == Target::ColorPreset => match o.def.choices[i].text {
+            "default" => "Default",
+            "natural" => "Natural",
+            "photoreal_vip" => "Photoreal VIP",
+            "vice_sunset" => "Vice Sunset",
+            "nve_crystal" => "NVE Crystal",
+            "quantv_vivid" => "QuantV Vivid",
+            "cinema_kodak" => "Cinema Kodak",
+            "cyber_night" => "Cyber Night",
+            "golden_hour" => "Golden Hour",
+            "noir_grit" => "Noir Grit",
+            other => other,
+        }.into(),
         Some(i) if target == Target::Hdr => ["Off", "HDR10", "RenoDX HDR"][i].into(),
         Some(i) => o.def.choices[i].text.into(),
         None if o.usual.is_empty() => "title".into(),
@@ -191,7 +220,9 @@ fn track_index(o: &Shown, edit: usize) -> usize {
 
 /// What the player sees at once while he goes through the choices, before one is kept.
 fn previews(def: &Setting) -> bool {
-    has_track(def) || matches!(def.target, Target::Exposure | Target::SharperTextures) || (def.key == "vignette" && def.when == When::Now)
+    has_track(def)
+        || matches!(def.target, Target::Exposure | Target::SharperTextures | Target::ColorPreset | Target::ColorPresetStrength)
+        || (def.key == "vignette" && def.when == When::Now)
 }
 
 fn when_text(when: When) -> (&'static str, Tone) {
@@ -309,10 +340,11 @@ pub(super) fn rule() -> Row {
 pub(super) fn title_bar(page: usize) -> Row {
     let mut title = vec![span(1, "Settings", Tone::Heading)];
     // (Two columns for brackets at each, and one after it.)
-    let mut column = COLUMNS - PAGE_NAMES.iter().map(|name| name.len() as u16 + 3).sum::<u16>();
-    for (i, name) in PAGE_NAMES.iter().enumerate() {
+    let names = page_names();
+    let mut column = COLUMNS - names.iter().map(|name| name.chars().count() as u16 + 3).sum::<u16>();
+    for (i, name) in names.iter().enumerate() {
         let text = if i == page { format!("[{name}]") } else { format!(" {name} ") };
-        let width = text.len() as u16 + 1;
+        let width = text.chars().count() as u16 + 1;
         title.push(span(column, text, if i == page { Tone::Value } else { Tone::Dim }));
         column += width;
     }
@@ -350,6 +382,9 @@ impl Menu {
     pub(super) fn rows(&self) -> Vec<&'static str> {
         if self.page == CONTROLS_PAGE {
             return vec![""; controls::all().len()];
+        }
+        if self.page == MODS_PAGE {
+            return vec![""; 2 + self.mods.snapshot.as_ref().map_or(0, |s| s.mods.len())];
         }
         let mut rows: Vec<_> = on_page(self.page).iter().map(|o| o.def.key).collect();
         if self.page == NATIVE_PAGE {
@@ -417,6 +452,7 @@ impl Menu {
     pub(super) fn close(&mut self, by: u32) {
         self.put_back();
         self.exit_pending = false;
+        self.mods.snapshot = None;
         mnk::set_capturing_rebind(false);
         self.swallow = Some((self.held & by, Instant::now() + SWALLOW_MAX));
         (self.open, self.edit, self.rebind, self.repeat, self.note, self.dragging) = (false, None, None, None, None, false);
@@ -463,6 +499,9 @@ impl Menu {
     fn act(&mut self, act: u32) {
         if self.page == CONTROLS_PAGE {
             return self.act_on_controls(act);
+        }
+        if self.page == MODS_PAGE {
+            return self.act_on_mods(act);
         }
         let list = on_page(self.page);
         self.note = None;
@@ -607,7 +646,9 @@ impl Menu {
             }
             MenuHit::Row(n) => {
                 let to = self.top[self.page] + n;
-                if to != self.cursor[self.page] {
+                if self.page == MODS_PAGE {
+                    self.click_on_mods(to, right);
+                } else if to != self.cursor[self.page] {
                     self.leave();
                     (self.note, self.cursor[self.page]) = (None, to);
                 } else if self.page == NATIVE_PAGE && to == on_page(NATIVE_PAGE).len() {
@@ -676,7 +717,11 @@ impl Menu {
         self.limiter_seen = advisor::generation();
         self.rr_paused = self.page == PICTURE_PAGE && render::raw::rr_paused();
         self.raw_seen = if self.page == PICTURE_PAGE { render::raw::status() } else { "" };
-        overlay::show(if self.page == CONTROLS_PAGE { self.controls_panel() } else { self.panel(self.raw_seen) });
+        overlay::show(match self.page {
+            CONTROLS_PAGE => self.controls_panel(),
+            MODS_PAGE => self.mods_panel(),
+            _ => self.panel(self.raw_seen),
+        });
     }
 
     pub(super) fn panel(&mut self, raw_status: &str) -> Panel {

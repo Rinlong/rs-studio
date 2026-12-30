@@ -253,6 +253,13 @@ pub(crate) const KEPT: usize = 4096;
 /// No state is taken away, however many there are ([`all_stay`]).
 static ALL_STAY: AtomicBool = AtomicBool::new(false);
 
+/// `LARP_KEEP_GRAPHICS_PIPELINES=1`: keep all warmed graphics pipelines resident (never evict them mid-session),
+/// trading RAM for fewer cutscene and travel re-compile stalls on high-RAM PCs (64 GB+ recommended; off by default).
+pub(super) fn keep_graphics_asked() -> bool {
+    std::env::var("LARP_KEEP_GRAPHICS_PIPELINES")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
 /// Whether states nobody wants any more stay. Counts at once; one that went is made again when it is wanted.
 pub(crate) fn all_stay(on: bool) {
     ALL_STAY.store(on, Ordering::Relaxed);
@@ -287,8 +294,48 @@ pub(super) fn memory_here() -> u64 {
 pub(crate) fn kept_here() -> usize {
     kept_with(memory_here())
 }
+
+/// Bytes of the PC's memory that are free now. (0: Windows does not say.)
+pub(super) fn memory_free() -> u64 {
+    // SAFETY: a plain question; the structure says how large it is.
+    unsafe {
+        let mut all: MEMORYSTATUSEX = std::mem::zeroed();
+        all.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut all) == 0 { 0 } else { all.ullAvailPhys }
+    }
+}
+
+/// With less than this free no more are made ahead than [`KEPT`] has room for; and with less than half of it, those nobody ever wanted go down to that.
+pub(super) const ROOMY: u64 = 2 << 30;
+
 /// So many turns a state stays at least after a draw wanted it.
 pub(crate) const STAYS: u32 = 60;
+
+/// While memory is short no state goes on a PC with more than 20 GB; mapped driver files go back instead.
+#[derive(Default)]
+struct Shortage {
+    low: bool,
+    times: u32,
+    least: Option<u64>,
+}
+
+impl Shortage {
+    fn look(&mut self, free: u64) -> bool {
+        if free != 0 {
+            self.least = Some(self.least.map_or(free, |least| least.min(free)));
+        }
+        let begins = !self.low && (1..ROOMY).contains(&free);
+        self.low = begins || (self.low && free < ROOMY + (512 << 20));
+        self.times += u32::from(begins);
+        begins
+    }
+}
+
+/// `LARP_PC_SHORTAGE=0`: evict idle states as before when free RAM drops under half of [`ROOMY`].
+fn all_stay_short() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_SHORTAGE") && kept_with(memory_here()) > KEPT)
+}
 
 impl Made {
     /// The pipeline state, once it is made. It stays for [`STAYS`] turns after a draw wanted it ([`Pipelines::want`]).
@@ -335,7 +382,6 @@ impl Made {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn is_compute(&self) -> bool {
         self.recipe.as_ref().is_some_and(|r| r.programs.first.stage == Stage::Compute)
     }
@@ -551,8 +597,11 @@ pub struct Pipelines {
     threads: Vec<JoinHandle<()>>,
     /// What was ever drawn with stays, however much that is; what goes was only made ahead ([`Self::drawn_stay`]).
     drawn: bool,
+    /// Warmed graphics pipelines stay resident and are never evicted mid-session ([`Self::keep_graphics`]).
+    keep_graphics: bool,
     /// So many states stay ([`KEPT`]).
     most: usize,
+    shortage: Mutex<Shortage>,
 }
 
 struct Shared {
@@ -737,7 +786,7 @@ impl Pipelines {
         let threads = (0..threads).map(start).collect::<Result<Vec<_>, _>>()?;
         // The standalone compiler never installs a state in the live set.
         let drops = if !threads.is_empty() && super::dlss_inputs::says("LARP_PC_PSO_ASYNC_DROP") { PsoDrops::new(4) } else { None };
-        Ok(Self { drops, shared, threads, drawn: false, most: KEPT })
+        Ok(Self { drops, shared, threads, drawn: false, keep_graphics: false, most: KEPT, shortage: Mutex::default() })
     }
 
     /// From now on what counts as kept ([`Self::keep`]) has its other half with Windows, too; what `finished` does not know is made for that.
@@ -789,6 +838,12 @@ impl Pipelines {
     /// it. (R&S Studio lets none go by itself either: `LARP_COLD_PSO_EVICT`.)
     pub(crate) fn drawn_stay(mut self, on: bool) -> Self {
         self.drawn = on;
+        self
+    }
+
+    /// Keeps all warmed graphics pipelines resident regardless of [`Self::most`] (opt-in via `LARP_KEEP_GRAPHICS_PIPELINES=1`).
+    pub(crate) fn keep_graphics(mut self, on: bool) -> Self {
+        self.keep_graphics = on;
         self
     }
 
@@ -917,6 +972,26 @@ impl Pipelines {
         self.shared.compiled.as_ref().map_or(0, Compiled::not_written)
     }
 
+    /// How memory was, for the log.
+    pub(super) fn shortage(&self) -> String {
+        let s = lock(&self.shortage);
+        format!("{} MiB of memory free, {} at the least, short {} times", memory_free() >> 20, s.least.unwrap_or(0) >> 20, s.times)
+    }
+
+    /// How many states may stay in this turn, `count` being there.
+    fn stay_now(&self, count: usize) -> usize {
+        let free = memory_free();
+        let mut s = lock(&self.shortage);
+        if s.look(free) {
+            crate::system::trim::pressed();
+            if s.times <= 20 {
+                tracing::info!("PC renderer: memory gets short, {} MiB are free: what is mapped of files goes back to Windows", free >> 20);
+            }
+        }
+        drop(s);
+        if !all_stay_short() && count > KEPT.min(self.most) && (1..ROOMY / 2).contains(&free) { KEPT.min(self.most) } else { self.most }
+    }
+
     /// A draw is about to use the state of `made`: true if there is one, and then it stays for [`STAYS`] turns. If not, [`Self::get`] asks for it.
     pub(crate) fn want(&self, made: &Made) -> bool {
         made.want(self.shared.turn.load(Ordering::Relaxed))
@@ -943,7 +1018,8 @@ impl Pipelines {
             drop(free);
         }
         let count = lock(&s.there).len();
-        if count <= self.most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
+        let most = self.stay_now(count);
+        if count <= most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
             return now;
         }
         // (Some more than need be, or every new one would bring the next look at all of them.)
@@ -960,7 +1036,10 @@ impl Pipelines {
                 let key = if last == 0 { usize::MAX - i } else { i };
                 (last, key)
             })
-            .filter(|&(last, _)| last <= until && (last == 0 || !self.drawn))
+            .filter(|&(last, key)| {
+                let i = if last == 0 { usize::MAX - key } else { key };
+                last <= until && (last == 0 || !self.drawn) && !(self.keep_graphics && !there[i].is_compute())
+            })
             .collect();
         let (mut went, states): (Vec<usize>, Vec<_>) = oldest(&mut idle, over)
             .iter()

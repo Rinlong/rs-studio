@@ -117,6 +117,7 @@ const CHANGED: &[(usize, &str)] = &[
     (0x04D9_DA60, "the queue of jobs"),
     (0x00DC_576F, "where a tree becomes flat"),
     (0x0005_1C8C, "which of a tree's meshes"),
+    (0x016E_FAB6, "RT scene fill for path traced plant shadows"),
     (0x0646_D1E0, "a tree's distances"),
     (0x01EE_A9E0, "the reflections' reset"),
     (0x0358_D170, "the reflections' end"),

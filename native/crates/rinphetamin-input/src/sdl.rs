@@ -178,6 +178,23 @@ type Properties = unsafe extern "C" fn(Gamepad) -> u32;
 type BooleanProperty = unsafe extern "C" fn(u32, *const c_char, bool) -> bool;
 type Export = unsafe extern "system" fn() -> isize;
 
+/// `SDL_GUID`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid([u8; 16]);
+
+/// The vendor and product of the device itself, as SDL writes them in its GUID (little-endian, at bytes 4 and 8).
+fn device_ids(guid: Guid) -> (u16, u16) {
+    let word = |at: usize| u16::from_le_bytes([guid.0[at], guid.0[at + 1]]);
+    (word(4), word(8))
+}
+
+/// Steam Input's virtual pad (28DE:11FF). For it `SDL_GetGamepad{Vendor,Product,Type}ForID` answer with the pad behind it (054C for a
+/// DualShock 4), which our own reader cannot open: Steam hides it, or with Steam Link it is not on this PC at all.
+fn steam_virtual((vendor, product): (u16, u16)) -> bool {
+    vendor == 0x28de && product == 0x11ff
+}
+
 /// The SDL functions used, with their signatures from SDL 3.4's headers.
 macro_rules! api {
     ($($field:ident: $name:literal => $ty:ty,)*) => {
@@ -229,6 +246,7 @@ api! {
     get_gamepad_type_for_id: c"SDL_GetGamepadTypeForID" => unsafe extern "C" fn(u32) -> c_int,
     get_gamepad_vendor_for_id: c"SDL_GetGamepadVendorForID" => unsafe extern "C" fn(u32) -> u16,
     get_gamepad_product_for_id: c"SDL_GetGamepadProductForID" => unsafe extern "C" fn(u32) -> u16,
+    get_gamepad_guid_for_id: c"SDL_GetGamepadGUIDForID" => unsafe extern "C" fn(u32) -> Guid,
 }
 
 /// Why a pad SDL lists is left out, if it is: F1 > Controls' STADIA
@@ -634,13 +652,15 @@ impl Thread {
                         (self.api.get_gamepad_product_for_id)(id),
                     )
                 };
+                // SAFETY: as above.
+                let device = device_ids(unsafe { (self.api.get_gamepad_guid_for_id)(id) });
                 left_out_with(
                     kind,
                     vendor,
                     product,
                     pads::generic(),
                     pads::stadia(),
-                    native_playstation(),
+                    native_playstation() && !steam_virtual(device),
                     vendor == 0 && create_back(kind) && (playstation::connected() || playstation::present()),
                 )
             } else {
@@ -677,13 +697,15 @@ impl Thread {
                     (self.api.get_gamepad_product_for_id)(id),
                 )
             };
+            // SAFETY: an id SDL listed.
+            let device = device_ids(unsafe { (self.api.get_gamepad_guid_for_id)(id) });
             if let Some(why) = left_out_with(
                 kind,
                 vendor,
                 product,
                 pads::generic(),
                 pads::stadia(),
-                native_playstation(),
+                native_playstation() && !steam_virtual(device),
                 vendor == 0 && create_back(kind) && (playstation::connected() || playstation::present()),
             ) {
                 tracing::info!(id, "pads: {vendor:04X}:{product:04X} left out ({why})");
@@ -705,7 +727,7 @@ impl Thread {
             let name = unsafe { text((self.api.get_gamepad_name)(gamepad)) };
             tracing::info!(slot, "pads: connected: {name}");
             let sony = create_back(kind);
-            let native_sony = playstation::Sony::of(vendor, product).is_some();
+            let native_sony = !steam_virtual(device) && playstation::Sony::of(vendor, product).is_some();
             let raw = Raw::read(&self.api, gamepad, sony);
             let connection = PadConnection::Sdl { id, steam: steam_pad(vendor, kind) };
             self.pads[slot] = Some(Pad {

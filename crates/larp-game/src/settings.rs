@@ -61,6 +61,14 @@ pub enum Target {
     NeuralRenderingScale,
     /// How DLSS 5's model works on the picture, each 0 to 1.
     NrLevel(NrLevel),
+    /// Which of DLSS 5's neural models (`DLSSNR.Hint.Render.Preset`): 0 to 3.
+    NrPreset,
+    /// Which look DLSS 5 applies (`DLSSNR.Style`): 0 standard, 1 natural, 2 cinematic, 3.
+    NrStyle,
+    /// Built-in zero-overhead ReShade color preset (Native PC).
+    ColorPreset,
+    /// Intensity of the active in-game color preset (Native PC).
+    ColorPresetStrength,
     /// The pictures frame generation makes to each of the title's frames
     /// (`larp_gpu::dlssfg`): 0 none, 1 to 3.
     FrameGeneration,
@@ -125,6 +133,10 @@ impl Target {
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::NrLevel(of) => Some(of.usual()),
+            Target::NrPreset => Some("0"),
+            Target::NrStyle => Some("standard"),
+            Target::ColorPreset => Some("default"),
+            Target::ColorPresetStrength => Some("100%"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
@@ -162,6 +174,10 @@ impl Target {
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NrLevel(_)
+            | Target::NrPreset
+            | Target::NrStyle
+            | Target::ColorPreset
+            | Target::ColorPresetStrength
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
@@ -423,6 +439,10 @@ impl Setting {
     /// The choice another word for it means: `hdr` takes `hdr10` for `on`,
     /// and the usual words of a switch. Any other value as it is.
     pub fn choice_word<'a>(&self, value: &'a str) -> &'a str {
+        if self.target == Target::NrStyle {
+            let v = value.trim();
+            return if v.eq_ignore_ascii_case("style 3") { "3" } else { v };
+        }
         if self.target != Target::Hdr {
             return value;
         }
@@ -1032,6 +1052,63 @@ pub const SETTINGS: &[Setting] = &[
         choices: TitleChoices::Fixed(NR_SKIN),
         when: When::Now,
         env: None,
+    },
+    Setting {
+        key: "nr_preset",
+        page: Page::Picture,
+        label: "NR Preset",
+        about: "DLSS 5 model preset (0 to 3). Unavailable presets fall back to the DLL default. Reloads the model.",
+        target: Target::NrPreset,
+        choices: TitleChoices::Fixed(&[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)]),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_style",
+        page: Page::Picture,
+        label: "NR Style",
+        about: "DLSS 5 look: Standard (0), Natural (1), Cinematic (2) or Style 3 (3). Applies live.",
+        target: Target::NrStyle,
+        choices: TitleChoices::Fixed(&[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0), c("3", 3.0)]),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "color_preset",
+        page: Page::Picture,
+        label: "Color preset (ReShade)",
+        about: "Zero-overhead in-game color grading (before HUD, SDR & HDR). Switches live without FPS loss.",
+        target: Target::ColorPreset,
+        choices: TitleChoices::Fixed(&[
+            c("default", 0.0),
+            c("natural", 1.0),
+            c("photoreal_vip", 2.0),
+            c("vice_sunset", 3.0),
+            c("nve_crystal", 4.0),
+            c("quantv_vivid", 5.0),
+            c("cinema_kodak", 6.0),
+            c("cyber_night", 7.0),
+            c("golden_hour", 8.0),
+            c("noir_grit", 9.0),
+        ]),
+        when: When::Now,
+        env: Some("LARP_COLOR_PRESET"),
+    },
+    Setting {
+        key: "color_preset_strength",
+        page: Page::Picture,
+        label: "Color preset strength",
+        about: "Intensity of the active in-game color preset (25% to 125%). Applies live.",
+        target: Target::ColorPresetStrength,
+        choices: TitleChoices::Fixed(&[
+            c("25%", 0.25),
+            c("50%", 0.50),
+            c("75%", 0.75),
+            c("100%", 1.00),
+            c("125%", 1.25),
+        ]),
+        when: When::Now,
+        env: Some("LARP_COLOR_PRESET_STRENGTH"),
     },
     Setting {
         key: "texture_detail",

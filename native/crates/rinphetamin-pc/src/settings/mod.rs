@@ -133,12 +133,14 @@ fn choice(of: &Setting, text: &str) -> Option<Option<usize>> {
     if of.target == Target::Hdr {
         return hdr_mode(text).map(|n| Some(n as usize));
     }
+    let text = if of.target == Target::NrStyle && text.trim().eq_ignore_ascii_case("style 3") { "3" } else { text };
     let by_text = of.choices.iter().position(|c| c.text.eq_ignore_ascii_case(text));
     let by_number = || {
         let n = match of.target {
             Target::Warmth => part(text, -1.0, 1.0)?,
             Target::Darkening if text.parse() == Ok(-1.0) => -1.0,
             Target::Darkening | Target::NrColorTone | Target::NrLevel(_) => part(text, 0.0, 1.0)?,
+            Target::ColorPresetStrength => part(text, 0.0, 1.5)?,
             _ => text.parse::<f64>().ok()?,
         };
         of.choices.iter().position(|c| (c.value - n).abs() < 1e-4)
@@ -192,6 +194,7 @@ fn meant(of: &Setting, text: &str) -> Option<f64> {
         },
         Target::PanelOpacity => part(text, 0.2, 1.0),
         Target::ColorFilter => part(text, 0.0, 1.0),
+        Target::ColorPresetStrength => part(text, 0.0, 1.5),
         Target::Warmth => part(text, -1.0, 1.0),
         Target::Darkening if word == "custom" || text.parse() == Ok(-1.0) => Some(-1.0),
         Target::Darkening if text.ends_with('%') || text.parse::<f64>().is_ok() => part(text, 0.0, 1.0),
@@ -625,6 +628,10 @@ fn tell(o: &Opt) {
         Target::NeuralRendering => crate::render::neural::ask(value == Some(1.0)),
         Target::NeuralRenderingScale => crate::render::neural::ask_part(value.unwrap_or(1.0) as f32),
         Target::NrLevel(of) => crate::render::neural::ask_level(of, value.map(|v| v as f32)),
+        Target::NrPreset => crate::render::neural::ask_preset(value.map(|v| v as u32)),
+        Target::NrStyle => crate::render::neural::ask_style(value.map(|v| v as u32)),
+        Target::ColorPreset => crate::render::laid::set_color_preset(value.unwrap_or(0.0).max(0.0) as u32),
+        Target::ColorPresetStrength => crate::render::laid::set_color_preset_strength(value.unwrap_or(1.0) as f32),
         Target::FrameGeneration => crate::render::generate::ask(value.unwrap_or(0.0) as u32),
         Target::FrameGenerator => crate::render::generate::ask_generator(value.map(|v| v as u32)),
         Target::TextureDetail => engine::leave_out_levels(value.unwrap_or(0.0) as u32),

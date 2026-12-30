@@ -1036,6 +1036,8 @@ fn lookup_tab(lang: OverlayLang, key: &str) -> Option<&'static str> {
         OverlayLang::Vi => &[
             ("Controls", "Điều khiển"),
             ("HDR & FX", "HDR & FX"),
+            ("Mods", "Mod"),
+            ("Mod", "Mod"),
             ("Native", "Native PC"),
             ("Picture", "Hình ảnh"),
             ("Untested", "Thử nghiệm"),
@@ -2193,6 +2195,8 @@ fn lookup_label(lang: OverlayLang, key: &str) -> Option<&'static str> {
             ("DualSense speaker volume", "Âm lượng loa DualSense"),
             ("DualSense trigger strength", "Độ nặng cò DualSense"),
             ("Enter / Exit Vehicle (Y)", "Lên / Xuống xe (Y)"),
+            ("Color preset (ReShade)", "Bộ màu game (ReShade)"),
+            ("Color preset strength", "Cường độ bộ màu"),
             ("Exposure (EV)", "Phơi sáng (EV)"),
             ("F9 panel side", "Vị trí bảng F9"),
             ("First-person FOV", "Góc nhìn FOV thứ nhất"),

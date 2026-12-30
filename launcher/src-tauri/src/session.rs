@@ -133,6 +133,8 @@ mod tests{
         let log = root.join("mods/rinphetamin-VietHoa.log");
 
         let s1 = begin(root);
+        // Wait past Windows' ~15.6 ms coarse NTFS mtime tick so LastWriteTime >= start.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(
             &log,
             format!("entered (session={s1})\ntext hook installed\n1 .gfx font(s) active\ntext hit #1\ngfx replaced:\n"),
@@ -144,13 +146,14 @@ mod tests{
         assert!(!report1.contains(&root.display().to_string()));
 
         // Second session before DLL updates log must NOT inherit session 1's confirmed status.
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::thread::sleep(std::time::Duration::from_millis(20));
         let s2 = begin(root);
         let (id2, state2, _) = summary(root);
         assert_eq!(id2, s2);
         assert_eq!(state2, "unknown");
 
         // Fresh write carrying session 1's ID must be rejected as stale_ignored.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(
             &log,
             format!("entered (session={s1})\ntext hook installed\n1 .gfx font(s) active\ntext hit #1\ngfx replaced:\n"),

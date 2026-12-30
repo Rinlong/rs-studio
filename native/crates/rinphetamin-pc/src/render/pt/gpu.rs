@@ -701,7 +701,7 @@ fn valid(meta: &[scene::PtSlotMeta], slot: u32, kind: u8, len: u32) -> bool {
 
 struct Prepared {
     words: [u32; camera::WORDS],
-    sun: [u64; 6],
+    sun: [u64; 8],
     bindless: [u64; 4],
     bounce: [Handle; 10],
     reuse: Option<reuse::Work>,
@@ -727,7 +727,7 @@ fn prepare(
     let v = &r.views;
     let constants = slot.upload.va;
     let mut words = frame.words();
-    let mut sun = [constants; 6];
+    let mut sun = [constants; 8];
     let mut bindless = [constants; 4];
     let mut bounce = [Handle::default(); 10];
     let mut work = None;
@@ -771,12 +771,15 @@ fn prepare(
             (0, 0),
             (RAW, 16),
             (RAW, 4),
-            (RAW, 8),
+            (RAW, 584),
         ];
         for (slot, (kind, min)) in live.bounce.iter_mut().zip(expected) {
             if kind == 0 || !valid(meta, *slot, kind, min) {
                 *slot = 0;
             }
+        }
+        if !frame.params.sun_clouds {
+            live.bounce[9] = 0;
         }
         let ic = !live.bounce[..4].contains(&0);
         if split && !ic {
@@ -810,6 +813,50 @@ fn prepare(
             for (i, slot) in live.textures.into_iter().enumerate() {
                 if valid(meta, slot, TEX, 0) {
                     words[48 + i] = slot;
+                }
+            }
+            if frame.params.sun_clouds {
+                words[47] |= 16;
+                let tex_ok = valid(meta, live.cloud_texture, TEX, 0);
+                let buf_bytes = live.cloud_buffers[0].1;
+                let proj_bytes = live.cloud_buffers[1].1;
+                let buf_addr = (buf_bytes >= sun::CLOUD_BUF_MIN_BYTES)
+                    .then(|| address(r, live.cloud_buffers[0].0, sun::CLOUD_BUF_MIN_BYTES))
+                    .flatten();
+                let proj_addr = (proj_bytes >= sun::CLOUD_PROJ_MIN_BYTES)
+                    .then(|| address(r, live.cloud_buffers[1].0, sun::CLOUD_PROJ_MIN_BYTES))
+                    .flatten();
+                if tex_ok
+                    && let (Some(cloud_buf), Some(cloud_proj)) = (buf_addr, proj_addr)
+                {
+                    sun[6] = cloud_buf;
+                    sun[7] = cloud_proj;
+                    words[47] |= 8;
+                    words[53] = live.cloud_texture;
+                    static CLOUD_OK: std::sync::Once = std::sync::Once::new();
+                    CLOUD_OK.call_once(|| {
+                        tracing::info!(
+                            tex = live.cloud_texture,
+                            tiled = live.cloud_from_tiled,
+                            buf_bytes,
+                            proj_bytes,
+                            "Native PT: sun cloud shadows bound"
+                        );
+                    });
+                } else {
+                    static CLOUD_MISSES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                    if CLOUD_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 4 {
+                        tracing::warn!(
+                            tex = live.cloud_texture,
+                            tex_ok,
+                            tiled = live.cloud_from_tiled,
+                            buf_bytes,
+                            proj_bytes,
+                            buf_addr = buf_addr.is_some(),
+                            proj_addr = proj_addr.is_some(),
+                            "Native PT: sun cloud shadows unavailable, retaining stock sun shadow mask"
+                        );
+                    }
                 }
             }
         } else {
@@ -879,6 +926,12 @@ fn prepare(
                 if !probe && exp.is_none() {
                     return Err("PT exposure missing".into());
                 }
+                let sun_clouds_slot = if frame.params.sun_clouds && live.bounce[9] != 0 {
+                    words[23] |= camera::SUN_CLOUDS_BOUND;
+                    live.bounce[9]
+                } else {
+                    0
+                };
                 let cb = scene::PtSceneMetaCbv {
                     hit_record_count: u32::from(h.hit_record_count),
                     slot_meta_count: slot_count,
@@ -891,6 +944,7 @@ fn prepare(
                     ic_table_slot: live.bounce[1],
                     ic_sh_slot: live.bounce[2],
                     ic_depth_slot: live.bounce[3],
+                    sun_clouds_slot,
                     supported_bins: scene::supported_bins_standard(),
                     ..Default::default()
                 };
@@ -1388,7 +1442,7 @@ mod tests {
             };
             let prepared = Prepared {
                 words: frame.words(),
-                sun: [slot.upload.va; 6],
+                sun: [slot.upload.va; 8],
                 bindless: [0; 4],
                 bounce,
                 reuse: None,

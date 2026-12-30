@@ -143,6 +143,117 @@ float3 renodx(float3 nits) {
     return pq(clamp(graded, 0.0, peak_ratio) * pw);
 }
 
+// Built-in single-pass ReShade color grading (pure ALU, zero extra textures, applied before HUD composition).
+float3 apply_grade(float3 lin, uint grade, bool bright) {
+    float3 w = bright ? float3(0.2627, 0.6780, 0.0593) : float3(0.2126, 0.7152, 0.0722);
+    float3 lift_c = float3(0.0, 0.0, 0.0);
+    float3 gain_c = float3(1.0, 1.0, 1.0);
+    float3 sh_tint = float3(1.0, 1.0, 1.0);
+    float3 hi_tint = float3(1.0, 1.0, 1.0);
+    float contrast = 1.0;
+    float vibrance = 0.0;
+    float sat = 1.0;
+    float shoulder = 0.30;
+
+    if (grade == 1u) {
+        // 1: Natural Clear — removes warm yellow-green cast, clean neutral daylight
+        gain_c = float3(0.95, 0.99, 1.07);
+        contrast = 1.05;
+        vibrance = 0.08;
+        shoulder = 0.28;
+    } else if (grade == 2u) {
+        // 2: Photoreal Next-Gen VIP — balanced daylight, crisp contrast, skin-safe vibrance
+        lift_c = float3(-0.002, 0.0, 0.004);
+        gain_c = float3(0.99, 1.00, 1.03);
+        sh_tint = float3(0.97, 0.99, 1.03);
+        hi_tint = float3(1.02, 1.01, 0.98);
+        contrast = 1.08;
+        vibrance = 0.16;
+        shoulder = 0.32;
+    } else if (grade == 3u) {
+        // 3: Vice Sunset VIP — Miami rose-gold highlights & twilight cobalt-violet shadows
+        lift_c = float3(0.004, 0.0, 0.011);
+        gain_c = float3(1.04, 0.99, 1.00);
+        sh_tint = float3(0.94, 0.95, 1.08);
+        hi_tint = float3(1.08, 0.99, 0.95);
+        contrast = 1.07;
+        vibrance = 0.22;
+        shoulder = 0.30;
+    } else if (grade == 4u) {
+        // 4: NVE Crystal VIP — punchy clean blacks, turquoise sky pop, warm sunlight
+        lift_c = float3(-0.004, -0.003, -0.001);
+        gain_c = float3(0.97, 1.01, 1.06);
+        sh_tint = float3(0.96, 1.00, 1.05);
+        hi_tint = float3(1.04, 1.01, 0.96);
+        contrast = 1.10;
+        vibrance = 0.18;
+        shoulder = 0.28;
+    } else if (grade == 5u) {
+        // 5: QuantV Vivid VIP — crisp bright contrast & rich skin-safe vibrance
+        gain_c = float3(1.03, 1.02, 1.01);
+        hi_tint = float3(1.03, 1.01, 0.98);
+        contrast = 1.12;
+        vibrance = 0.28;
+        sat = 1.04;
+        shoulder = 0.26;
+    } else if (grade == 6u) {
+        // 6: Kodak 2383 VIP — classic film print (creamy warm highlights, teal-cyan shadows)
+        lift_c = float3(-0.003, 0.001, 0.003);
+        sh_tint = float3(0.91, 1.01, 1.07);
+        hi_tint = float3(1.07, 1.02, 0.92);
+        contrast = 1.11;
+        vibrance = 0.10;
+        sat = 0.97;
+        shoulder = 0.36;
+    } else if (grade == 7u) {
+        // 7: Cyber Night VIP — deep ink shadows & cyan-magenta neon separation
+        lift_c = float3(-0.006, -0.004, 0.002);
+        gain_c = float3(1.05, 0.96, 1.10);
+        sh_tint = float3(0.90, 0.97, 1.10);
+        hi_tint = float3(1.09, 0.96, 1.04);
+        contrast = 1.12;
+        vibrance = 0.26;
+        shoulder = 0.28;
+    } else if (grade == 8u) {
+        // 8: Golden Hour VIP — honey-amber sunset glow & warm lifted shadows
+        lift_c = float3(0.005, 0.002, -0.002);
+        gain_c = float3(1.11, 1.02, 0.87);
+        hi_tint = float3(1.06, 1.01, 0.90);
+        contrast = 1.05;
+        vibrance = 0.15;
+        shoulder = 0.34;
+    } else if (grade == 9u) {
+        // 9: Noir Cinema VIP — dramatic filmic contrast, desaturated cold slate mood
+        lift_c = float3(-0.005, -0.004, -0.001);
+        sh_tint = float3(0.94, 0.98, 1.05);
+        contrast = 1.18;
+        sat = 0.58;
+        shoulder = 0.32;
+    }
+
+    float y0 = max(dot(lin, w), 0.0);
+    float3 col = max((lin + lift_c * smoothstep(0.65, 0.0, y0)) * gain_c, 0.0);
+    float sh_w = smoothstep(0.45, 0.0, y0);
+    float hi_w = smoothstep(0.30, 1.15, y0);
+    col = max(col * lerp(float3(1.0, 1.0, 1.0), sh_tint, sh_w) * lerp(float3(1.0, 1.0, 1.0), hi_tint, hi_w), 0.0);
+
+    float y1 = max(dot(col, w), 1e-6);
+    float yc = 0.18 * pow(y1 / 0.18, contrast);
+    if (!bright && yc > 0.72) {
+        yc = 0.72 + 0.28 * (1.0 - exp(-(yc - 0.72) / max(shoulder, 0.15)));
+    }
+    col *= yc / y1;
+
+    float y2 = max(dot(col, w), 0.0);
+    float mx = max(col.r, max(col.g, col.b));
+    float mn = min(col.r, min(col.g, col.b));
+    float ch = (mx - mn) / max(mx, 1e-5);
+    float skin = saturate((col.r - col.g) * 4.0) * saturate((col.g - col.b) * 4.0) * saturate(1.0 - abs(y2 - 0.35) * 1.6);
+    float vib_eff = vibrance * (1.0 - saturate(ch)) * (1.0 - 0.65 * skin);
+    col = max(lerp(y2.xxx, col, max(sat + vib_eff, 0.0)), 0.0);
+    return col;
+}
+
 float4 texel(float4 pixel : SV_Position) : SV_Target {
     float2 at = pixel.xy - origin;
     if (any(at < 0.0) || any(at >= size))
@@ -162,6 +273,21 @@ float4 texel(float4 pixel : SV_Position) : SV_Target {
     }
     if ((what & RENODX) != 0 && white > 0.0)
         c.rgb = renodx(nits_of(c.rgb));
+    uint grade = (what >> 8) & 15u;
+    float grade_str = float((what >> 12) & 255u) * 0.01;
+    if (grade != 0u && grade_str > 0.0) {
+        bool bright = white > 0.0;
+        float pw = max(white, 80.0);
+        float3 orig_lin = bright ? nits_of(c.rgb) / pw : pow(max(c.rgb, 0.0), 2.2);
+        float3 graded_lin = apply_grade(orig_lin, grade, bright);
+        float3 out_lin = max(lerp(orig_lin, graded_lin, min(grade_str, 1.5)), 0.0);
+        if (bright) {
+            float peak_ratio = max(peak_nits, pw * 2.0) / pw;
+            c.rgb = pq(min(out_lin, peak_ratio) * pw);
+        } else {
+            c.rgb = pow(saturate(out_lin), 1.0 / 2.2);
+        }
+    }
     if (what & COVERED) {
         Texture2D<float4> laid = ResourceDescriptorHeap[over];
         // (Two pixels of the black are under the interface's edge.)

@@ -189,6 +189,9 @@ extern "system" fn sleep(_ms: u32) {
 
 extern "system" fn sleep_from(ms: u32, caller: usize) {
     let (all, place) = (settings(), caller.wrapping_sub(super::base()));
+    if all.short && crate::engine::fast_startup::active() && crate::engine::fast_startup::polling(place, ms) {
+        return;
+    }
     let ours = if is_the_mixers(place, ms) { all.mixer } else { all.short && is_short(ms) };
     let us = if is_a_loads(place, ms) { all.load_us } else { ms.saturating_mul(1000) };
     let slept = ours

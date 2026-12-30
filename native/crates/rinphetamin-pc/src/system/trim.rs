@@ -7,7 +7,7 @@
 //! done while a pipeline is wanted or the driver's own threads work, nor for a while after ([`Why::quiet`], [`FILES_QUIET`]).
 use std::collections::HashMap;
 use std::sync::Once;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HANDLE;
@@ -21,8 +21,8 @@ use windows_sys::Win32::System::Threading::GetCurrentProcess;
 const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
 const PAGE: usize = 4096;
-/// The game's own memory lies below this ([`super::memory`]).
-const OTHERS_FROM: usize = 1 << 40;
+/// Windows gives no lower address. (The game's own memory lies below 1 TiB, but so may the driver's files.)
+const FROM: usize = 1 << 16;
 
 /// What goes back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,15 @@ impl Mode {
 static MODE: AtomicU8 = AtomicU8::new(0);
 /// Bytes that went back since the start.
 static WENT: AtomicU64 = AtomicU64::new(0);
+/// Somebody has very little memory left ([`pressed`]).
+static PRESSED: AtomicBool = AtomicBool::new(false);
+
+/// Memory gets so short that pipelines may have to go. Release driver-mapped files after [`PRESSED_QUIET`].
+pub(crate) fn pressed() {
+    PRESSED.store(true, Relaxed);
+}
+
+const PRESSED_QUIET: Duration = Duration::from_secs(2);
 
 /// Counts at once.
 pub(crate) fn set(mode: Mode) {
@@ -158,11 +167,11 @@ struct Stretch {
     driver: bool,
 }
 
-/// The mapped files outside the game's memory, those of the driver first.
+/// The mapped files, those of the driver first.
 fn files(all: bool) -> Vec<Stretch> {
     const SMALLEST: usize = 1 << 20;
     let mut names: HashMap<usize, Option<bool>> = HashMap::new();
-    let (mut list, mut at, mut asked) = (Vec::new(), OTHERS_FROM, 0u32);
+    let (mut list, mut at, mut asked) = (Vec::new(), FROM, 0u32);
     // SAFETY: noughts are fine for it.
     let mut said: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: a question about this process, with room for the answer.
@@ -234,7 +243,15 @@ fn work() {
         let Some((total, free)) = memory() else { continue };
         let why = wanted(mode, total, free, has(), on);
         on = why.is_some();
-        let Some(why) = why.filter(|why| busy.elapsed() >= why.quiet()) else { continue };
+        let pressed = PRESSED.swap(false, Relaxed);
+        let quiet = if pressed { PRESSED_QUIET } else if let Some(why) = why { why.quiet() } else { continue };
+        if busy.elapsed() < quiet {
+            if pressed {
+                PRESSED.store(true, Relaxed);
+            }
+            continue;
+        }
+        let why = why.unwrap_or(Why::Short);
         if mode == Mode::Whole {
             if whole.is_none_or(|(since, rest)| since.elapsed() >= rest) {
                 let (before, began) = (has(), Instant::now());

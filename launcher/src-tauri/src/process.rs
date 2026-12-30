@@ -20,8 +20,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     config::{self, Config, GAME_EXE},
-    foreground, native,
+    foreground, native, optiscaler_xefg,
     settings::{self, DEFAULT, SETTINGS, Values},
+    xemfg,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -273,6 +274,29 @@ pub fn runtime_dir(exe: &Path) -> Result<PathBuf> {
         .to_owned())
 }
 
+/// The Debug tab's text, without variables managed directly by the launcher.
+pub fn debug_vars(text: &str) -> crate::debug_vars::Read {
+    crate::debug_vars::read(text, is_managed_larp_env)
+}
+
+#[cfg(windows)]
+pub fn show_in_folder(path: &Path) -> Result<()> {
+    let explorer = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .context("The Windows folder could not be located")?
+        .join("explorer.exe");
+    command(explorer)
+        .arg(format!("/select,{}", path.display()))
+        .spawn()
+        .with_context(|| format!("Opening {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn show_in_folder(path: &Path) -> Result<()> {
+    anyhow::bail!("Opening {} is only supported on Windows", path.display())
+}
+
 fn resolve_runtime_dir(root: &Path, game_dir: &Path, subdir: &str, marker: &str) -> Option<PathBuf> {
     [root.join(subdir), game_dir.join("bin").join(subdir)]
         .into_iter()
@@ -343,6 +367,70 @@ fn resolve_mfg_unlocker_for_gpu(
         return Ok(None);
     }
     resolve_mfg_unlocker(root, game_dir, launch, streamline_present)
+}
+
+/// The folder with Intel's XeSS runtime files for XeMFG standalone, if both the unlocker and Intel's files are present.
+fn xemfg_parts(root: &Path, game_dir: &Path, launch: &config::LaunchOptions, saved_settings: &Values) -> Option<(PathBuf, PathBuf)> {
+    if !xemfg::wanted(launch, saved_settings) {
+        return None;
+    }
+    let unlocker = find_mfg_unlocker(root, game_dir, launch).ok().flatten()?;
+    let xess = xemfg::source(&unlocker, [root.join("xess"), game_dir.join("bin").join("xess")])?;
+    Some((unlocker, xess))
+}
+
+/// Copies Intel's XeSS runtime pair beside MFG-Unlocker when XeMFG standalone is enabled and not suppressed by OptiScaler.
+pub fn renew_xemfg_pair(root: &Path, config: &Config) {
+    let launch = &config.launch;
+    let saved_settings = if config.paths.data_dir.is_absolute() {
+        crate::settings::load(&config.paths.data_dir).unwrap_or_default()
+    } else {
+        Values::new()
+    };
+    if launch.xemfg_standalone
+        && !launch.optiscaler_xefg
+        && let Some((unlocker, xess)) = xemfg_parts(root, &config.paths.game_dir, launch, &saved_settings)
+        && let Err(error) = xemfg::copy_pair(&unlocker, &xess)
+    {
+        eprintln!("XeMFG standalone: {error:#}");
+    }
+}
+
+/// Synchronizes OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS files and `OptiScaler.ini` for the current engine.
+/// When enabled, installs/updates the active engine directory (Classic `root` or Native `native/`), cleans the
+/// inactive directory, and cleans any R&S Studio-marked MFG-Unlocker XeMFG files. When disabled, removes all
+/// R&S Studio-marked OptiScaler files from both directories. Returns a human-readable warning on failure.
+pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
+    let native_dir = native::folder(&config.paths.larp_exe).filter(|dir| dir.is_dir());
+    let (active_dir, inactive_dir) = if native::chosen(config) {
+        (native_dir.as_deref().unwrap_or(root), native_dir.as_ref().map(|_| root))
+    } else {
+        (root, native_dir.as_deref())
+    };
+    if !config.launch.optiscaler_xefg {
+        let mut warnings = Vec::new();
+        for dir in [Some(root), native_dir.as_deref()].into_iter().flatten() {
+            if let Err(error) = optiscaler_xefg::cleanup(dir) {
+                warnings.push(format!("{error:#}"));
+            }
+        }
+        return (!warnings.is_empty()).then(|| warnings.join("; "));
+    }
+    if let Some(other) = inactive_dir
+        && let Err(error) = optiscaler_xefg::cleanup(other)
+    {
+        eprintln!("OptiScaler XeFG cleanup ({}): {error:#}", other.display());
+    }
+    let Some(sources) = optiscaler_xefg::find_sources(root, &config.paths.game_dir) else {
+        return Some(
+            "OptiScaler + dlssg-to-xefg MFG is enabled, but one or more runtimes are missing (install OptiScaler, dlssg-to-xefg, and Intel XeSS)."
+                .to_owned(),
+        );
+    };
+    if let Err(error) = optiscaler_xefg::install(active_dir, &sources, config.launch.optiscaler_xefg_multiplier) {
+        return Some(format!("OptiScaler + dlssg-to-xefg could not be installed: {error:#}"));
+    }
+    None
 }
 
 /// What the page says of the unlocker. The classic engine makes 3x and 4x on an RTX 40 by itself; the native one asks
@@ -484,6 +572,9 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_LANGUAGE",
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
+    "LARP_XEMFG",
+    "LARP_OPTISCALER_XEFG",
+    "LARP_OPTISCALER_XEFG_MULT",
     "LARP_FG_CAMERA",
     "LARP_DLSS_PRESET",
     "LARP_DLSS_RR_PRESET",
@@ -849,7 +940,12 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             child.env_remove(key);
         }
     }
+    let debug = debug_vars(&config.launch.debug_vars).active;
+    child.envs(debug.iter().map(|(name, value)| (name, value)));
     child.env("LARP_LOG", "info").env("NO_COLOR", "1");
+    if kind == Kind::Play {
+        crate::mods::library::prepare(&mut child, root)?;
+    }
     if kind == Kind::Profile {
         return Ok(child);
     }
@@ -958,51 +1054,113 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     let gpu_needs_mfg_unlocker = settings::detected_gpu_needs_mfg_unlocker();
     let gpu_supports_sm86_int8 = settings::detected_gpu_supports_sm86_int8();
     let gpu_is_gtx = settings::detected_gpu_is_gtx();
-    if let Some(mult) = xess_fg_mult {
+    let dirs_for_mfg = || {
+        let mut dirs = vec![root.to_owned()];
+        dirs.extend(native::folder(&paths.larp_exe).filter(|f| native::chosen(config) && f.is_dir()));
+        dirs
+    };
+    let clean_xemfg = || {
+        let unlocker = find_mfg_unlocker(root, &paths.game_dir, launch).ok().flatten();
+        xemfg::cleanup(&dirs_for_mfg(), unlocker.as_deref());
+    };
+    if launch.optiscaler_xefg {
+        // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
         if kind == Kind::Play {
-            child.env("LARP_XESS_FG", mult);
-        }
-    } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) {
-        if launch.use_mfg_unlocker && kind == Kind::Play {
-            if gpu_needs_mfg_unlocker {
-                let fg_mode = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
-                eprintln!(
-                    "launcher: skipping MFGUnlocker.dll — RTX 40 handles frame_generation={fg_mode} natively without unlocker (only needed for 3x/4x)"
-                );
-            } else if gpu_supports_dlss_fg {
-                eprintln!(
-                    "launcher: skipping MFGUnlocker.dll — RTX 50 (Blackwell) supports native 4x Multi Frame Gen directly in the NVIDIA driver"
-                );
-            } else {
-                eprintln!(
-                    "launcher: skipping MFGUnlocker.dll — detected GPU does not support native DLSS Frame Generation (RTX 40 required for MFGUnlocker); RTX 20/30 cards should use XeSS Frame Generation"
-                );
+            clean_xemfg();
+            if let Some(warning) = sync_optiscaler_xefg(root, config) {
+                eprintln!("OptiScaler XeFG: {warning}");
             }
+            child
+                .env("LARP_OPTISCALER_XEFG", "1")
+                .env(
+                    "LARP_OPTISCALER_XEFG_MULT",
+                    launch
+                        .optiscaler_xefg_multiplier
+                        .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER)
+                        .to_string(),
+                );
         }
     } else {
-        match resolve_mfg_unlocker_for_gpu(
-            root,
-            &paths.game_dir,
-            launch,
-            streamline_dir.is_some(),
-            gpu_needs_mfg_unlocker,
-            &saved_settings,
-        ) {
-            Ok(Some(mfg)) => {
-                child.env("LARP_MFG_UNLOCKER", mfg);
-                if kind == Kind::Play {
-                    // R&S Studio already configures the unlocker: keep its first-launch menu closed.
-                    let ini = root.join(MFG_UI_INI);
+        if kind == Kind::Play
+            && let Some(warning) = sync_optiscaler_xefg(root, config)
+        {
+            eprintln!("OptiScaler XeFG cleanup: {warning}");
+        }
+        let xemfg_parts_opt = xemfg_parts(root, &paths.game_dir, launch, &saved_settings);
+        if let Some(mult) = xess_fg_mult {
+            if kind == Kind::Play {
+                clean_xemfg();
+                child.env("LARP_XESS_FG", mult);
+            }
+        } else if let Some((mfg, xess)) = xemfg_parts_opt.clone() {
+            child.env("LARP_MFG_UNLOCKER", &mfg);
+            if kind == Kind::Play {
+                let dirs = dirs_for_mfg();
+                for dir in &dirs {
+                    let ini = dir.join(MFG_UI_INI);
                     let text = fs::read_to_string(&ini).unwrap_or_default();
                     if let Some(seen) = mfg_menu_marked_seen(&text) {
-                        if let Err(error) = fs::write(&ini, seen) {
-                            eprintln!("could not write {}: {error}", ini.display());
-                        }
+                        let _ = fs::write(&ini, seen);
                     }
                 }
+                if xemfg::settle(&dirs, &mfg, Some(xess.as_path()), xemfg::multiplier(&saved_settings)) {
+                    child.env("LARP_XEMFG", "1");
+                }
             }
-            Err(error) if kind == Kind::Play => return Err(error),
-            _ => {}
+        } else if !should_load_mfg_unlocker(gpu_needs_mfg_unlocker, &saved_settings) {
+            if kind == Kind::Play {
+                clean_xemfg();
+            }
+            if launch.use_mfg_unlocker && kind == Kind::Play {
+                if gpu_needs_mfg_unlocker {
+                    let fg_mode = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
+                    eprintln!(
+                        "launcher: skipping MFGUnlocker.dll — RTX 40 handles frame_generation={fg_mode} natively without unlocker (only needed for 3x/4x)"
+                    );
+                } else if gpu_supports_dlss_fg {
+                    eprintln!(
+                        "launcher: skipping MFGUnlocker.dll — RTX 50 (Blackwell) supports native 4x Multi Frame Gen directly in the NVIDIA driver"
+                    );
+                } else {
+                    eprintln!(
+                        "launcher: skipping MFGUnlocker.dll — detected GPU does not support native DLSS Frame Generation (RTX 40 required for MFGUnlocker); RTX 20/30 cards should use XeSS Frame Generation or OptiScaler + dlssg-to-xefg"
+                    );
+                }
+            }
+        } else {
+            match resolve_mfg_unlocker_for_gpu(
+                root,
+                &paths.game_dir,
+                launch,
+                streamline_dir.is_some(),
+                gpu_needs_mfg_unlocker,
+                &saved_settings,
+            ) {
+                Ok(Some(mfg)) => {
+                    child.env("LARP_MFG_UNLOCKER", &mfg);
+                    if kind == Kind::Play {
+                        // R&S Studio already configures the unlocker: keep its first-launch menu closed.
+                        let dirs = dirs_for_mfg();
+                        for dir in &dirs {
+                            let ini = dir.join(MFG_UI_INI);
+                            let text = fs::read_to_string(&ini).unwrap_or_default();
+                            if let Some(seen) = mfg_menu_marked_seen(&text) {
+                                if let Err(error) = fs::write(&ini, seen) {
+                                    eprintln!("could not write {}: {error}", ini.display());
+                                }
+                            }
+                        }
+                        let _ = xemfg::settle(&dirs, &mfg, None, xemfg::multiplier(&saved_settings));
+                    }
+                }
+                Ok(None) => {
+                    if kind == Kind::Play {
+                        clean_xemfg();
+                    }
+                }
+                Err(error) if kind == Kind::Play => return Err(error),
+                _ => {}
+            }
         }
     }
     let force_int8 = dlss_int8_forced_by_env();
@@ -1065,12 +1223,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     let fg_choice = saved_settings.get("frame_generation").map(String::as_str).unwrap_or("off");
     let wants_sm86_fg = kind == Kind::Play
+        && !launch.optiscaler_xefg
         && gpu_supports_sm86_int8
         && saved_settings.get("frame_generator").map(String::as_str) == Some("dlss")
         && matches!(fg_choice, "2x" | "3x" | "4x");
     let sm86_dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll");
     let sm86_available = sm86_dir.is_some();
-    let mut active_int8 = eff.dlss_int8.clone();
+    let mut active_int8 = if launch.optiscaler_xefg { "off".into() } else { eff.dlss_int8.clone() };
     if wants_sm86_fg && active_int8 == "off" && sm86_available {
         active_int8 = "auto-precision".into();
     }
@@ -1774,6 +1933,13 @@ impl Runner {
         }
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
+        let no_xemfg = kind == Kind::Play
+            && !config.launch.optiscaler_xefg
+            && config.launch.xemfg_standalone
+            && !first.get_envs().any(|(key, value)| key == "LARP_XEMFG" && value.is_some());
+        let optiscaler_missing = kind == Kind::Play
+            && config.launch.optiscaler_xefg
+            && optiscaler_xefg::find_sources(&root, &config.paths.game_dir).is_none();
         let mut details = false;
         let mut embed_dir: Option<PathBuf> = None;
         if kind == Kind::Play {
@@ -1871,6 +2037,12 @@ impl Runner {
             if details {
                 output.note("The last run lost the graphics device: this start logs what the card was doing (LARP_GPU_CRASH_DETAILS=0 turns this off).");
             }
+            if no_xemfg {
+                output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR or XeSS Frame Generation off.");
+            }
+            if optiscaler_missing {
+                output.note("OptiScaler + dlssg-to-xefg MFG is enabled, but OptiScaler, dlssg-to-xefg, or Intel XeSS runtime files are missing. Install them in Settings -> Upscaling or Runtimes. MFG-Unlocker stays disabled while this mode is on.");
+            }
             let result = runner.run(first, &config, &root, &mut output);
             embed_stop.store(true, Ordering::Relaxed);
             if let Some(Some(handle)) = embed_watcher {
@@ -1917,6 +2089,11 @@ impl Runner {
                         {
                             reason.into()
                         } else {
+                            let mut report = report;
+                            if config.launch.optiscaler_xefg {
+                                // OptiScaler's own managed dxgi.dll proxy must never trigger the foreign mods\dxgi.dll warning.
+                                report.foreign_dxgi_mod = false;
+                            }
                             diagnose_exit(kind, &report, &root, &config.paths.data_dir)
                         }
                     }

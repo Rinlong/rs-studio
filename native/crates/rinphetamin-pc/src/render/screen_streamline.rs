@@ -119,6 +119,16 @@ struct Flow {
 }
 
 impl Flow {
+    /// Whether DLSS's pictures stay on across an engine camera cut (`said.reset`) without turning DLSS-G off for the
+    /// three-frame warmup and triggering Streamline's sync-present mutex drop (`dlfgPresent.cpp:1553`).
+    fn rides_cut(&mut self, cut: bool, goes_on: bool) -> bool {
+        let kept = cut && goes_on && !self.anew && self.on && self.ready_frames == READY;
+        if kept {
+            self.earlier = None;
+        }
+        kept
+    }
+
     /// Take the streak out of the flow until the present succeeds. An abandoned list breaks it too.
     fn start(&mut self, seen: Seen, sizes: Option<[[u32; 2]; 2]>, reset: bool, eligible: bool, safe: bool) -> Turn {
         let mut does = self.decides(seen);
@@ -377,7 +387,7 @@ fn direct_hudless() -> bool {
 fn matches_window(desc: D3D12_RESOURCE_DESC, format: DXGI_FORMAT, size: [u32; 2], canvas: Canvas, wanted: Wanted) -> bool {
     matches!(format, DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM)
         && canvas.at == [0, 0] && canvas.picture == size && canvas.size == size
-        && wanted.exposure == 0.0 && wanted.warmth == 0.0 && wanted.lift == 0.0
+        && wanted.exposure == 0.0 && wanted.warmth == 0.0 && wanted.lift == 0.0 && (wanted.grade == 0 || wanted.grade_strength <= 0.0)
         && desc.Format == format && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
         && desc.Width == u64::from(size[0]) && desc.Height == size[1]
         && desc.DepthOrArraySize == 1 && desc.MipLevels == 1 && desc.SampleDesc.Count == 1
@@ -466,9 +476,12 @@ impl Through {
         let seen = Seen { count, looked, menu, whole: frame.is_some(), numbered: number != 0, regained };
         let frame = frame.filter(|_| number != 0);
         let sizes = frame.as_ref().map(|(k, _)| [k.said.render, k.said.vectors_size]);
-        let reset = stalled || safe && (dropped || frame.as_ref().is_some_and(|(k, _)| k.said.reset));
+        let cut = frame.as_ref().is_some_and(|(k, _)| k.said.reset);
         // Darner 772a180 (GPL-3.0-or-later). Still draw and warp the real frame, but leave Streamline untagged until the world settles.
         let eligible = frame.is_some() && streamline::settled(front) && (!safe || front);
+        let steady = safe && eligible && !dropped && !regained && sizes == self.flow.sizes;
+        let kept_cut = self.flow.rides_cut(cut, streamline::keep_on_cut() && steady);
+        let reset = stalled || (safe && (dropped || (cut && !kept_cut)));
         let turn = self.flow.start(seen, sizes, reset, eligible, safe);
         if turn.does == Does::Alone(Why::NoNumber) {
             static SAID: std::sync::Once = std::sync::Once::new();
@@ -893,7 +906,7 @@ mod tests {
     fn direct_tag_requires_the_same_native_sdr_picture() {
         let size = [1920, 1080];
         let canvas = Canvas { size, picture: size, at: [0; 2] };
-        let wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: false };
+        let wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: false, grade: 0, grade_strength: 1.0 };
         let format = DXGI_FORMAT_R8G8B8A8_UNORM;
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: 1920, Height: 1080, MipLevels: 1, DepthOrArraySize: 1,
@@ -910,6 +923,8 @@ mod tests {
         assert!(!matches_window(desc, format, size, canvas, Wanted { exposure: 1.0, ..wanted }));
         assert!(!matches_window(desc, format, size, canvas, Wanted { warmth: -0.2, ..wanted }));
         assert!(!matches_window(desc, format, size, canvas, Wanted { lift: 0.1, ..wanted }));
+        assert!(!matches_window(desc, format, size, canvas, Wanted { grade: 1, ..wanted }));
+        assert!(matches_window(desc, format, size, canvas, Wanted { grade: 1, grade_strength: 0.0, ..wanted }));
     }
 
     #[test]

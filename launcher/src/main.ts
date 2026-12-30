@@ -74,6 +74,7 @@ import type {
   LogFilter,
   LogLine,
   LogReportPreview,
+  MenyooStatus,
   MfgStatus,
   ModCoreRepairReport,
   ModList,
@@ -115,6 +116,13 @@ import './theme.css'
 import './style.css'
 import './shell.css'
 import './rinphetamin-ui.css'
+import './marketplace/marketplace.css'
+import { createMarketPage } from './marketplace/marketplace'
+import './trophies/trophies.css'
+import { createTrophiesPage } from './trophies/trophies'
+import './debug-tab.css'
+import { createDebugTab } from './debug-tab'
+import { askBeforeReset } from './reset-dialog'
 
 type Config = Omit<BaseConfig, 'launch'> & { launch: LaunchOptions }
 type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Config; defaultLaunch: LaunchOptions }
@@ -127,6 +135,8 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'Settings', label: 'Settings', icon: icons.settings },
   { id: 'Runtimes', label: 'Runtimes', icon: icons.runtimes },
   { id: 'Mods', label: 'Mods', icon: icons.mods },
+  { id: 'Marketplace', label: 'Marketplace', icon: icons.market },
+  { id: 'Trophies', label: 'Trophies', icon: icons.trophies },
   { id: 'Console', label: 'Console', icon: icons.console },
 ]
 
@@ -289,6 +299,8 @@ function renderGameConflictBanner(): string {
 let lastProxyUndoId: string | undefined
 let vietHoaStatus: VietHoaStatus | undefined
 let vietHoaBusy = false
+let menyooStatus: MenyooStatus | undefined
+let menyooBusy = false
 let activeProfileId: string | undefined
 let profileBusy = false
 let nrLockActive = false
@@ -1240,6 +1252,10 @@ function getTopbarSubtitle(): string {
     }
     case 'Mods':
       return 'Add, order and switch off the mods loaded with the game.'
+    case 'Marketplace':
+      return 'Browse, install and update mods from your configured sources.'
+    case 'Trophies':
+      return 'Track all 54 in-game trophies recorded in achievements.json.'
     case 'Console':
       return `${logLines.length.toLocaleString()} lines captured`
   }
@@ -2509,11 +2525,11 @@ function renderVietHoaCard(): string {
         <button type="button" class="btn sm ghost" data-action="viethoa-remove"${vietHoaBusy ? ' disabled' : ''}>Remove</button>`
     } else if (vh.packageAvailable) {
       pill = '<span class="readiness-pill"><span class="dot live"></span><span>Ready · 1-Click</span></span>'
-      sub = `Bundled RSStudio-VietHoa (${countText} lines, unified Jason & Lucia pronouns & context fix).`
+      sub = `Bundled RSStudio-VietHoa ${vh.versionLabel} (GenZ/Đường phố · ${countText} lines, unified Jason & Lucia pronouns).`
       actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Installing…' : 'Install VietHoa'}</span></button>`
     } else {
       pill = '<span class="readiness-pill"><span class="dot live"></span><span>Online · 1-Click</span></span>'
-      sub = `Downloads and installs RSStudio-VietHoa (${countText} lines, SHA-256 verified) automatically in 1 click.`
+      sub = `Downloads and installs RSStudio-VietHoa ${vh.versionLabel} (GenZ/Đường phố · ${countText} lines, SHA-256 verified) automatically in 1 click.`
       actions = `<button type="button" class="btn sm primary" data-action="viethoa-install"${vietHoaBusy ? ' disabled' : ''}>${icons.download}<span>${vietHoaBusy ? 'Downloading…' : 'Download & Install'}</span></button>`
     }
   }
@@ -2617,6 +2633,196 @@ async function removeVietHoa(): Promise<void> {
     vietHoaBusy = false
     renderPane()
   }
+}
+
+function menyooLabel(mn?: MenyooStatus): string {
+  if (mn?.repair) return 'Menyoo · Repair'
+  if (mn?.legacyDxgi) return 'Menyoo · Migrate'
+  if (!mn?.installed) return 'Install Menyoo'
+  if (!mn.enabled) return 'Menyoo: Off'
+  return 'Menyoo · Enabled'
+}
+
+function renderMenyooCard(): string {
+  const mn = menyooStatus
+  let pill = '<span class="readiness-pill"><span class="dot hollow"></span><span>Checking…</span></span>'
+  let sub = 'Menyoo DX12 trainer (F8 menu, F3 freecam, Spooner, Outfits & Vietnamese UI).'
+  let actions = ''
+  if (mn) {
+    if (mn.legacyDxgi) {
+      pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Legacy dxgi.dll</span></span>'
+      sub = 'Detected legacy mods\\dxgi.dll (conflicts with Streamline/DLSS-G). Click Migrate to switch cleanly to mods\\MenyooDX12.dll.'
+      actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>${menyooBusy ? 'Migrating…' : 'Migrate to MenyooDX12'}</button>`
+    } else if (mn.repair) {
+      pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Repair needed</span></span>'
+      sub = mn.reason || 'Menyoo files are incomplete.'
+      actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>Repair Menyoo</button>`
+    } else if (mn.installed && mn.enabled) {
+      pill = '<span class="readiness-pill"><span class="dot ok"></span><span>Enabled · Press F8</span></span>'
+      sub = `${mn.versionLabel} · ${mn.cardCount} preview cards · Conflict-free MenyooDX12.dll${mn.hasViLocale ? ' · vi-VN' : ''}`
+      actions = `
+        <button type="button" class="btn sm" data-action="menyoo-toggle"${menyooBusy ? ' disabled' : ''}>Disable</button>
+        <button type="button" class="btn sm ghost" data-action="menyoo-remove"${menyooBusy ? ' disabled' : ''}>Remove</button>`
+    } else if (mn.installed && !mn.enabled) {
+      pill = '<span class="readiness-pill"><span class="dot warn"></span><span>Installed · Off</span></span>'
+      sub = `${mn.versionLabel} · ${mn.reason || 'Disabled in Mods'}`
+      actions = `
+        <button type="button" class="btn sm primary" data-action="menyoo-toggle"${menyooBusy ? ' disabled' : ''}>Enable</button>
+        <button type="button" class="btn sm ghost" data-action="menyoo-remove"${menyooBusy ? ' disabled' : ''}>Remove</button>`
+    } else if (mn.packageAvailable) {
+      pill = '<span class="readiness-pill"><span class="dot live"></span><span>Ready · 1-Click</span></span>'
+      sub = `Bundled Menyoo DX12 ${mn.versionLabel} (F8 menu, 807 preview cards, Vietnamese UI, conflict-free MenyooDX12.dll).`
+      actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>${icons.download}<span>${menyooBusy ? 'Installing…' : 'Install Menyoo'}</span></button>`
+    } else {
+      pill = '<span class="readiness-pill"><span class="dot live"></span><span>Online · 1-Click</span></span>'
+      sub = `Downloads and installs Menyoo DX12 ${mn.versionLabel} (SHA-256 verified, F8 menu, Vietnamese UI) automatically in 1 click.`
+      actions = `<button type="button" class="btn sm primary" data-action="menyoo-install"${menyooBusy ? ' disabled' : ''}>${icons.download}<span>${menyooBusy ? 'Downloading…' : 'Download & Install'}</span></button>`
+    }
+  }
+  return `
+      <section class="rs-viethoa-card rs-menyoo-card" aria-label="Menyoo DX12 Trainer">
+        <div class="rs-viethoa-left">
+          <div class="rs-menyoo-badge" aria-hidden="true">M</div>
+          <div class="rs-viethoa-copy">
+            <div class="rs-viethoa-title-row">
+              <span class="rs-viethoa-title">Menyoo DX12 Trainer (F8)</span>
+              ${pill}
+            </div>
+            <span class="rs-viethoa-sub">${esc(sub)}</span>
+          </div>
+        </div>
+        <div class="rs-viethoa-actions">${actions}</div>
+      </section>`
+}
+
+function updateTopMenyooPill(): void {
+  const pill = el('top-menyoo-pill')
+  if (!pill) return
+  const mn = menyooStatus
+  const active = Boolean(mn?.installed && mn?.enabled)
+  const warn = Boolean(mn?.legacyDxgi || mn?.repair || (mn?.installed && !mn?.enabled))
+  pill.classList.toggle('is-active', active)
+  const full = menyooLabel(mn)
+  pill.title = full
+  pill.setAttribute('aria-label', full)
+  const dot = pill.querySelector<HTMLElement>('.ps5-vn-dot')
+  if (dot) {
+    dot.className = `ps5-vn-dot ${active ? 'is-ok' : warn ? 'is-warn' : ''}`
+    dot.hidden = !mn?.installed && !mn?.legacyDxgi
+  }
+}
+
+async function refreshMenyoo(): Promise<void> {
+  try {
+    menyooStatus = await invoke<MenyooStatus>('menyoo_status', { config })
+    updateTopMenyooPill()
+    if (tab === 'Play' || tab === 'Mods') renderPane()
+  } catch {
+    menyooStatus = undefined
+    updateTopMenyooPill()
+  }
+}
+
+async function installMenyoo(): Promise<void> {
+  if (menyooBusy) return
+  menyooBusy = true
+  renderPane()
+  try {
+    const language = getLanguagePreference()
+    menyooStatus = await invoke<MenyooStatus>('install_menyoo', { config, language })
+    updateTopMenyooPill()
+    await refreshMods()
+    setNotice(menyooStatus.enabled ? 'Menyoo DX12 installed. Press F8 in-game to open.' : menyooStatus.reason, !menyooStatus.enabled)
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    menyooBusy = false
+    renderPane()
+  }
+}
+
+async function toggleMenyoo(): Promise<void> {
+  if (menyooBusy || !menyooStatus) return
+  menyooBusy = true
+  renderPane()
+  try {
+    const next = !menyooStatus.dllEnabled
+    menyooStatus = await invoke<MenyooStatus>('toggle_menyoo', { config, enabled: next })
+    updateTopMenyooPill()
+    await refreshMods()
+    setNotice(menyooStatus.enabled ? 'Menyoo DX12 enabled (F8 in-game).' : 'Menyoo DX12 disabled.')
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    menyooBusy = false
+    renderPane()
+  }
+}
+
+async function removeMenyoo(): Promise<void> {
+  if (menyooBusy) return
+  menyooBusy = true
+  renderPane()
+  try {
+    menyooStatus = await invoke<MenyooStatus>('remove_menyoo', { config })
+    updateTopMenyooPill()
+    await refreshMods()
+    setNotice('Menyoo DX12 removed (user outfits/vehicles/maps kept safely).')
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    menyooBusy = false
+    renderPane()
+  }
+}
+
+const COLOR_PRESETS: { id: string; name: string; desc: string; swatch: string; vip?: boolean }[] = [
+  { id: 'default', name: 'Mặc định game', desc: 'Tắt ReShade · giữ nguyên màu gốc', swatch: 'linear-gradient(135deg, #272b35 0%, #525969 50%, #98a2b3 100%)' },
+  { id: 'natural', name: 'Natural', desc: 'Cân bằng trắng tự nhiên, trong trẻo', swatch: 'linear-gradient(135deg, #263849 0%, #5c8a7a 52%, #e6dfc8 100%)' },
+  { id: 'photoreal_vip', name: 'Photoreal VIP', desc: 'Tương phản điện ảnh, màu da chuẩn', swatch: 'linear-gradient(135deg, #161922 0%, #6b7280 48%, #f5cfa0 100%)', vip: true },
+  { id: 'vice_sunset', name: 'Vice Sunset', desc: 'Hoàng hôn Vice City hồng – xanh ngọc', swatch: 'linear-gradient(135deg, #1b1742 0%, #ff5fa2 52%, #38bdf8 100%)', vip: true },
+  { id: 'nve_crystal', name: 'NVE Crystal', desc: 'Mát lạnh sắc nét kiểu NaturalVision', swatch: 'linear-gradient(135deg, #0d2238 0%, #3b82f6 52%, #bae6fd 100%)', vip: true },
+  { id: 'quantv_vivid', name: 'QuantV Vivid', desc: 'Rực rỡ bão hòa cao, bóng sâu', swatch: 'linear-gradient(135deg, #141a2b 0%, #f59e0b 48%, #ec4899 100%)', vip: true },
+  { id: 'cinema_kodak', name: 'Cinema Kodak', desc: 'Chất phim 35mm teal & orange', swatch: 'linear-gradient(135deg, #0f2930 0%, #2a6f75 45%, #e5984b 100%)', vip: true },
+  { id: 'cyber_night', name: 'Cyber Night', desc: 'Phố đêm neon tím – cyan sắc lạnh', swatch: 'linear-gradient(135deg, #0b0920 0%, #7c3aed 50%, #22d3ee 100%)', vip: true },
+  { id: 'golden_hour', name: 'Golden Hour', desc: 'Nắng chiều vàng ấm dịu mắt', swatch: 'linear-gradient(135deg, #2b1d14 0%, #c97b32 50%, #fde68a 100%)' },
+  { id: 'noir_grit', name: 'Noir Grit', desc: 'Tương phản mạnh, lạnh sâu, giảm màu', swatch: 'linear-gradient(135deg, #09090b 0%, #3f3f46 50%, #d4d4d8 100%)' },
+]
+
+function renderColorPresetSection(): string {
+  const curRaw = settingValue('color_preset')
+  const cur = !curRaw || curRaw === 'default' ? 'default' : curRaw
+  const strRaw = settingValue('color_preset_strength')
+  const curStr = !strRaw || strRaw === 'default' ? '100%' : strRaw
+  const strengths = ['25%', '50%', '75%', '100%', '125%']
+  const cards = COLOR_PRESETS.map(p => {
+    const active = cur === p.id
+    return `
+      <button type="button" class="rs-color-card${active ? ' is-active' : ''}" data-color-preset="${p.id}" aria-pressed="${active}">
+        <span class="rs-color-swatch" style="background:${p.swatch}"></span>
+        <span class="rs-color-meta">
+          <span class="rs-color-name">${esc(p.name)}${p.vip ? ' <span class="rs-color-vip">VIP</span>' : ''}</span>
+          <span class="rs-color-desc">${esc(p.desc)}</span>
+        </span>
+      </button>`
+  }).join('')
+  const strPills = strengths
+    .map(v => `<button type="button" class="easy-mini-pill${curStr === v ? ' is-active' : ''}" data-color-strength="${v}">${v}</button>`)
+    .join('')
+  return `
+      <div class="adv-section rs-color-section">
+        <div class="rs-color-head">
+          <div>
+            <h3 class="adv-section-title">Bộ màu game ReShade tích hợp (0 tụt FPS)</h3>
+            <p class="rs-color-sub">Chỉnh màu trực tiếp trong shader trước khi vẽ HUD — không ám màu minimap, F9/F10 hay Menyoo. Hỗ trợ SDR &amp; HDR10/RenoDX.</p>
+          </div>
+          <div class="easy-fps-row">
+            <span class="easy-fps-label">Cường độ</span>
+            <div class="easy-mini-group" role="group" aria-label="Color preset strength">${strPills}</div>
+          </div>
+        </div>
+        <div class="rs-color-grid" role="group" aria-label="In-game color presets">${cards}</div>
+      </div>`
 }
 
 async function applyHardwareProfile(profileId: HardwareProfileCard['id']): Promise<void> {
@@ -3028,6 +3234,9 @@ function renderEasyHome(): string {
           </button>
           <button type="button" class="btn sm" data-action="${vhAction}"${vietHoaBusy || (vh?.installed && vh.dllEnabled && !vh.enabled) ? ' disabled' : ''}>
             <span>${esc(vhBtnLabel)}</span>
+          </button>
+          <button type="button" class="btn sm" data-action="${menyooStatus?.installed ? 'menyoo-toggle' : 'menyoo-install'}"${menyooBusy ? ' disabled' : ''}>
+            <span>${esc(menyooLabel(menyooStatus))}</span>
           </button>
           <button type="button" class="btn sm primary" data-action="mods-add">
             ${icons.upload}<span>Install Mod</span>
@@ -4265,12 +4474,20 @@ function drawSettingsTabContent(): void {
   // Update Reset Tab button label/visibility
   const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
   if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game'
+    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'debug'
+  }
+  updateResetButtons()
+
+  if (settingsTab === 'debug') {
+    host.innerHTML = debugTab.render()
+    debugTab.drawn()
+    return
   }
 
   if (settingsTab === 'graphics') {
     host.innerHTML = `
       <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
+      ${renderColorPresetSection()}
       <div class="adv-section">
         <h3 class="adv-section-title">Post-Processing &amp; Screen Effects</h3>
         <div class="flat-rows">${postfxFields.map(renderFieldByKey).join('')}</div>
@@ -4461,6 +4678,7 @@ function renderSettings(): string {
     keybinds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>',
     game: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
     advanced: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>',
+    debug: icons.console,
   }
   return `
     <div class="ps5-settings-grid">
@@ -4478,9 +4696,17 @@ function renderSettings(): string {
         <div id="settings-warnings-slot">${renderSettingsWarningsBannerHtml()}</div>
         <div class="ps5-settings-head">
           <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>Auto-saved</span></span>
-          <button type="button" class="link-btn quiet" id="reset-tab-btn" data-action="reset-tab">
-            ${icons.revert}<span>Reset tab</span>
-          </button>
+          <div class="settings-header-right">
+            <button type="button" class="link-btn quiet" id="undo-reset-btn" data-action="undo-reset" hidden>
+              ${icons.revert}<span>Undo reset</span>
+            </button>
+            <button type="button" class="link-btn quiet" id="reset-tab-btn" data-action="reset-tab">
+              ${icons.revert}<span>Reset tab</span>
+            </button>
+            <button type="button" class="link-btn quiet" id="reset-all-btn" data-action="reset-all">
+              ${icons.revert}<span>Reset all</span>
+            </button>
+          </div>
         </div>
         <div class="settings-content" id="settings-content"></div>
       </div>
@@ -4541,9 +4767,11 @@ function renderRuntimeBadgeHtml(status: string): string {
   return `<span class="dot hollow"></span><span>Missing</span>`
 }
 
-// Both NR variants are explicit installs. A missing optional package is normal.
+// Both NR variants, VIrage, OptiScaler, and dlssg-to-xefg are optional installs.
 function standardRuntimes(): Package[] {
-  return packages.filter(pkg => pkg.id !== 'dlss-nr' && pkg.id !== 'dlss-nr-compat')
+  return packages.filter(
+    pkg => !['dlss-nr', 'dlss-nr-compat', 'virage', 'optiscaler', 'dlssg-to-xefg'].includes(pkg.id),
+  )
 }
 
 function renderRuntimes(): string {
@@ -5166,6 +5394,7 @@ function renderMods(): string {
       </section>
       ${renderModCoreMissingCallout(list, locked)}
       ${renderVietHoaCard()}
+      ${renderMenyooCard()}
       ${renderModConflictCallout()}
       <section class="card" aria-label="Keep CPU Optimizations with Mods">
         <article class="runtime-row">
@@ -5350,6 +5579,47 @@ async function pickMod(): Promise<void> {
 }
 
 /* ============================================================================
+ * Feature Modules (Debug, Marketplace, Trophies)
+ * ============================================================================ */
+
+const debugTab = createDebugTab({
+  launch: () => config.launch,
+  save: label => void saveConfig(label).catch(() => undefined),
+})
+
+const marketPage = createMarketPage({
+  config: () => config,
+  visible: () => tab === 'Marketplace',
+  redraw: () => renderPane(),
+  badge: updateMarketBadge,
+  notice: setNotice,
+  esc,
+  formatBytes,
+  icons,
+})
+
+function updateMarketBadge(): void {
+  const badge = el('nav-badge-market')
+  if (!badge) return
+  const count = marketPage.updates()
+  badge.hidden = !count
+  badge.textContent = String(count)
+}
+
+const trophiesPage = createTrophiesPage({
+  config: () => config,
+  recording: () => true,
+  visible: () => tab === 'Trophies',
+  redraw: () => renderPane(),
+  notice: setNotice,
+  esc,
+  row: () => '',
+  look: () => ({ trophySize: 'normal', trophyPlace: 'top-right', trophyVolume: 'normal' }),
+  places: [],
+  icons,
+})
+
+/* ============================================================================
  * Main View Renderer
  * ============================================================================ */
 
@@ -5379,6 +5649,12 @@ function renderPane(): void {
       break
     case 'Mods':
       pane.innerHTML = renderMods()
+      break
+    case 'Marketplace':
+      pane.innerHTML = marketPage.render()
+      break
+    case 'Trophies':
+      pane.innerHTML = trophiesPage.render()
       break
     case 'Console':
       pane.innerHTML = renderConsole()
@@ -5512,6 +5788,7 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       settingsRequest++
       values = {}
       hasSettingsBackup = false
+      trophiesPage.reset()
       await refreshSettings()
       if (previous) {
         setNotice(`Data folder changed. Existing saves in "${previous}" were not moved — use PC Setup → Import Saves if you want to copy them here.`)
@@ -5530,6 +5807,7 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       modsError = undefined
       modReplace = undefined
       modsRequest++
+      marketPage.reset()
       if (tab === 'Mods') void refreshMods()
     }
     if (tab === 'Settings') drawSettingsTabContent()
@@ -5895,6 +6173,10 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
  * ============================================================================ */
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
+  if (key === 'optiscalerXefgMultiplier' && typeof value === 'string') {
+    const parsed = Number.parseInt(value, 10)
+    if (Number.isFinite(parsed)) value = parsed
+  }
   const prevValue = config.launch[key]
   const consoleChange = key === 'console' && typeof value === 'string' && value !== config.launch.console
   Object.assign(config.launch, { [key]: value })
@@ -6156,6 +6438,67 @@ async function resetActiveSettingsTab(): Promise<void> {
   drawSettingsTabContent()
   if (launchChanged) await saveConfig(`${tabLabel} reset`)
   await flushSettingWrites(`${tabLabel} reset`)
+}
+
+let resetSnapshot: { values: Values; launch: LaunchOptions } | null = null
+
+function updateResetButtons(): void {
+  const undo = el<HTMLButtonElement>('undo-reset-btn')
+  if (undo) {
+    undo.hidden = !resetSnapshot
+  }
+}
+
+async function resetAllSettings(): Promise<void> {
+  if (!config.paths.dataDir) {
+    setNotice('Choose the data folder first.', true)
+    return
+  }
+  if (!(await askBeforeReset())) return
+  await flushSettingWrites()
+  const prevSnapshot = { values: structuredClone(values), launch: structuredClone(config.launch) }
+  try {
+    const nextValues = await invoke<Values>('reset_all_settings', { dataDir: config.paths.dataDir })
+    resetSnapshot = prevSnapshot
+    values = nextValues
+    pendingSettingWrites = {}
+    for (const key of [
+      ...graphicsTabFields,
+      ...postfxFields,
+      ...worldFields,
+      ...upscalingTabFields,
+      ...advancedEngineFields,
+      ...advancedOverrideFields,
+    ]) {
+      const defVal = boot.defaultLaunch[key as keyof LaunchOptions]
+      if (defVal !== undefined && key in boot.defaultLaunch) {
+        Object.assign(config.launch, { [key]: defVal })
+      }
+    }
+    drawSettingsTabContent()
+    updateResetButtons()
+    await saveConfig('All settings reset').catch(() => undefined)
+    flashSaved('All settings reset')
+  } catch (error) {
+    setNotice(error, true)
+  }
+}
+
+async function undoReset(): Promise<void> {
+  const prev = resetSnapshot
+  if (!prev || !config.paths.dataDir) return
+  try {
+    const restored = await invoke<Values>('restore_settings_backup', { dataDir: config.paths.dataDir })
+    values = restored
+    config.launch = prev.launch
+    resetSnapshot = null
+    drawSettingsTabContent()
+    updateResetButtons()
+    await saveConfig('Previous settings restored').catch(() => undefined)
+    flashSaved('Previous settings restored')
+  } catch (error) {
+    setNotice(error, true)
+  }
 }
 
 /* ============================================================================
@@ -6713,6 +7056,7 @@ function renderSetup(): string {
 
 function selectTab(next: Tab, focus = false): void {
   if (tab !== next) {
+    if (tab === 'Marketplace') marketPage.left()
     tab = next
     if (notice && !notice.error) setNotice()
     renderPane()
@@ -6732,6 +7076,8 @@ function selectTab(next: Tab, focus = false): void {
       modReplace = undefined
       void refreshMods()
     }
+    if (tab === 'Marketplace') marketPage.opened()
+    if (tab === 'Trophies') trophiesPage.opened()
   }
   if (focus) el('tab-' + next)?.focus()
 }
@@ -6764,6 +7110,18 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await removeVietHoa()
       break
     case 'viethoa-jump':
+      selectTab('Mods')
+      break
+    case 'menyoo-install':
+      await installMenyoo()
+      break
+    case 'menyoo-toggle':
+      await toggleMenyoo()
+      break
+    case 'menyoo-remove':
+      await removeMenyoo()
+      break
+    case 'menyoo-jump':
       selectTab('Mods')
       break
     case 'mods-replace':
@@ -7048,6 +7406,18 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'reset-tab':
       await resetActiveSettingsTab()
+      break
+    case 'reset-all':
+      await resetAllSettings()
+      break
+    case 'undo-reset':
+      await undoReset()
+      break
+    case 'debug-clear':
+      debugTab.clear()
+      break
+    case 'debug-add':
+      if (triggerBtn?.dataset.debugName) debugTab.add(triggerBtn.dataset.debugName)
       break
     case 'refresh-runtimes':
       await refreshRuntimes()
@@ -8432,6 +8802,10 @@ function wireEvents(): void {
         if (canvas) canvas.scrollTop = 0
       } else if (button.dataset.action) {
         await runAction(button.dataset.action, button)
+      } else if (button.dataset.market) {
+        await marketPage.click(button)
+      } else if (button.dataset.trophyFilter) {
+        trophiesPage.click(button)
       } else if (button.dataset.modMove) {
         const position = Number(button.dataset.modPosition)
         await changeMods('move_mod', { name: button.dataset.modMove, position })
@@ -8475,7 +8849,7 @@ function wireEvents(): void {
           await changePath('mfgUnlocker', '')
         } else {
           const defVal = boot.defaultLaunch[key as keyof LaunchOptions]
-          setLaunchOptionValue(key as keyof LaunchOptions, defVal)
+          if (defVal !== undefined) setLaunchOptionValue(key as keyof LaunchOptions, defVal)
         }
       } else if (button.dataset.logFilter) {
         logFilter = button.dataset.logFilter as LogFilter
@@ -8519,6 +8893,12 @@ function wireEvents(): void {
       } else if (button.dataset.easyFps) {
         saveTitleSetting('frame_rate', button.dataset.easyFps, 'FPS Cap')
         updateEasyHome()
+      } else if (button.dataset.colorPreset) {
+        saveTitleSetting('color_preset', button.dataset.colorPreset, 'Color Preset')
+        drawSettingsTabContent()
+      } else if (button.dataset.colorStrength) {
+        saveTitleSetting('color_preset_strength', button.dataset.colorStrength, 'Color Preset Strength')
+        drawSettingsTabContent()
       } else if (button.dataset.hwProfile) {
         await applyHardwareProfile(button.dataset.hwProfile as HardwareProfileCard['id'])
       } else if (button.dataset.preset) {
@@ -8536,6 +8916,7 @@ function wireEvents(): void {
 
   app.addEventListener('change', event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement
+    if (marketPage.change(target)) return
     if (target.dataset.language !== undefined) {
       for (const sel of document.querySelectorAll<HTMLSelectElement>('select[data-language]')) {
         if (sel !== target) sel.value = target.value
@@ -8602,6 +8983,7 @@ function wireEvents(): void {
 
   app.addEventListener('input', event => {
     const target = event.target as HTMLInputElement
+    if (marketPage.input(target) || debugTab.input(target)) return
 
     if (target.id === 'setting-search') {
       if (!search.trim()) untestedOpen = !!el<HTMLDetailsElement>('advanced-disclosure')?.open
@@ -8989,6 +9371,8 @@ function mountShell(): void {
     { id: 'Settings', shortLabel: 'Settings', icon: icons.settings },
     { id: 'Runtimes', shortLabel: 'Core', icon: icons.runtimes },
     { id: 'Mods', shortLabel: 'Mods', icon: icons.mods },
+    { id: 'Marketplace', shortLabel: 'Market', icon: icons.market },
+    { id: 'Trophies', shortLabel: 'Trophies', icon: icons.trophies },
     { id: 'Console', shortLabel: 'Log', icon: icons.console },
   ]
   app.innerHTML = `
@@ -9021,6 +9405,14 @@ function mountShell(): void {
             </span>
           </button>
 
+          <button type="button" class="ps5-tile is-menyoo" id="top-menyoo-pill" data-action="menyoo-jump" title="Menyoo: Install" aria-label="Menyoo: Install">
+            <span class="ps5-tile-inner">
+              <span class="ps5-vn-dot" hidden></span>
+              <span class="rs-menyoo-tile-mark" aria-hidden="true">M</span>
+              <span class="ps5-tile-lbl">Menyoo</span>
+            </span>
+          </button>
+
           ${tileMeta
             .map(
               item => `
@@ -9031,6 +9423,7 @@ function mountShell(): void {
                   ${item.id === 'Setup' ? '<span class="ps5-badge is-blue" id="nav-badge-setup" hidden>0</span>' : ''}
                   ${item.id === 'Runtimes' ? '<span class="ps5-badge" id="nav-badge-runtimes" hidden>0</span>' : ''}
                   ${item.id === 'Mods' ? '<span class="ps5-badge" id="nav-badge-mods" hidden>0</span>' : ''}
+                  ${item.id === 'Marketplace' ? '<span class="ps5-badge" id="nav-badge-market" hidden>0</span>' : ''}
                   ${item.id === 'Console' ? '<span class="dot live ps5-console-dot" id="nav-dot-console" hidden></span>' : ''}
                 </span>
               </button>`,
@@ -9439,6 +9832,7 @@ async function main(): Promise<void> {
     }),
     listen<PlaySessionEnded>('play-session-ended', ({ payload }) => {
       void refreshVietHoa()
+  void refreshMenyoo()
       // Always prompt on crash/failure, and after every normal play session
       // (skip only an immediate manual cancel before the game even launched).
       if (payload.failed || !payload.cancelled || payload.durationSecs >= 8) {
@@ -9495,8 +9889,10 @@ async function main(): Promise<void> {
   void refreshNrLock()
   void refreshBindings()
   void refreshVietHoa()
+  void refreshMenyoo()
   void loadPs5PresetValues()
   whenIdle('mods', () => void refreshMods())
+  whenIdle('marketplace', () => void marketPage.start().catch(error => console.warn('Marketplace updates', error)))
   if (config.paths.larpExe) {
     whenIdle('runtimes', () => void refreshRuntimes(false))
   }

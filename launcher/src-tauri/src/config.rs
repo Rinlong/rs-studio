@@ -129,6 +129,16 @@ pub struct LaunchOptions {
     pub dstorage_cache_gb: Option<u64>,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
+    /// The MFG Unlocker makes its pictures with Intel's XeSS ("XeMFG standalone", `xemfg.rs`). Off by default.
+    #[serde(default)]
+    pub xemfg_standalone: bool,
+    /// OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) for RTX 20/30 (`optiscaler_xefg.rs`).
+    /// Mutually exclusive with MFG-Unlocker and XeMFG standalone. Off by default.
+    #[serde(default)]
+    pub optiscaler_xefg: bool,
+    /// Chosen multiplier for OptiScaler + `dlssg-to-xefg` (2..=6).
+    #[serde(default = "default_optiscaler_mult")]
+    pub optiscaler_xefg_multiplier: u32,
     /// [`FG_CAMERA_REAL`] or [`FG_CAMERA_PROJECTION`]. Missing in files from before 0.7.0: real.
     pub fg_camera: String,
     /// Raw shadow reconstruction mode (`LARP_RAW_SHADOWS`): `"off"`, `"sun"`, or `"both"`.
@@ -181,6 +191,9 @@ pub struct LaunchOptions {
     /// DLSS Ray Reconstruction preset (`LARP_DLSS_RR_PRESET` / `LARP_RR_PRESET`): `"default"`, `"D"`, `"E"`, or `"F"`.
     #[serde(default = "default_str")]
     pub rr_preset: String,
+    /// The Debug tab's text ([`crate::debug_vars`]), one variable to a line (`LARP_*` or `RS_*` only).
+    #[serde(default)]
+    pub debug_vars: String,
 }
 
 fn default_str() -> String {
@@ -189,6 +202,10 @@ fn default_str() -> String {
 
 fn default_core_lock() -> bool {
     true
+}
+
+fn default_optiscaler_mult() -> u32 {
+    crate::optiscaler_xefg::DEFAULT_MULTIPLIER
 }
 
 fn deserialize_mip_bias<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -303,6 +320,9 @@ impl Default for LaunchOptions {
             dstorage_cache_gb: None,
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
+            xemfg_standalone: false,
+            optiscaler_xefg: false,
+            optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             fg_camera: FG_CAMERA_REAL.into(),
             raw_shadows: "sun".into(),
             sun_leaf_shadows: true,
@@ -323,6 +343,7 @@ impl Default for LaunchOptions {
             fog_filter: DEFAULT.into(),
             rr_force: false,
             rr_preset: DEFAULT.into(),
+            debug_vars: String::new(),
         }
     }
 }
@@ -757,6 +778,9 @@ impl Config {
         if !dlss_int8_supported(&launch.dlss_int8) {
             launch.dlss_int8 = defaults.dlss_int8;
         }
+        if !crate::optiscaler_xefg::valid_multiplier(launch.optiscaler_xefg_multiplier) {
+            launch.optiscaler_xefg_multiplier = defaults.optiscaler_xefg_multiplier;
+        }
         if !prepare_mode_supported(&launch.prepare_mode) {
             launch.prepare_mode = defaults.prepare_mode;
         }
@@ -828,6 +852,10 @@ impl Config {
         ensure!(resolution_supported(&options.resolution), "Choose a supported resolution");
         ensure!(dlss_preset_supported(&options.dlss_preset), "Choose a supported DLSS preset");
         ensure!(dlss_int8_supported(&options.dlss_int8), "Choose a supported DLSS INT8 mode");
+        ensure!(
+            crate::optiscaler_xefg::valid_multiplier(options.optiscaler_xefg_multiplier),
+            "Choose an OptiScaler XeFG multiplier between 2x and 6x"
+        );
         ensure!(
             matches!(options.rt.as_str(), "hardware" | "off"),
             "Choose a ray tracing mode"

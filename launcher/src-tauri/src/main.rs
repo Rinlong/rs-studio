@@ -1,17 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod benchmark;
 mod bindings;
 mod budget;
 mod config;
 mod cpu_profile;
+mod debug_vars;
 mod discord_rpc;
 mod foreground;
 mod game_state;
 mod hardware;
+mod marketplace;
+mod menyoo;
 mod migrate;
 mod mods;
 mod native;
+mod optiscaler_xefg;
 mod pcsetup;
 #[cfg(windows)]
 mod platform {
@@ -34,9 +39,11 @@ mod shaders;
 mod share;
 mod support;
 mod telemetry;
+mod trophies;
 mod updater;
 mod session;
 mod viethoa;
+mod xemfg;
 
 use std::{
     fs,
@@ -179,6 +186,17 @@ fn estimate_vram(config: Config, values: Values) -> i64 {
 }
 
 #[tauri::command]
+fn read_debug_vars(text: String) -> debug_vars::Read {
+    process::debug_vars(&text)
+}
+
+#[tauri::command(async)]
+fn reset_all_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(config::data_dir(&data_dir).and_then(|dir| settings::reset_all_settings(&dir)))
+}
+
+#[tauri::command]
 fn check_path(key: String, path: PathBuf) -> Reply<()> {
     reply(validate_path(&key, &path))
 }
@@ -187,6 +205,11 @@ fn check_path(key: String, path: PathBuf) -> Reply<()> {
 fn save_config(state: State<'_, Launcher>, config: Config) -> Reply<()> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config.save(&state.base))?;
+    if let Ok(root) = process::runtime_dir(&config.paths.larp_exe) {
+        if let Some(warning) = process::sync_optiscaler_xefg(&root, &config) {
+            eprintln!("OptiScaler XeFG: {warning}");
+        }
+    }
     state.discord.update_config(config.discord);
     Ok(())
 }
@@ -410,6 +433,15 @@ fn runtime_operation(
     ensure!(!native::running(), native::RUNNING);
     let root = process::runtime_dir(exe)?;
     action(&root)?;
+    if let Ok(config) = Config::load(&state.base) {
+        if config.launch.optiscaler_xefg {
+            if let Some(warning) = process::sync_optiscaler_xefg(&root, &config) {
+                eprintln!("OptiScaler XeFG: {warning}");
+            }
+        } else {
+            process::renew_xemfg_pair(&root, &config);
+        }
+    }
     Ok(runtimes::list(Some(&root)))
 }
 
@@ -422,8 +454,10 @@ async fn install_runtimes(
 ) -> Reply<Vec<runtimes::Status>> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
+        let optiscaler_xefg_active = Config::load(&state.base)
+            .is_ok_and(|config| config.launch.optiscaler_xefg);
         reply(runtime_operation(&state, &larp_exe, |root| {
-            runtimes::install(&app, root, id.as_deref())
+            runtimes::install(&app, root, id.as_deref(), optiscaler_xefg_active)
         }))
     })
     .await
@@ -979,6 +1013,7 @@ fn main() {
                 base.clone(),
                 initial_discord,
             );
+            marketplace::installer::set_manifest(base.join("marketplace-installed.json"));
             app.manage(Launcher {
                 base,
                 operations: Arc::default(),
@@ -1001,12 +1036,18 @@ fn main() {
                 let _ = state.runner.stop();
             }
         })
+        .register_asynchronous_uri_scheme_protocol(marketplace::PICTURES, |context, request, answer| {
+            marketplace::answer_picture(context.app_handle(), &request, answer);
+        })
         .invoke_handler(tauri::generate_handler![
+            audio::audio_outputs,
             bootstrap,
             load_game_artwork,
             hardware_info,
             estimate_vram,
             check_path,
+            read_debug_vars,
+            reset_all_settings,
             save_config,
             load_settings,
             save_settings,
@@ -1076,10 +1117,38 @@ fn main() {
             mods::open_install_folder,
             mods::open_windows_security,
             mods::repair_mod_core,
+            mods::install_mods,
+            mods::set_mod_profile,
+            mods::manage_library,
+            mods::read_mod_settings,
+            mods::preview_mods,
+            marketplace::marketplace_browse,
+            marketplace::marketplace_mod_detail,
+            marketplace::marketplace_install,
+            marketplace::marketplace_cancel_download,
+            marketplace::marketplace_uninstall,
+            marketplace::marketplace_toggle_mod,
+            marketplace::marketplace_list_installed,
+            marketplace::marketplace_check_updates,
+            marketplace::marketplace_list_sources,
+            marketplace::marketplace_probe_source,
+            marketplace::marketplace_add_source,
+            marketplace::marketplace_add_default_sources,
+            marketplace::marketplace_edit_source,
+            marketplace::marketplace_enable_source,
+            marketplace::marketplace_remove_source,
+            marketplace::marketplace_sync_source,
+            marketplace::marketplace_open_page,
+            marketplace::marketplace_open_folder,
+            trophies::list_trophies,
             viethoa::viethoa_status,
             viethoa::install_viethoa,
             viethoa::toggle_viethoa,
             viethoa::remove_viethoa,
+            menyoo::menyoo_status,
+            menyoo::install_menyoo,
+            menyoo::toggle_menyoo,
+            menyoo::remove_menyoo,
             benchmark::benchmark_available,
             benchmark::open_benchmark_results,
             benchmark::latest_benchmark_result,

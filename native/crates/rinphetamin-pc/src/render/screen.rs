@@ -407,7 +407,7 @@ impl State {
         let request = generate::asked();
         let intel = generate::intel_chain(request, || xefg::why_not().is_none());
         let dlss = request.0 > 0 && request.1 == generate::Generator::Dlss;
-        let proxied = !intel && streamline::takes_window(dlss);
+        let proxied = !intel && streamline::takes_window(dlss, request.0 > 0 && request.1 == generate::Generator::Fsr);
         // A cutscene pause (Ok(0)) keeps the same chain. An unavailable generator leaves the ordinary canvas alone.
         let fit = request.0 != 0 && borderless() && (intel || dlss && proxied || generate::wanted_by(request).is_ok());
         let canvas = present_canvas(picture_is, meant, self.inside, fit);
@@ -470,7 +470,7 @@ impl State {
             return Ok(false);
         }
         self.generated.worked = None;
-        self.catch_up()?;
+        if as_ever && self.overlaps(request) { self.goes_on_showing()? } else { self.catch_up()? }
         let chain = self.chain.as_mut().ok_or("there is no window")?;
         if resize(chain) {
             let _its = lock(&turn);
@@ -504,6 +504,10 @@ impl State {
         let engines = Engines { picture: &picture, bright: planes[under].colours == BRIGHT, over: over.as_ref(), apart, size: picture_is, canvas, format, panes: &panes };
         let looked = self.shots.wants(frame);
         let made = self.generates(&engines, looked, request, &mut ended)?;
+        if !made {
+            // (This one is shown as it is, behind all of the last.)
+            self.catch_up()?;
+        }
         if made || self.whose == Whose::Own {
             // (Nothing was made of it beside the next frame.)
             ended.take().inspect(|l| l.goes_on());
@@ -1727,6 +1731,9 @@ impl Pass {
                     };
             }
             let wanted = (self.wanted)();
+            let grade = wanted.grade.min(15);
+            let grade_pct = (wanted.grade_strength.clamp(0.0, 2.55) * 100.0).round() as u32;
+            what |= (grade << 8) | ((grade_pct & 0xFF) << 12);
             let size = canvas.picture;
             let own = laid.over.as_ref().map_or(size, |over| {
                 let desc = over.texture.GetDesc();

@@ -1437,8 +1437,109 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) ->
     checks.push(check_controllers(&procs));
     checks.extend(check_overlays(&procs));
     checks.push(check_memory(&facts, &config.paths.cache_dir));
+    checks.extend(check_d3ds_cache(
+        &facts,
+        &config.paths.cache_dir,
+        std::env::var_os("LOCALAPPDATA").as_deref().map(Path::new),
+    ));
     checks.extend(check_native(config));
     checks
+}
+
+/// Minimum Native `pipelines.bin` size before checking Windows `D3DSCache` size ratio.
+const MIN_PIPELINE_CACHE_FOR_D3DS_CHECK: u64 = 512 << 20;
+
+fn format_cache_size(bytes: u64) -> String {
+    if bytes >= 1 << 30 {
+        format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
+    } else {
+        format!("{} MiB", bytes >> 20)
+    }
+}
+
+/// Largest `*_VEN_*.dxcache` file under `%LOCALAPPDATA%\D3DSCache\*\`.
+fn largest_d3ds_cache_bytes(local_appdata: &Path) -> Option<u64> {
+    let root = local_appdata.join("D3DSCache");
+    let mut best = None;
+    for entry in fs::read_dir(root).ok()?.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(dir) else { continue };
+        for file in files.flatten() {
+            let path = file.path();
+            let is_dxcache = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("dxcache"));
+            let is_card_cache = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_uppercase().contains("_VEN_"));
+            if is_dxcache
+                && is_card_cache
+                && let Ok(meta) = fs::metadata(&path)
+            {
+                let len = meta.len();
+                if best.is_none_or(|prev| len > prev) {
+                    best = Some(len);
+                }
+            }
+        }
+    }
+    best
+}
+
+fn check_d3ds_cache(facts: &Facts, cache_dir: &Path, local_appdata: Option<&Path>) -> Option<Check> {
+    if cache_dir.as_os_str().is_empty() {
+        return None;
+    }
+    let code_bytes = fs::metadata(cache_dir.join("pipelines").join("pc").join("pipelines.bin")).ok()?.len();
+    if code_bytes < MIN_PIPELINE_CACHE_FOR_D3DS_CHECK {
+        return None;
+    }
+    let local = local_appdata?;
+    let title = "Direct3D shader cache";
+    let nvidia_tip = if facts.vendor == 0x10de {
+        " In NVIDIA Control Panel -> Manage 3D settings, set Shader Cache Size to 10 GB (or Unlimited) to prevent mid-game and cutscene shader stutters."
+    } else {
+        " Make sure disk cleanup or driver settings are not capping or clearing Windows' Direct3D shader cache."
+    };
+    let Some(cache_bytes) = largest_d3ds_cache_bytes(local) else {
+        return Some(Check::new(
+            "d3dscache",
+            title,
+            Status::Warn,
+            format!(
+                "No Windows D3DSCache file found yet for your {} pipeline cache.{nvidia_tip}",
+                format_cache_size(code_bytes)
+            ),
+        ));
+    };
+    if cache_bytes < code_bytes / 32 {
+        Some(Check::new(
+            "d3dscache",
+            title,
+            Status::Warn,
+            format!(
+                "Windows D3DSCache is only {} for a {} pipeline cache — it may be capped or pruned.{nvidia_tip}",
+                format_cache_size(cache_bytes),
+                format_cache_size(code_bytes)
+            ),
+        ))
+    } else {
+        Some(Check::new(
+            "d3dscache",
+            title,
+            Status::Ok,
+            format!(
+                "{} cached for a {} pipeline cache.",
+                format_cache_size(cache_bytes),
+                format_cache_size(code_bytes)
+            ),
+        ))
+    }
 }
 
 /// Applies the system fix of check `id` (the preset is the frontend's).

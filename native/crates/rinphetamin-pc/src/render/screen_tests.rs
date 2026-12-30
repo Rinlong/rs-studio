@@ -25,7 +25,7 @@ impl Shots for Every {
     }
 }
 
-struct Never;
+pub(super) struct Never;
 
 impl Shots for Never {
     fn wants(&self, _: u64) -> bool {
@@ -36,7 +36,7 @@ impl Shots for Never {
     }
 }
 
-fn hidden([width, height]: [u32; 2]) -> Option<usize> {
+pub(super) fn hidden([width, height]: [u32; 2]) -> Option<usize> {
     // SAFETY: a plain creation, with a class of the system's.
     unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, width as i32, height as i32, None, None, None, None) }
         .ok()
@@ -44,7 +44,7 @@ fn hidden([width, height]: [u32; 2]) -> Option<usize> {
 }
 
 /// A texture of the engine's object `object` with these texels of four bytes.
-fn texture(gpu: &Gpu, all: &Textures, object: usize, [width, height]: [u32; 2], format: u32, texel: impl Fn(u32, u32) -> u32) -> Arc<Tex> {
+pub(super) fn texture(gpu: &Gpu, all: &Textures, object: usize, [width, height]: [u32; 2], format: u32, texel: impl Fn(u32, u32) -> u32) -> Arc<Tex> {
     let tex = all.of(object, &[3, 0, 0, 0, width, 0, height, 1 | 1 << 16, format, 1, 0, 0, 5, 0]).unwrap();
     fill(gpu, &tex.resource, [width, height], format, texel);
     tex
@@ -102,7 +102,7 @@ fn panel(at: [u32; 2], size: [u32; 2], n: u32) -> Pane {
     Pane { at, size, texels }
 }
 
-fn plane(object: &usize, colours: u32) -> Plane {
+pub(super) fn plane(object: &usize, colours: u32) -> Plane {
     Plane { token: 0, count: 1, resources: object, part: [0; 2], colours, rest: [0; 7] }
 }
 
@@ -417,7 +417,7 @@ fn drawn_on(gpu: &Gpu, pass: &mut Pass, canvas: Canvas, format: DXGI_FORMAT, whi
     }
 }
 
-const PLAIN: Wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: true };
+const PLAIN: Wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: true, grade: 0, grade_strength: 1.0 };
 
 /// The radar's corner gets smaller, larger or goes to the edge; the rest of the interface stays where it is.
 #[test]
@@ -1198,7 +1198,7 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     let off = shows(Round { what: "off", frames: 40, ..one.clone() });
     assert!(off.told.is_none_or(|[on, ..]| on == 0) && off.between == 0, "{off:?}");
     generate::ask(each);
-    right(shows(Round { what: "on again", ..one.clone() }), if streamline::takes_window(false) { pause } else { new }, 2);
+    right(shows(Round { what: "on again", ..one.clone() }), if streamline::takes_window(false, false) { pause } else { new }, 2);
     let named = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     if named("LARP_FSR_PATH") {
         fsr::install(&gpu.device);
@@ -1376,6 +1376,58 @@ fn a_present_without_panels_uploads_nothing_and_makes_nothing() {
         // Where nobody offers generated pictures, whoever asks for them hears why, in words. Nothing else is taken.
         let (words, _) = allocations(generate::asked);
         assert!(if words == 0 { taken[0] == 0 } else { taken[0].is_multiple_of(words) }, "{taken:?}, {words}");
+    }
+    assert_eq!(gpu.complaints(), Vec::<String>::new());
+}
+
+#[test]
+fn reshade_color_presets_grade_scene_only_and_bypass_at_default() {
+    use std::cell::Cell;
+    thread_local! {
+        static TEST_GRADE: Cell<(u32, f32)> = const { Cell::new((0, 1.0)) };
+    }
+    let Some(gpu) = Gpu::get() else { return };
+    let textures = Textures::new(&gpu.device).unwrap();
+    let mut pass = Pass::new(&gpu.device).unwrap();
+    pass.wanted = || {
+        let (grade, grade_strength) = TEST_GRADE.get();
+        Wanted { grade, grade_strength, ..PLAIN }
+    };
+
+    // Solid mid-warm scene pixel & opaque cyan HUD overlay pixel in the right half.
+    let scene_obj = 0x5100usize;
+    let hud_obj = 0x5101usize;
+    let size = [16u32, 8];
+    let scene_tex = texture(&gpu, &textures, scene_obj, size, 28, |_, _| 0xff50_80b8);
+    let hud_tex = texture(&gpu, &textures, hud_obj, size, 28, |x, _| if x >= 8 { 0xff20_c0e0 } else { 0x0000_0000 });
+
+    TEST_GRADE.set((0, 1.0));
+    let baseline = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &scene_tex, false, Some(&hud_tex));
+    let base_scene = at(&baseline, 2, 2);
+    let base_hud = at(&baseline, 12, 2);
+
+    TEST_GRADE.set((3, 0.0));
+    let zero_str = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &scene_tex, false, Some(&hud_tex));
+    assert_eq!(at(&zero_str, 2, 2), base_scene, "strength 0.0 must be bit-identical to default");
+    assert_eq!(at(&zero_str, 12, 2), base_hud);
+
+    let mut seen_looks = Vec::new();
+    for grade in 1..=9u32 {
+        TEST_GRADE.set((grade, 1.0));
+        let shot = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &scene_tex, false, Some(&hud_tex));
+        let px = at(&shot, 2, 2);
+        let hud = at(&shot, 12, 2);
+        assert_ne!(px, base_scene, "grade {grade} should transform SDR scene pixels");
+        assert_eq!(hud, base_hud, "grade {grade} must not tint opaque HUD pixels");
+        assert!(!seen_looks.contains(&px), "grade {grade} should produce a distinct look (saw {px:#x})");
+        seen_looks.push(px);
+
+        // HDR10 path stays finite and distinct from ungraded too.
+        TEST_GRADE.set((0, 1.0));
+        let hdr_base = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R10G10B10A2_UNORM, 150.0, &scene_tex, false, None);
+        TEST_GRADE.set((grade, 1.0));
+        let hdr_shot = drawn(&gpu, &mut pass, size, DXGI_FORMAT_R10G10B10A2_UNORM, 150.0, &scene_tex, false, None);
+        assert_ne!(at(&hdr_shot, 2, 2), at(&hdr_base, 2, 2), "grade {grade} should transform HDR10 scene pixels");
     }
     assert_eq!(gpu.complaints(), Vec::<String>::new());
 }

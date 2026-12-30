@@ -1,5 +1,22 @@
 # Changelog — R&S Studio by rinphetamin
 
+## v1.1.0 (2026-12-30) — Việt hóa v3.0 (GenZ / Đường phố), 1-Click Menyoo DX12, Built-in Zero-Overhead ReShade Presets & v0.8.3-rc2 Upgrades
+
+- **Việt hóa GenZ / Đường phố v3.0 (`RSStudio-VietHoa-v3.0.zip` & All-in-One `rs-studio-win64-viethoa.zip`):**
+  - Integrates the v3.0 Vietnamese localization (`491,246` replaced lines across `data.dtx`, `shared_minigame000.dtx`, `story000.dtx` + updated `.gfx` font package, zero tag/placeholder errors) with 1-click auto-download/upgrade from `v1.1.0-viethoa` and `PRIMARY` `rinphetamin-VietHoa.dll`.
+- **1-Click Menyoo DX12 Integration (`launcher/src-tauri/src/menyoo.rs`, `launcher/src/main.ts`):**
+  - Adds sidebar `#top-menyoo-pill`, Mods `renderMenyooCard()`, Easy Mode install button, and automatic download/SHA-256 verification from `v1.1.0-menyoo` (`RSStudio-Menyoo-v4.3.2.zip`).
+  - Automatically migrates legacy `mods\dxgi.dll` to conflict-free `mods\MenyooDX12.dll` (avoiding Streamline/DLSS-G `0x887A002B` conflicts).
+- **Built-in Zero-Overhead ReShade In-Game Color Presets (`screen.hlsl`, `screen_texel.dxil`, `screen_streamline.rs`, `menu.rs`, `main.ts`):**
+  - Single-pass pure-ALU grading fused into `screen.hlsl` before HUD composition (0 extra render targets/VRAM, zero tinting of HUD/minimap/F9/F10/Menyoo, SDR & HDR10/RenoDX compatible).
+  - 10 curated color presets (`default`, `natural`, `photoreal_vip`, `vice_sunset`, `nve_crystal`, `quantv_vivid`, `cinema_kodak`, `cyber_night`, etc.) + `25%`–`125%` strength selector with live F10 preview (top of `HDR & FX`) and visual swatch picker in Launcher `Settings → Graphics`.
+  - Streamline DLSS-G direct-tag bypass guard keeps active color grading visible when Frame Generation is enabled.
+- **Tequila `v0.8.3-rc2` Compatible Upgrades (keeping R&S Studio fixed Neo-Graphite launcher & top-bar F10 signature overlay):**
+  - **Runtimes (15 packages):** adds optional `optiscaler`, `dlssg-to-xefg` (2×–6× Intel XeSS MFG for RTX 20/30), and `virage` (benchmark harness); adds `optiscalerXefg`, `optiscalerXefgMultiplier`, and `xemfgStandalone` controls.
+  - **Native Core & W6 PSO Quarantine Fix:** fixes `compiled.rs::put()` so freshly recompiled valid PSOs are removed from `render.pipelines.quarantine` instead of staying permanently quarantined; adds `memory_free()` / `ROOMY` check, `dlss_nr` `nr_preset`/`nr_style`, `fast_startup` support, and `rinphetamin-input` fast-startup reset fixes.
+  - **F10 Read-Only Mods Page:** adds `mods/installed.rs` and `panels/studio/mods_page.rs` (6-tab top-bar layout: `Picture`, `HDR & FX`, `Untested`, `Controls`, `Mods`, `Native`) with `vi.json` localization.
+  - **Launcher Pages & Backend:** adds **Marketplace** (browse/install/update mods from configured sources with `larp-modman` `catalog`/`compat` and `MOD-CATALOG.md`), **Trophies** (54-trophy tracker from `achievements.json`), **Debug** tab (`LARP_*` / `RS_*` live editor), **Reset all** with **Undo reset**, and `audio_outputs` / `reset_all_settings` IPCs.
+
 ## v1.0.0 (2026-12-30) — R&S Studio 1.0 Official (4 GB Native Core, Non-Destructive Core Lock, SM86 INT8 FG, Wave 1/2 + X1–X4, AAA Neo-Graphite UI)
 
 - **Non-Destructive Core Lock & Live Setting Warnings (`launcher/src-tauri/src/{settings.rs, main.rs, process.rs}`, `launcher/src/{main.ts, types.ts}`):**

@@ -150,6 +150,25 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'xemfgStandalone',
+    label: 'XeMFG (XeSS Multi Frame Generation)',
+    description: 'Experimental: MFG-Unlocker makes its frames with Intel XeSS instead of DLSS. Applies at the next launch.',
+    control: 'toggle',
+  },
+  {
+    key: 'optiscalerXefg',
+    label: 'OptiScaler + dlssg-to-xefg MFG (RTX 20/30)',
+    description: 'Experimental, off by default. Replaces DLSS Frame Generation with Intel XeSS Multi-Frame Generation (2×–6×) via OptiScaler v10 and dlssg-to-xefg on NVIDIA RTX 20 and 30 series GPUs. Reuses the Intel XeSS runtime. Automatically disables MFG-Unlocker and XeMFG while active, and restores your files cleanly when turned off.',
+    control: 'toggle',
+  },
+  {
+    key: 'optiscalerXefgMultiplier',
+    label: 'OptiScaler XeFG Multiplier',
+    description: 'Frame generation multiplier written to OptiScaler.ini for dlssg-to-xefg (2× to 6×). Applies at the next launch.',
+    control: 'segmented',
+    choices: [['2', '2×'], ['3', '3×'], ['4', '4×'], ['5', '5×'], ['6', '6×']],
+  },
+  {
     key: 'fgCamera',
     label: 'Frame Gen Camera',
     description: 'What DLSS Frame Generation knows of the camera. Real, the default, is the game\'s own. Projection tells it nothing of the camera\'s movement: try it if wheels flicker in the generated frames. In our test at 4× both had the same delay. No shader is rebuilt.',
@@ -546,6 +565,7 @@ export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'keybinds', label: 'Keybinds' },
   { id: 'game', label: 'Game & Paths' },
   { id: 'advanced', label: 'Advanced' },
+  { id: 'debug', label: 'Debug' },
 ]
 
 export interface KeybindActionMeta {
@@ -767,13 +787,18 @@ export const upscalingTabFields: string[] = [
   'rrForce',
   'neural_rendering',
   'neural_rendering_scale',
+  'nr_preset',
+  'nr_style',
   'dlssInt8',
   'upscaler_sharpening',
   'upscaler_sharpener',
   'rcasTiled',
   'frame_generation',
   'frame_generator',
+  'optiscalerXefg',
+  'optiscalerXefgMultiplier',
   'useMfgUnlocker',
+  'xemfgStandalone',
   'fgCamera',
   'reflex',
   'frame_warp',
@@ -821,6 +846,9 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler_mode: 'Higher quality renders more native pixels; Performance gives more FPS. Native / DLAA renders at full resolution for the best image (Series X only, needs the most VRAM).',
   neural_rendering: 'Experimental DLSS 5 lighting and detail. Requires native Windows, a current driver and an active upscaler. Install the signed RTX 50 or unsigned openNR RTX 20/30/40 package in Runtimes. Uses more VRAM and reduces FPS.',
   neural_rendering_scale: 'Lower settings reduce GPU work and fine detail while keeping the display resolution unchanged.',
+  nr_preset: 'Selects DLSS 5 model preset (0 to 3). Unavailable presets fall back to the DLL default; changing reloads the model.',
+  nr_style: 'Selects DLSS 5 look (DLSSNR.Style): Standard (0), Natural (1), Cinematic (2) or Style 3 (3). Applies live.',
+  fast_startup: 'Speeds up initial game boot by trimming redundant startup checks and waits.',
   frame_warp: 'Experimental camera correction just before display. Requires an RTX GPU, an upscaler and nvngx_latewarp.dll from Runtimes. Works with frame generation off or set to DLSS.',
   frame_warp_reach: 'Limits rotation per frame. Values above the default of 1.9° can smear the edges of the image.',
   ray_reconstruction: 'Replaces built-in spatial RT denoisers with NVIDIA DLSS Ray Reconstruction. Requires nvngx_dlssd.dll in Runtimes. Force on keeps it and Max Ray Tracing active even under 10 GB VRAM.',
@@ -892,6 +920,18 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '75%', label: '75%' },
     { value: '50%', label: '50%' },
     { value: '25%', label: '25%' },
+  ],
+  nr_preset: [
+    { value: 'default', label: '0', matches: ['default', '0'] },
+    { value: '1', label: '1' },
+    { value: '2', label: '2' },
+    { value: '3', label: '3' },
+  ],
+  nr_style: [
+    { value: 'default', label: 'Standard', matches: ['default', 'standard', '0'] },
+    { value: 'natural', label: 'Natural', matches: ['natural', '1'] },
+    { value: 'cinematic', label: 'Cinematic', matches: ['cinematic', '2'] },
+    { value: '3', label: 'Style 3', matches: ['3'] },
   ],
   frame_warp: [
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
@@ -1006,6 +1046,9 @@ export const runtimeHighlights: Record<string, string> = {
   xess: 'Intel XeSS SR + FG',
   streamline: 'DLSS Frame Gen + Reflex',
   mfg: 'RTX 20/30/40 DLSS FG Unlocker',
+  optiscaler: 'Optional · OptiScaler v10',
+  'dlssg-to-xefg': 'Optional · XeSS MFG 2×–6×',
+  virage: 'Optional · Benchmark Harness',
 }
 
 /* Crisp 1.5px stroke monochrome SVG icons (100% inline, CSP 'self' compliant) */
@@ -1018,6 +1061,8 @@ export const icons = {
   settings: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.2h11M2.5 8h11M2.5 11.8h11"/><circle cx="5.5" cy="4.2" r="1.5" fill="var(--bg-elevated)"/><circle cx="10.5" cy="8" r="1.5" fill="var(--bg-elevated)"/><circle cx="6.8" cy="11.8" r="1.5" fill="var(--bg-elevated)"/></svg>`,
   runtimes: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 13.5 5 8 8 2.5 5 8 2Z"/><path d="M2.5 8 8 11l5.5-3"/><path d="M2.5 11 8 14l5.5-3"/></svg>`,
   mods: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/><path d="M11.25 2.5V7M9 4.75h4.5"/></svg>`,
+  market: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.4h10l-.7 7.1a1 1 0 0 1-1 .9H4.7a1 1 0 0 1-1-.9L3 5.4Z"/><path d="M5.6 7.3V4.9a2.4 2.4 0 0 1 4.8 0v2.4"/></svg>`,
+  trophies: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 2.5h6.8v3.6a3.4 3.4 0 0 1-6.8 0Z"/><path d="M4.6 3.7H2.3v.9a2.3 2.3 0 0 0 2.5 2.3M11.4 3.7h2.3v.9a2.3 2.3 0 0 1-2.5 2.3M8 9.5v4M5.4 13.5h5.2"/></svg>`,
   console: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.8"/><path d="M4.8 6.4 7 8.4l-2.2 2M8.4 10.4h2.8"/></svg>`,
   palette: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6V2.2Z" fill="currentColor"/></svg>`,
   search: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="m10.8 10.8 2.8 2.8"/></svg>`,

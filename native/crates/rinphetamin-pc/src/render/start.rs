@@ -144,7 +144,20 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let preload = Preload::asked(most);
     let most = preload.stays(most);
     let evicts = std::env::var("LARP_COLD_PSO_EVICT").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"));
-    let pipelines = Pipelines::with(&device, pack.clone(), pipeline_threads(), compiled)?.at_most(most).drawn_stay(!evicts).without(broken(&device, folder.as_deref()));
+    let keep_graphics = super::pipelines::keep_graphics_asked();
+    if keep_graphics {
+        let total_gib = super::pipelines::memory_here() >> 30;
+        if total_gib > 0 && total_gib < 48 {
+            tracing::warn!(total_gib, "PC renderer: LARP_KEEP_GRAPHICS_PIPELINES=1 on <48 GiB RAM may increase memory pressure");
+        } else {
+            tracing::info!(total_gib, "PC renderer: keeping all warmed graphics pipelines resident (LARP_KEEP_GRAPHICS_PIPELINES=1)");
+        }
+    }
+    let pipelines = Pipelines::with(&device, pack.clone(), pipeline_threads(), compiled)?
+        .at_most(most)
+        .drawn_stay(!evicts)
+        .keep_graphics(keep_graphics)
+        .without(broken(&device, folder.as_deref()));
     let workers = Instant::now();
     let space = Arc::new(Space::new(&device)?);
     // SAFETY: the image and its tracker globals stay mapped for the renderer's lifetime.
@@ -157,7 +170,18 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     // A draw waits for its pipeline. What is left out may never come again: the engine fills tables its lighting divides by once, while it
     // starts, and draws into atlases when something appears.
     let wait = if std::env::var("LARP_PC_RENDER_WAIT").is_ok_and(|v| v.trim() == "0") { Duration::ZERO } else { WAIT };
-    let programs = Programs::new(pipelines, Box::new(device::described), wait).noted_in(drawn);
+    let wait_budget = super::programs::pipeline_wait_budget();
+    if !wait.is_zero() {
+        match wait_budget {
+            Some(budget) => tracing::info!(
+                budget_ms = budget.as_millis() as u64,
+                "PC renderer: in-world graphics pipelines wait up to {} ms per frame before deferring (LARP_PIPELINE_WAIT_MS=0 blocks as before)",
+                budget.as_millis()
+            ),
+            None => tracing::info!("PC renderer: LARP_PIPELINE_WAIT_MS=0: draws block until their pipeline is ready"),
+        }
+    }
+    let programs = Programs::new(pipelines, Box::new(device::described), wait).with_wait_budget(wait_budget).noted_in(drawn);
     let seconds = if raw::armed() { raw::forms() } else { Vec::new() };
     let programs = programs.with_seconds(&[seconds, raw_shadows::wanted(), super::recorder::prove::asked(&pack)].concat());
     super::clock::start(&device);

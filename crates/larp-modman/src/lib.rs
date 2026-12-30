@@ -23,6 +23,8 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+pub mod catalog;
+pub mod compat;
 pub mod truekeys;
 
 pub const DISABLED_DIR: &str = "disabled";
@@ -383,6 +385,26 @@ pub fn set_position(dir: &Path, name: &str, position: usize) -> io::Result<()> {
         lines.push(ORDER_HEADER);
     }
     lines.extend(names.iter().map(String::as_str));
+    let part = dir.join(format!("{ORDER_FILE}.part"));
+    check_not_link(&part)?;
+    fs::write(&part, lines.join("\r\n") + "\r\n")?;
+    fs::rename(&part, dir.join(ORDER_FILE))
+}
+
+/// Writes `load-order.txt` atomically while preserving existing comment lines.
+pub fn write_order(dir: &Path, order: &[String]) -> io::Result<()> {
+    check_writable(dir)?;
+    let text = order_text(dir)?;
+    let mut lines: Vec<&str> = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('#'))
+        .collect();
+    if lines.is_empty() {
+        lines.push(ORDER_HEADER);
+    }
+    lines.extend(order.iter().map(String::as_str));
     let part = dir.join(format!("{ORDER_FILE}.part"));
     check_not_link(&part)?;
     fs::write(&part, lines.join("\r\n") + "\r\n")?;

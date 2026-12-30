@@ -1,5 +1,5 @@
 export type Values = Record<string, string>
-export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Console'
+export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Marketplace' | 'Trophies' | 'Console'
 
 /** Non-blocking hardware/VRAM advisory returned by `audit_settings_warnings`. */
 export interface SettingWarning {
@@ -126,13 +126,27 @@ export interface VietHoaStatus {
   versionLabel: string
 }
 
+export interface MenyooStatus {
+  packageAvailable: boolean
+  installed: boolean
+  enabled: boolean
+  dllEnabled: boolean
+  legacyDxgi: boolean
+  repair: boolean
+  reason: string
+  dllName: string
+  versionLabel: string
+  cardCount: number
+  hasViLocale: boolean
+}
+
 export interface HardwareProfileReply {
   values: Values
   config: Config
   console: string
 }
 export type ProcessKind = 'play' | 'shaders' | 'profile'
-export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced'
+export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced' | 'debug'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
 export type PromptStyle = 'auto' | 'keys' | 'xbox' | 'playstation'
 export type AutoCenterMode = 'auto' | 'off' | 'on'
@@ -229,6 +243,13 @@ export interface LaunchOptions {
   rrForce: boolean
   /** DLSS Ray Reconstruction preset (`LARP_DLSS_RR_PRESET` / `LARP_RR_PRESET`). */
   rrPreset: string
+  /** Optional `LARP_*` / `RS_*` environment overrides from the Debug tab (one per line). */
+  debugVars?: string
+  /** OptiScaler v10 + dlssg-to-xefg Intel XeSS Multi-Frame Generation (2x–6x). */
+  optiscalerXefg?: boolean
+  optiscalerXefgMultiplier?: number
+  /** MFG-Unlocker XeMFG standalone mode. */
+  xemfgStandalone?: boolean
 }
 
 export interface PlaySessionEnded {

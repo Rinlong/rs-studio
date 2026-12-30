@@ -43,6 +43,62 @@ fn int8_modes(value: &str) -> Option<[&'static str; 2]> {
     })
 }
 
+/// Whether the library is wanted on a card that is not NVIDIA's too.
+pub(super) fn xemfg_wanted() -> bool {
+    !optiscaler_xefg_active() && var("LARP_XEMFG").as_deref() == Some("1")
+}
+
+/// Whether OptiScaler v10 + `dlssg-to-xefg` Multi-Frame Generation is active for this launch.
+/// While true, MFG-Unlocker is strictly suppressed so the two frame-gen layers never conflict.
+pub(super) fn optiscaler_xefg_active() -> bool {
+    var("LARP_OPTISCALER_XEFG").as_deref() == Some("1")
+}
+
+fn optiscaler_allows_unlocker(optiscaler_xefg: bool) -> bool {
+    !optiscaler_xefg
+}
+
+fn json_u32(json: &str, key: &str) -> Option<u32> {
+    let quoted = format!("\"{key}\"");
+    let after = json[json.find(&quoted)? + quoted.len()..].trim_start().strip_prefix(':')?.trim_start();
+    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// Diagnostic status for XeMFG standalone: whether `xemfgStandalone=1` is set in `RTXMFG-Universal.json` and where
+/// Intel's `libxess_fg.dll` + `libxell.dll` pair sits. Returns `(ready, message)`.
+fn xemfg_status(program: &Path, unlocker: &Path) -> (bool, String) {
+    const FOLDER: &str = "MFG-Unlocker";
+    const CONTROL: &str = "RTXMFG-Universal.json";
+    let pair = |dir: &Path| dir.join("libxess_fg.dll").is_file() && dir.join("libxell.dll").is_file();
+    let pair_dir = [unlocker.with_file_name("RTXMFG-XeSS"), unlocker.parent().unwrap_or(program).to_owned(), program.to_owned()]
+        .into_iter()
+        .find(|dir| pair(dir));
+    let configs = [program.to_owned(), program.join(FOLDER)];
+    let config = configs
+        .iter()
+        .find_map(|dir| std::fs::read(dir.join(CONTROL)).ok().map(|b| (dir.join(CONTROL), String::from_utf8_lossy(&b).into_owned())));
+    let switched_on = config.as_ref().is_some_and(|(_, text)| json_u32(text, "xemfgStandalone") == Some(1));
+    let has_multiplier = config.as_ref().is_some_and(|(_, text)| json_u32(text, "multiplier").is_some());
+    match (switched_on && has_multiplier, pair_dir) {
+        (true, Some(dir)) => (true, format!("XeMFG standalone is on (xemfgStandalone=1); Intel XeSS FG pair in {}", dir.display())),
+        (false, _) => (
+            false,
+            format!(
+                "XeMFG standalone requested (LARP_XEMFG=1), but {CONTROL} in {} has no xemfgStandalone=1 with multiplier",
+                program.join(FOLDER).display()
+            ),
+        ),
+        (true, None) => (
+            false,
+            format!(
+                "XeMFG standalone is on, but libxess_fg.dll and libxell.dll were not found together in {}",
+                unlocker.with_file_name("RTXMFG-XeSS").display()
+            ),
+        ),
+    }
+}
+
 /// Whether the package is asked for: it brings an RTX 20 or 30 what model M needs.
 pub(super) fn int8_wanted() -> bool {
     var("LARP_DLSS_INT8").is_some_and(|v| int8_modes(&v).is_some())
@@ -91,16 +147,35 @@ fn load_int8(modes: [&str; 2]) -> Result<PathBuf, String> {
 
 /// Loads what the player asks for. To be called before there is a device on a card of NVIDIA's, once.
 pub(super) fn before_the_device() {
+    let optiscaler_xefg = optiscaler_xefg_active();
+    let allow_unlocker = optiscaler_allows_unlocker(optiscaler_xefg);
+    if optiscaler_xefg {
+        let mult = var("LARP_OPTISCALER_XEFG_MULT").unwrap_or_else(|| "auto".into());
+        tracing::info!("OptiScaler + dlssg-to-xefg MFG is active ({mult}x); MFG-Unlocker is suppressed for this launch");
+    }
     let int8 = var("LARP_DLSS_INT8").filter(|v| !v.eq_ignore_ascii_case("off"));
     let modes = int8.as_deref().and_then(int8_modes);
+    let program = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned()));
     if let Some(path) = unlocker(var("LARP_MFG_UNLOCKER")) {
-        if modes.is_some() && int8_makes() {
+        if !allow_unlocker {
+            tracing::info!("MFG Unlocker: suppressed because OptiScaler + dlssg-to-xefg MFG is active");
+        } else if modes.is_some() && int8_makes() {
             tracing::info!("MFG Unlocker: not loaded: the DLSS INT8 package makes the pictures (LARP_DLSS_INT8_FG)");
         } else {
             match load(&path) {
                 Ok(path) => {
                     UNLOCKER.store(true, Relaxed);
                     tracing::info!("MFG Unlocker: loaded ({})", path.display());
+                    if let Some(program) = &program
+                        && xemfg_wanted()
+                    {
+                        let (ok, message) = xemfg_status(program, &path);
+                        if ok {
+                            tracing::info!("MFG Unlocker: {message}");
+                        } else {
+                            tracing::warn!("MFG Unlocker: {message}");
+                        }
+                    }
                 }
                 Err(why) => tracing::warn!("MFG Unlocker: not loaded: {why}"),
             }
@@ -210,5 +285,32 @@ mod tests {
         assert!(at_work(3, 0));
         UNLOCKER.store(was_unlocker, Relaxed);
         INT8_MAKES.store(was_int8, Relaxed);
+    }
+
+    #[test]
+    fn optiscaler_xefg_suppresses_mfg_unlocker() {
+        assert!(optiscaler_allows_unlocker(false));
+        assert!(!optiscaler_allows_unlocker(true));
+    }
+
+    #[test]
+    fn xemfg_status_reports_missing_pair_and_config() {
+        let base = std::env::temp_dir().join(format!("rs-studio-xemfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mfg = base.join("mfg").join("MFGUnlocker.dll");
+        std::fs::create_dir_all(mfg.parent().unwrap()).unwrap();
+        let (ok, msg) = xemfg_status(&base, &mfg);
+        assert!(!ok && msg.contains("no xemfgStandalone=1"), "{msg}");
+        std::fs::create_dir_all(base.join("MFG-Unlocker")).unwrap();
+        std::fs::write(base.join("MFG-Unlocker/RTXMFG-Universal.json"), r#"{"multiplier":2,"xemfgStandalone":1}"#).unwrap();
+        let (ok, msg) = xemfg_status(&base, &mfg);
+        assert!(!ok && msg.contains("were not found together"), "{msg}");
+        let pair = mfg.with_file_name("RTXMFG-XeSS");
+        std::fs::create_dir_all(&pair).unwrap();
+        std::fs::write(pair.join("libxess_fg.dll"), b"fg").unwrap();
+        std::fs::write(pair.join("libxell.dll"), b"ll").unwrap();
+        let (ok, msg) = xemfg_status(&base, &mfg);
+        assert!(ok && msg.contains("xemfgStandalone=1"), "{msg}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -153,16 +153,29 @@ pub(crate) fn ask_level(of: NrLevel, value: Option<f32>) {
     *level = value.filter(|v| v.is_finite()).map_or(usual, |v| v.clamp(least, 1.0));
 }
 
-/// The others, which are F1's alone. They count from the next frame on. (With another preset the model is made anew.)
-pub(crate) fn configure(Options { preset, style, mask, ui, .. }: Options) {
+/// The model's preset (`DLSSNR.Hint.Render.Preset`), an option of `settings.ini`: 0 to 3. A change makes the model anew.
+pub(crate) fn ask_preset(preset: Option<u32>) {
+    let preset = preset.map_or(DEFAULTS.preset, |v| v.min(3));
     let mut options = held(&OPTIONS);
     let before = options.preset;
-    *options = Options { preset, style, mask, ui, ..*options };
+    options.preset = preset;
     drop(options);
     if before != preset {
         EPOCH.fetch_add(1, Relaxed);
         NO_USE.store(false, Relaxed);
     }
+}
+
+/// The model's look (`DLSSNR.Style`), an option of `settings.ini`: 0 standard, 1 natural, 2 cinematic, 3. Counts from the next frame on.
+pub(crate) fn ask_style(style: Option<u32>) {
+    let mut options = held(&OPTIONS);
+    options.style = style.map_or(DEFAULTS.style, |v| v.min(3));
+}
+
+/// The others, which are F1's alone (`mask` and `ui` stay in `dlss5.ini`). They count from the next frame on.
+pub(crate) fn configure(Options { mask, ui, .. }: Options) {
+    let mut options = held(&OPTIONS);
+    *options = Options { mask, ui, ..*options };
 }
 
 /// Whether it is wanted, and whether it made a picture lately.

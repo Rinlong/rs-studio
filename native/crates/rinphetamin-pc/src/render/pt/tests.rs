@@ -64,6 +64,8 @@ fn a_file_sets_every_parameter() {
         Ok(Params {
             mode: Mode::Sweep,
             enable_sun: true,
+            sun_clouds: true,
+            plant_shadows: true,
             sun_spp: 9,
             sun_radius_deg: 1.5,
             sun_override: Override::Zero,
@@ -95,6 +97,8 @@ fn the_defaults_are_the_shipped_settings() {
         Params {
             mode: Mode::Final,
             enable_sun: false,
+            sun_clouds: true,
+            plant_shadows: true,
             sun_spp: 2,
             sun_radius_deg: 0.27,
             sun_override: Override::None,
@@ -567,7 +571,7 @@ fn packed_words_carry_the_frame_settings_at_the_shader_offsets() {
                 &words[40..48],
                 &[48, 80, 112, 0, 130.0f32.to_bits(), 150.0f32.to_bits(), 0, 0]
             );
-            assert_eq!(&words[48..], &[0; 8]);
+            assert_eq!(&words[48..], &[0; WORDS - 48]);
         }
     }
 }

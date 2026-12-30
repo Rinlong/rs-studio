@@ -455,6 +455,14 @@ pub(super) fn safe_resume() -> bool {
     *ON.get_or_init(|| says("LARP_PC_FG_SAFE_RESUME"))
 }
 
+/// Keep Streamline DLSS-G enabled across engine camera cuts by sending `reset = 1`
+/// and identity motion matrices instead of tearing down for a three-frame warmup.
+/// Set `LARP_PC_SL_KEEP_ON_CUT=0` to revert to the warmup reset.
+pub(super) fn keep_on_cut() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| says("LARP_PC_SL_KEEP_ON_CUT"))
+}
+
 /// The first complete frames, once per process even if the swap chain is recreated.
 pub(super) fn settled(front: bool) -> bool {
     static START: Mutex<Calm> = Mutex::new(Calm { first: None, last: None, since: None, over: false });
@@ -603,9 +611,10 @@ fn on_demand() -> bool {
     *ON.get_or_init(|| super::screen::on("LARP_SL_ON_DEMAND"))
 }
 
-/// Whether the window's buffers are to be its own. `asked`: DLSS's pictures are asked for.
-pub(super) fn takes_window(asked: bool) -> bool {
-    active() && (asked || !on_demand())
+/// Whether the window's buffers are to be its own. `asked`: DLSS's pictures are asked for. `ours`: AMD's are, which we show ourselves: through its
+/// buffers they would go with the engine's queue, and a frame's own picture would come only behind all of the next frame.
+pub(super) fn takes_window(asked: bool, ours: bool) -> bool {
+    active() && (asked || !ours && !on_demand())
 }
 
 /// Whether they are.
@@ -1735,7 +1744,7 @@ mod tests {
 
     #[test]
     fn without_it_nothing_is_asked_of_it() {
-        assert!(!active() && !takes_window(true) && !has_window());
+        assert!(!active() && !takes_window(true, false) && !has_window());
         assert_eq!((dlssg(true, 2), dlssg_rearm(2), dlssg_state(), dlssg_vsync_supported()), (None, None, None, None));
         assert!(!reflex_sleep(1) && !marker(0, 1) && !reflex_mode_with_limit(1, 0, false) && !set_constants(1, &Constants::default()));
         assert_eq!((most(1), offers(Ok(2)), offers(Err("none".into()))), (1, Ok(2), Err("none".into())));

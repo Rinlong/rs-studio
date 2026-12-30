@@ -295,6 +295,11 @@ pub fn answer_start_screen(on: bool) {
     frame::answer_start_screen(on);
 }
 
+/// Arms a one-shot virtual pad claim so Fast Startup can bind Player 0's pad without a simulated press.
+pub fn claim_virtual_pad() {
+    engine::claim_virtual_pad();
+}
+
 /// The pad shortcut must work even when the mouse hooks are disabled.
 fn playing() -> bool {
     // SAFETY: installed for the verified title, on its input thread.

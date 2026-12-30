@@ -39,6 +39,7 @@ use std::sync::OnceLock;
 
 mod homestead;
 mod host_name;
+pub(crate) mod installed;
 pub(crate) mod truekeys;
 
 /// What was loaded, by the files' names.
@@ -609,7 +610,7 @@ fn error_meaning(code: u32) -> Option<&'static str> {
 const NATIVE: &str = "native";
 
 /// The folder `rinphetamin.exe` is in: the one above `program`, this program's, if that is called [`NATIVE`]; else this program stands where it would.
-fn rsstudios(program: &Path) -> Option<&Path> {
+pub(super) fn rsstudios(program: &Path) -> Option<&Path> {
     if program.file_name().is_some_and(|name| name.eq_ignore_ascii_case(NATIVE)) { program.parent() } else { Some(program) }
 }
 

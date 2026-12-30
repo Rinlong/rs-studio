@@ -4,11 +4,18 @@
 //! - Automatic Universal Classic+Native PE `SizeOfImage` patcher (`0x0B06D000` -> `<= 0x0B073000`)
 //! - VISE core status & `native\{profiles,plugins,scripts}` junction self-heal.
 
+mod compat;
+pub(crate) mod ini;
+pub(crate) mod library;
+pub(crate) mod install;
+pub(crate) mod pe;
+
 use std::{
     collections::HashSet,
     fs,
     io::{self, Read},
     path::{Component, Path, PathBuf},
+    sync::{Mutex, MutexGuard, TryLockError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -19,9 +26,30 @@ use zip::ZipArchive;
 
 use crate::{Reply, config::Config, process, reply};
 
+/// Held during a change: an install runs beside the other commands.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+/// Waits until no change runs, and keeps others from starting.
+pub(crate) fn hold_changes() -> MutexGuard<'static, ()> {
+    CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallReport {
+    list: ModList,
+    installed: Vec<String>,
+    conflicts: Vec<String>,
+    notes: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModList {
+    compatibility: compat::Report,
+    library: library::Overview,
     dir: PathBuf,
     install_root: PathBuf,
     all_off: bool,
@@ -290,6 +318,11 @@ fn has_local_mirror_source(root: &Path, dir: &Path, missing_rel: &str) -> Option
     from_native.is_file().then_some(from_native)
 }
 
+#[allow(dead_code)]
+fn snapshot(dir: PathBuf) -> Result<ModList> {
+    snapshot_for(dir, false)
+}
+
 fn snapshot_for(dir: PathBuf, native:bool) -> Result<ModList> {
     let root = dir.parent().unwrap_or(&dir).to_path_buf();
     let all_off = larp_modman::is_all_off(&dir);
@@ -353,7 +386,14 @@ fn snapshot_for(dir: PathBuf, native:bool) -> Result<ModList> {
     let can_self_repair_mod_core = mod_core_missing
         .iter()
         .any(|m| has_local_mirror_source(&root, &dir, m).is_some());
+    let compatibility = compat::scan(&dir);
+    let mut library = library::overview(&dir);
+    if let Some(root) = dir.parent() {
+        library.attribute(root, &compatibility.warnings);
+    }
     Ok(ModList {
+        compatibility,
+        library,
         all_off,
         env_off,
         game_folder: larp_modman::game_folder_of(&dir),
@@ -1961,10 +2001,122 @@ pub fn repair_mod_core(
     })())
 }
 
+/// Runs one change on the mods folder, never two at once.
+fn exclusive<T>(
+    config: &Config,
+    operation: impl FnOnce(&Path) -> Result<T>,
+) -> Result<(T, PathBuf)> {
+    let _held = match CHANGES.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(held)) => held.into_inner(),
+        Err(TryLockError::WouldBlock) => bail!("Another change to the mods is still running"),
+    };
+    let dir = mods_dir(config)?;
+    let done = operation(&dir)?;
+    Ok((done, dir))
+}
+
+#[tauri::command(async)]
+pub fn install_mods(
+    config: Config,
+    sources: Vec<PathBuf>,
+    overwrite: bool,
+) -> Reply<InstallReport> {
+    reply((|| {
+        let native = native_mode(&config);
+        let (outcome, dir) = exclusive(&config, |dir| install::install(dir, &sources, overwrite))?;
+        Ok(InstallReport {
+            list: snapshot_for(dir, native)?,
+            installed: outcome.installed,
+            conflicts: outcome.conflicts,
+            notes: outcome.notes,
+        })
+    })())
+}
+
+#[tauri::command]
+pub fn set_mod_profile(config: Config, id: String, enabled: bool) -> Reply<ModList> {
+    reply((|| {
+        let native = native_mode(&config);
+        let ((), dir) = exclusive(&config, |dir| compat::toggle(dir, &id, enabled))?;
+        snapshot_for(dir, native)
+    })())
+}
+
+#[tauri::command(async)]
+pub fn manage_library(
+    state: tauri::State<'_, crate::Launcher>,
+    config: Config,
+    op: String,
+    id: String,
+    value: String,
+    sources: Vec<PathBuf>,
+    overwrite: bool,
+) -> Reply<InstallReport> {
+    reply((|| {
+        let _operation = state
+            .operations
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Another launcher operation is in progress"))?;
+        ensure!(
+            !state.runner.busy() && !crate::native::running(),
+            "Close the game before changing mods"
+        );
+        let native = native_mode(&config);
+        let (out, dir) = exclusive(&config, |dir| {
+            install::check_writable(dir)?;
+            let root = dir.parent().context("No installation")?;
+            library::recover(root)?;
+            if op == "add" {
+                library::add(root, &sources, overwrite, None)
+            } else {
+                Ok(install::Outcome {
+                    notes: library::action(root, &op, &id, &value)?,
+                    ..Default::default()
+                })
+            }
+        })?;
+        Ok(InstallReport {
+            list: snapshot_for(dir, native)?,
+            installed: out.installed,
+            conflicts: out.conflicts,
+            notes: out.notes,
+        })
+    })())
+}
+
+#[tauri::command(async)]
+pub fn read_mod_settings(config: Config, id: String) -> Reply<Vec<library::IniFile>> {
+    reply(
+        exclusive(&config, |dir| {
+            library::read_settings(dir.parent().context("No installation")?, &id)
+        })
+        .map(|(files, _)| files),
+    )
+}
+
+#[tauri::command(async)]
+pub fn preview_mods(config: Config, sources: Vec<PathBuf>) -> Reply<library::Preview> {
+    reply(
+        exclusive(&config, |dir| {
+            install::check_writable(dir)?;
+            library::preview(dir.parent().context("No installation")?, &sources)
+        })
+        .map(|(preview, _)| preview),
+    )
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+
+    pub(crate) fn turn() -> MutexGuard<'static, ()> {
+        static TEST_TURN: Mutex<()> = Mutex::new(());
+        TEST_TURN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     fn setup(root: &Path) -> (Config, PathBuf) {
         let mut config = Config::default();

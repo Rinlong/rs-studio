@@ -133,6 +133,22 @@ const RING: usize = 4096;
 /// Most frames kept waiting for the player (~43 ms).
 const BACKLOG: usize = 2048;
 const DEFAULT_GAIN_DB: f32 = 8.0;
+/// Default haptic gain when the title's PS5 gain stage is active (`-6 dB` soft-limited, matching DualSense PC levels).
+const PS5_GAIN_DEFAULT_DB: f32 = -6.0;
+/// Soft-knee limiter keeping strong peaks musical and bounded inside `(-1.0, 1.0)`.
+fn soft_limit(sample: f32) -> f32 {
+    if !sample.is_finite() {
+        return 0.0;
+    }
+    const KNEE: f32 = 0.75;
+    let abs = sample.abs();
+    if abs <= KNEE {
+        sample
+    } else {
+        let excess = (abs - KNEE) / (1.0 - KNEE);
+        sample.signum() * (KNEE + (1.0 - KNEE) * excess.tanh())
+    }
+}
 /// Safe clamp range for `LARP_HAPTICS_GAIN_DB` (dB).
 const GAIN_DB_RANGE: std::ops::RangeInclusive<f32> = -24.0..=24.0;
 
@@ -943,14 +959,14 @@ fn bluetooth_samples(
             last = band.push([frame[0] * gain, frame[1] * gain]);
         }
         for (sample, value) in pair.iter_mut().zip(last) {
-            *sample = (value * 127.0).round() as i8;
+            *sample = (soft_limit(value) * 127.0).round() as i8;
         }
     }
     out
 }
 
 fn default_gain_db(ps5_gain: bool) -> f32 {
-    if ps5_gain { 0.0 } else { DEFAULT_GAIN_DB }
+    if ps5_gain { PS5_GAIN_DEFAULT_DB } else { DEFAULT_GAIN_DB }
 }
 
 #[cfg(test)]
@@ -2057,15 +2073,26 @@ mod tests {
         for _ in 0..4 {
             last = bluetooth_samples(&mut band, &loud, 1.0);
         }
-        assert!(last.chunks_exact(2).all(|pair| pair[0] >= 126 && pair[1] <= -126));
+        // Soft-knee limiting at 1.0 yields ~0.94 (119/127) without hard clipping.
+        assert!(last.chunks_exact(2).all(|pair| pair[0] >= 115 && pair[1] <= -115));
         assert_eq!(BT_BLOCK, 512);
     }
 
     #[test]
-    fn with_the_ps5_gain_in_the_title_ours_defaults_to_unity() {
-        assert_eq!(default_gain_db(true), 0.0);
+    fn soft_limit_is_linear_below_knee_and_bounded_above() {
+        assert_eq!(soft_limit(0.0), 0.0);
+        assert_eq!(soft_limit(0.5), 0.5);
+        assert_eq!(soft_limit(-0.75), -0.75);
+        let hot = soft_limit(2.0);
+        assert!(hot > 0.9 && hot < 1.0);
+        assert_eq!(soft_limit(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn with_the_ps5_gain_in_the_title_ours_defaults_to_pc_dualsense_level() {
+        assert_eq!(default_gain_db(true), PS5_GAIN_DEFAULT_DB);
         assert_eq!(default_gain_db(false), DEFAULT_GAIN_DB);
-        assert_eq!(decibels_to_gain(None, default_gain_db(true)), 1.0);
+        assert!((decibels_to_gain(None, default_gain_db(true)) - 10f32.powf(PS5_GAIN_DEFAULT_DB / 20.0)).abs() < 1e-6);
         assert!((decibels_to_gain(Some("6"), default_gain_db(true)) - 10f32.powf(0.3)).abs() < 1e-6);
     }
 

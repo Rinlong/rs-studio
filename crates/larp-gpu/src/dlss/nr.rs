@@ -398,6 +398,21 @@ static LEVELS: [AtomicU32; 4] = [
     AtomicU32::new(Tuning::DEFAULT.local_tone.to_bits()),
     AtomicU32::new(Tuning::DEFAULT.skin_structure.to_bits()),
 ];
+static PRESET: AtomicU32 = AtomicU32::new(Tuning::DEFAULT.preset);
+static STYLE: AtomicU32 = AtomicU32::new(Tuning::DEFAULT.style);
+
+/// Which of DLSS 5's neural models (`DLSSNR.Hint.Render.Preset`): 0 to 3. A change recreates the feature.
+pub fn ask_preset(preset: Option<u32>) {
+    let preset = preset.map_or(Tuning::DEFAULT.preset, |v| v.min(3));
+    if PRESET.swap(preset, Relaxed) != preset {
+        let _ = EPOCH.fetch_update(Relaxed, Relaxed, |e| (e > PENDING).then_some(e + 1));
+    }
+}
+
+/// Which look DLSS 5 applies (`DLSSNR.Style`): 0 standard, 1 natural, 2 cinematic, 3.
+pub fn ask_style(style: Option<u32>) {
+    STYLE.store(style.map_or(Tuning::DEFAULT.style, |v| v.min(3)), Relaxed);
+}
 
 /// How the model works from the next frame on, 0 to 1 (skin below 0: as the model likes). Not
 /// chosen: as [`Tuning::DEFAULT`] has it. The rows are Beer 0.15.6's (GPL-3.0-or-later).
@@ -439,6 +454,8 @@ impl Tuning {
     fn asked() -> Tuning {
         let level = |of: Level| f32::from_bits(LEVELS[of as usize].load(Relaxed));
         Tuning {
+            preset: PRESET.load(Relaxed),
+            style: STYLE.load(Relaxed),
             intensity: level(Level::Intensity),
             local_structure: level(Level::Structure),
             local_tone: level(Level::Tone),

@@ -24,6 +24,7 @@ larp-loader.workspace = true
 larp-modman.workspace = true
 larp-pe.workspace = true
 memchr.workspace = true
+serde_json = "1"
 tracing.workspace = true
 zlib-rs.workspace = true
 windows-sys = { workspace = true, features = [

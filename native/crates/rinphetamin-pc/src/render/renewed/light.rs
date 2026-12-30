@@ -2,7 +2,6 @@
 //! writes the history the next one reads, as in the game.
 use std::mem::ManuallyDrop;
 
-use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
