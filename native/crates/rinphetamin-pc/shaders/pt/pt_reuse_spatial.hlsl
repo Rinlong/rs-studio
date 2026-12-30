@@ -79,7 +79,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             kept.weight = 0.0;
             PtTally(TALLY_SPATIAL_OCCLUDED);
         }
-        uint kept_age = draw.count > 0u ? (kept.count_age_flags >> 16u) & 255u : 0u;
+        uint kept_age = draw.count > 0u ? PtUnpackAge(kept.count_age_flags) : 0u;
         kept.count_age_flags = PtPackReceiver(r.Ns, r.roughness, min(draw.count, PT_GI_COUNT_LIMIT), kept_age);
         kept.seed = asuint(r.z);
     }

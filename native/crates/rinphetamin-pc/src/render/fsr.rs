@@ -181,9 +181,13 @@ static MADE: Mutex<Option<String>> = Mutex::new(None);
 static PROVIDER_NAME: OnceLock<String> = OnceLock::new();
 
 /// X3: concise AMD FidelityFX provider/VRAM summary for structured diagnostics.
+/// Reports `inactive` when FSR is loaded as a fallback library but not the active upscaler.
 pub(crate) fn vram_summary() -> String {
     match PROVIDER_NAME.get() {
-        Some(name) => format!("provider={name} (dxgi-tracked)"),
+        Some(name) if super::upscaler::wish() == super::upscaler::Who::Fsr => {
+            format!("provider={name} (dxgi-tracked)")
+        }
+        Some(_) => "inactive".into(),
         None => "off".into(),
     }
 }

@@ -1057,12 +1057,9 @@ impl Files {
         let began = Instant::now();
         // SAFETY: every byte of it is there, and nobody writes to it any more: requests that brought them are over.
         let bytes = unsafe { std::slice::from_raw_parts(b.block.at as *const u8, b.bytes) };
-        if hc_whole && super::host_cache::limit_mib() > 0 {
-            let _ = super::host_cache::get(hc_key).or_else(|| {
-                super::host_cache::capture(hc_key, bytes.to_vec());
-                None
-            });
-        }
+        // X1 host_cache is disabled on this post-read path until wired before disk I/O
+        // (avoids cloning bytes into RAM without skipping any disk reads).
+        let _ = (hc_whole, hc_key);
         let read = match &image {
             Some((l, shift)) => Read { bytes, offset: b.offset, image: l, shift: *shift },
             None => Read { bytes, offset: b.offset, image: &layout, shift: 0 },

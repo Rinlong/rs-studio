@@ -368,13 +368,12 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         }
     };
     tracing::info!(
-        "rs_diag_init: vram_4gb={} w7_hyst={} resize_reclaim={} defer_drop={} w6_quar={} host_cache_mib={} xegtao={} fsr_swap={} pt_steady={} own_tiles={} sampler_clamp={}",
+        "rs_diag_init: vram_4gb={} w7_hyst={} resize_reclaim={} defer_drop={} w6_quar={} host_cache_mib=0(disabled) xegtao=stub({}) fsr_swap=stub({}) pt_steady={} own_tiles={} sampler_clamp={}",
         super::limit::four(),
         env_on("LARP_PC_VRAM_HYSTERESIS", true),
         super::card::resize_reclaim_on(),
         super::reaper::Reaper::enabled(),
         env_on("LARP_PC_PIPELINE_QUARANTINE", true),
-        super::host_cache::limit_mib(),
         super::xegtao::enabled(),
         super::fsrfg_swap::wanted(),
         env_on("LARP_PC_PT_STEADY_SAMPLES", true),

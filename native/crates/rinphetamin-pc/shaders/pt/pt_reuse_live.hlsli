@@ -132,11 +132,15 @@ uint PtPackReceiver(float3 normal, float roughness, uint count, uint age) {
     return min(count, 31u) | (min(age, 31u) << 5u) | (rough << 10u) | (coarse << 16u);
 }
 
+uint PtUnpackAge(uint bits) {
+    return (bits >> 5u) & 31u;
+}
+
 PtStoredReceiver PtUnpackReceiver(GiReservoir stored, float3 ray, float3 eye) {
     PtStoredReceiver r;
     uint bits = stored.count_age_flags;
     r.count = bits & 31u;
-    r.age = (bits >> 5u) & 31u;
+    r.age = PtUnpackAge(bits);
     r.roughness = float((bits >> 10u) & 63u) * (1.0 / 63.0);
     uint coarse = bits >> 16u;
     r.N = pt_decode_oct((coarse & 255u) * 257u | ((coarse >> 8u) * 257u << 16u));

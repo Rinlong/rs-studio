@@ -631,3 +631,27 @@ fn no_profile_does_not_install_or_record_tracing() {
     assert!(!super::sun::needed());
     assert!(super::guide_scene(0).is_none());
 }
+
+#[test]
+fn h0b_spatial_age_bit_pack_unpack_matches_all_8192_combinations() {
+    let pack = |age: u32, coarse_low: u32| -> u32 {
+        1u32 | ((age.min(31)) << 5) | (12u32 << 10) | ((coarse_low & 0xFF) << 16)
+    };
+    let unpack_age = |bits: u32| -> u32 { (bits >> 5) & 31 };
+    let mut mismatches = 0usize;
+    let mut old_flips = 0usize;
+    for age in 0..32u32 {
+        for nx in 0..256u32 {
+            let packed = pack(age, nx);
+            let got = unpack_age(packed);
+            if got != age {
+                mismatches += 1;
+            }
+            if (got >= 24) != (age >= 24) {
+                old_flips += 1;
+            }
+        }
+    }
+    assert_eq!(mismatches, 0);
+    assert_eq!(old_flips, 0);
+}

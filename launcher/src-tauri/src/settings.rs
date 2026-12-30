@@ -1851,10 +1851,15 @@ pub(crate) fn audit_title_settings_warnings(
                 }
             }
             if get("path_tracing").as_deref() == Some("full") {
-                push("path_tracing", "full", "off", "warn", "vram_12gb_pt", "GPU 12 GB: Path Tracing Full kết hợp độ phân giải cao tiêu tốn ~45–50 ms/khung hình.".into());
+                push("path_tracing", "full", "off", "warn", "vram_12gb_pt", "GPU 12 GB: Path Tracing Full ở độ phân giải cao làm tăng mạnh tải GPU và áp lực bộ nhớ (khuyến nghị Lite hoặc Off).".into());
             }
             if get("standalone_rtao").as_deref() == Some("on") {
-                push("standalone_rtao", "on", "off", "warn", "vram_12gb_rtao", "GPU 12 GB: Standalone RTAO cộng thêm tải lớn lên GPU khi chạy cùng Ray Tracing.".into());
+                let pt_active = matches!(get("path_tracing").as_deref(), Some("lite" | "full"));
+                if pt_active {
+                    push("standalone_rtao", "on", "off", "info", "vram_12gb_rtao_paused", "Standalone RTAO đang tạm dừng tự động vì Path Tracing đang bật (không cộng dồn tải GPU/VRAM).".into());
+                } else {
+                    push("standalone_rtao", "on", "off", "warn", "vram_12gb_rtao", "GPU 12 GB: Standalone RTAO cộng thêm tải lớn lên GPU khi chạy cùng Ray Tracing.".into());
+                }
             }
             if get("neural_rendering").as_deref() == Some("on") {
                 push("neural_rendering", "on", "off", "warn", "vram_12gb_nr", "GPU 12 GB: DLSS 5 Neural Rendering có thể tự tạm dừng hoặc tụt FPS khi budget VRAM dưới 10 GiB.".into());
@@ -2893,9 +2898,15 @@ mod tests {
         assert_eq!(after["standalone_rtao"], "on");
         let warns_12 = audit_title_settings_warnings(&after, gpu_12.as_ref(), "3440x1440", None);
         assert!(warns_12.iter().any(|w| w.code == "vram_12gb_upscale"));
-        assert!(warns_12.iter().any(|w| w.code == "vram_12gb_pt"));
-        assert!(warns_12.iter().any(|w| w.code == "vram_12gb_rtao"));
+        assert!(warns_12.iter().any(|w| w.code == "vram_12gb_pt" && !w.message.contains("45–50")));
+        assert!(warns_12.iter().any(|w| w.code == "vram_12gb_rtao_paused" && w.severity == "info"));
         assert!(warns_12.iter().any(|w| w.code == "vram_12gb_nr"));
+
+        // When Path Tracing is off, Standalone RTAO emits the active warning instead of paused info.
+        let mut rtao_only = after.clone();
+        rtao_only.insert("path_tracing".into(), "off".into());
+        let warns_rtao = audit_title_settings_warnings(&rtao_only, gpu_12.as_ref(), "3440x1440", None);
+        assert!(warns_rtao.iter().any(|w| w.code == "vram_12gb_rtao" && w.severity == "warn"));
 
         // 10 GB preserves user choice but warns.
         let gpu_10 = Some(make_gpu(VENDOR_NVIDIA, 10 << 30, "NVIDIA GeForce RTX 3080"));

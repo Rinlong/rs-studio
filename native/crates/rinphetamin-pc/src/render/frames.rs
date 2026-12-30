@@ -375,8 +375,8 @@ fn emit_perf_digest(times: &[f32], memory: Option<[u64; 3]>) {
         super::limit::Pressure::Tight => "tight",
     };
     tracing::info!(
-        "perf_digest: fps={fps:.1} gen_fps={gen_fps} p50={p50:.1}ms p99={p99:.1}ms vram={vram_mib}/{budget_mib}MiB shared={shared_mib}MiB strayed={strayed_mib}MiB pressure={pressure} w7_tier={} w7_sw={} reclaim=[{}] reaper=[{}] w6=[{}] host_cache=[{}] fsr=[{}] nr={} rr={}",
-        super::limit::stable_tier(),
+        "perf_digest: fps={fps:.1} gen_fps={gen_fps} p50={p50:.1}ms p99={p99:.1}ms vram={vram_mib}/{budget_mib}MiB shared={shared_mib}MiB strayed={strayed_mib}MiB pressure={pressure} w7_tier={} w7_sw={} reclaim=[{}] reaper=[{}] w6=[{}] host_cache=[{}] fsr=[{}] nr={} rr={} rr_ran={}",
+        super::limit::cache_tier(memory.map_or(0, |[_, room, _]| room)),
         super::limit::tier_switches(),
         super::card::reclaim_line(),
         super::reaper::Reaper::stats_line(),
@@ -385,6 +385,7 @@ fn emit_perf_digest(times: &[f32], memory: Option<[u64; 3]>) {
         super::fsr::vram_summary(),
         if super::neural::is_active() { "on" } else { "off" },
         if super::rr::on() { "on" } else { "off" },
+        if super::dlss::last_was_rays() { "on" } else { "off" },
     );
 }
 

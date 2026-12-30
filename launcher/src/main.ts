@@ -2172,9 +2172,7 @@ function renderQuickGraphicsInner(): string {
       </div>
     </div>
     ${renderXessBannerOnPlay()}
-    ${renderMfgBannerOnPlay()}
-    ${renderNrVramWarningOnPlay()}
-    ${renderLowVramWarningOnPlay()}`
+    ${renderMfgBannerOnPlay()}`
 }
 
 function renderNrVramWarningOnPlay(): string {
@@ -2240,7 +2238,14 @@ function renderFactsBarInner(): string {
   const up = displayToken(settingValue('upscaler'))
   const fg = settingValue('frame_generation')
   const gen = displayToken(settingValue('frame_generator'))
-  const pipeText = fg === 'off' || fg === 'default' ? up : `${up} · ${gen} ${formatChoiceLabel(fg)}`
+  const pipeText =
+    fg === 'off' || fg === 'default'
+      ? up
+      : gen.toLowerCase() === 'xess' && (fg === '3x' || fg === '4x') && !isIntelGpu()
+        ? `${up} · ${gen} ${formatChoiceLabel(fg)} (expected 2×)`
+        : config.launch.optiscalerXefg && gen.toLowerCase() !== 'dlss'
+          ? `${up} · ${gen} ${formatChoiceLabel(fg)} (OptiScaler needs DLSS)`
+          : `${up} · ${gen} ${formatChoiceLabel(fg)}`
   const verifiedCount = standardRuntimes().filter(p => p.status === 'Verified').length
   const totalCount = standardRuntimes().length || 10
   const missingCount = Math.max(0, totalCount - verifiedCount)
@@ -2356,16 +2361,33 @@ function syncAppHomeMode(): void {
 let settingWarnings: SettingWarning[] = []
 let settingsWarnReq = 0
 
+function friendlySettingName(key: string): string {
+  const map: Record<string, string> = {
+    path_tracing: 'Path Tracing',
+    standalone_rtao: 'Standalone RTAO',
+    ray_reconstruction: 'Ray Reconstruction',
+    neural_rendering: 'DLSS 5 Neural Rendering',
+    upscaler_mode: 'Mức Upscaler',
+    texture_quality: 'Chất lượng Texture',
+    texture_detail: 'Độ chi tiết Texture',
+    texture_streaming_quality: 'Streaming Texture',
+    frame_generation: 'Tạo khung hình (FG)',
+    frame_generator: 'Bộ tạo khung hình',
+    bvh_quality: 'Chất lượng BVH',
+  }
+  return map[key] ?? definitions.get(key)?.label ?? key
+}
+
 function renderSettingsWarningsBannerHtml(list: SettingWarning[] = settingWarnings): string {
   if (!list.length) return ''
   const hasDanger = list.some(w => w.severity === 'danger')
   return `
     <div class="rs-setting-warn-banner${hasDanger ? ' has-danger' : ''}" id="rs-setting-warn-banner" role="status">
-      <div class="rs-setting-warn-banner-title">Advisory · ${list.length} active override${list.length === 1 ? '' : 's'} (not locked)</div>
+      <div class="rs-setting-warn-banner-title"><span>Khuyến nghị</span> · ${list.length} <span>tùy chỉnh vượt ngưỡng (không khóa)</span></div>
       ${list
         .map(w => {
           const cls = w.severity === 'danger' ? ' is-danger' : w.severity === 'info' ? ' is-info' : ''
-          return `<div class="rs-setting-warn-item"><span class="rs-setting-warn-badge${cls}" data-no-i18n>${esc(w.key)}</span><span>${esc(w.message)}</span></div>`
+          return `<div class="rs-setting-warn-item"><span class="rs-setting-warn-badge${cls}">${esc(friendlySettingName(w.key))}</span><span>${esc(w.message)}</span></div>`
         })
         .join('')}
     </div>`
@@ -2388,13 +2410,8 @@ async function refreshSettingsWarnings(): Promise<void> {
       resolution: config.launch.resolution || '1920x1080',
     })
     if (req !== settingsWarnReq) return
-    const prevCodes = new Set(settingWarnings.map(w => w.code))
     settingWarnings = Array.isArray(list) ? list : []
     syncSettingsWarningsDom()
-    const fresh = settingWarnings.find(w => !prevCodes.has(w.code) && w.severity !== 'info')
-    if (fresh) {
-      setNotice(`⚠ ${fresh.key}: ${fresh.message}`)
-    }
   } catch {
     // Non-fatal: keep previous warnings.
   }
@@ -2439,7 +2456,7 @@ function syncEasyVramMeter(): void {
   }
   if (pill) {
     pill.className = `easy-vram-pill is-${tone}`
-    pill.textContent = tone === 'ok' ? 'Safe headroom' : tone === 'warn' ? 'Near budget' : 'Over budget'
+    pill.textContent = tone === 'ok' ? 'VRAM headroom' : tone === 'warn' ? 'Near budget' : 'Over budget'
   }
 }
 
@@ -2852,9 +2869,18 @@ function renderPlayActivityCards(): string {
   const rec = recommendedProfileId()
   const chosenId = (activeProfileId as HardwareProfileCard['id'] | undefined) || rec || 'ps5_pro'
   const chosen = HARDWARE_PROFILES.find(p => p.id === chosenId) ?? HARDWARE_PROFILES[2]
-  const totalVramGb = hardware?.vramBytes != null ? hardware.vramBytes / 1024 ** 3 : 12
-  const estVramGb = Math.min(totalVramGb, chosenId === 'ultra' ? 13.8 : chosenId === 'ps5_pro' ? 8.6 : chosenId === 'medium' ? 7.2 : 5.4)
-  const vramPct = Math.max(12, Math.min(100, Math.round((estVramGb / Math.max(1, totalVramGb)) * 100)))
+  const totalBytes = hardware?.vramBudgetBytes || hardware?.vramBytes || 0
+  const budgetGb = totalBytes > 0 ? totalBytes / 1024 ** 3 : 0
+  const estMib = hardware?.estimatedVramMib
+  const estVramGb = estMib != null ? estMib / 1024 : null
+  const vramPct =
+    estVramGb != null && budgetGb > 0
+      ? Math.max(4, Math.min(100, Math.round((estVramGb / budgetGb) * 100)))
+      : 0
+  const vramLabel =
+    estVramGb != null && budgetGb > 0
+      ? `${estVramGb.toFixed(1)} / ${budgetGb.toFixed(1)} GiB`
+      : 'Calculating…'
   const resText = config.launch.resolution === 'default' ? 'Auto' : config.launch.resolution.replace('x', ' × ')
   const resAsp = resolutionAspect(config.launch.resolution)
   const hdrOn = settingValue('hdr') === 'on'
@@ -2864,7 +2890,7 @@ function renderPlayActivityCards(): string {
   const shortLabels: Record<HardwareProfileCard['id'], string> = {
     low: 'Low',
     medium: 'Balanced',
-    ps5_pro: 'PS5 Pro',
+    ps5_pro: 'High',
     ultra: 'Ultra',
   }
   const tierPills = HARDWARE_PROFILES.map(p => {
@@ -2898,8 +2924,8 @@ function renderPlayActivityCards(): string {
             </div>
             <div class="ps5-acard-foot">
               <div class="ps5-bar-meta">
-                <span>Estimated VRAM</span>
-                <span data-no-i18n>${estVramGb.toFixed(1)} / ${totalVramGb.toFixed(1)} GiB</span>
+                <span>Estimated VRAM / Windows Budget</span>
+                <span data-no-i18n>${vramLabel}</span>
               </div>
               <div class="ps5-pbar"><i style="width:${vramPct}%"></i></div>
             </div>
@@ -3353,7 +3379,6 @@ function renderPlay(): string {
       <div id="nr-lock-callout-host"${nrCallout ? '' : ' hidden'}>${nrCallout}</div>
       ${renderModConflictCallout()}
       ${renderGtxLegacyCallout()}
-      ${renderNrVramWarningOnPlay()}
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -8352,8 +8377,14 @@ function evaluateTitleDowngrade(
     hardware &&
     (!isNvidiaGpu() || !nvidiaSupportsDlssFg())
   ) {
+    if (isNvidiaGpu() && hardware.gpu && nvidiaSupportsSm86Int8(hardware.gpu)) {
+      return make(
+        'RTX 30 (Ampere): DLSS Frame Generation uses experimental SM86 INT8 (dlssg_sm86.dll), which adds VRAM overhead. Switch back to XeSS 2× if you hit instability.',
+        prevValue === 'dlss' ? 'xess' : prevValue,
+      )
+    }
     return make(
-      'DLSS Frame Generation requires RTX 40/50 Optical Flow hardware. On your GPU, XeSS or FSR 2× Frame Generation runs far smoother without crashes or Present stalls.',
+      'Native DLSS Frame Generation requires RTX 40/50 Optical Flow hardware. On your GPU, XeSS or FSR 2× Frame Generation runs far smoother without crashes or Present stalls.',
       prevValue === 'dlss' ? (isNvidiaGpu() || isIntelGpu() ? 'xess' : 'fsr') : prevValue,
     )
   }

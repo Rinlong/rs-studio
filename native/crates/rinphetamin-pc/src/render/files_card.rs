@@ -1140,6 +1140,9 @@ impl Card {
             return (None, Pressure::Normal);
         }
         let (room, used) = (limit::of(info.Budget), info.CurrentUsage);
+        static DXGI_SEQ: AtomicU64 = AtomicU64::new(1);
+        let seq = DXGI_SEQ.fetch_add(1, Relaxed);
+        let _stable_tier = limit::record_dxgi_budget(room, seq);
         let fg = card::fg_reserve();
         let (pressure, short) = Pressure::sample(room, used, self.short.load(Relaxed), fg);
         if short || pressure == Pressure::Tight {

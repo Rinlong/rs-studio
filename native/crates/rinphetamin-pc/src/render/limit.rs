@@ -131,6 +131,7 @@ impl Hysteresis {
 static HYST_STATE: std::sync::Mutex<Hysteresis> = std::sync::Mutex::new(Hysteresis::NEW);
 static STABLE_TIER: AtomicU8 = AtomicU8::new(255);
 static TIER_SWITCHES: AtomicU64 = AtomicU64::new(0);
+static LAST_DXGI_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn hyst_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -138,6 +139,23 @@ pub(super) fn hyst_enabled() -> bool {
         !std::env::var("LARP_PC_VRAM_HYSTERESIS")
             .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
     })
+}
+
+/// Records a fresh DXGI local budget sample (after player cap). Deduplicated by `seq`
+/// so repeated calls with the same sample never advance the hysteresis streak.
+/// Physical VRAM queries (`limit::of`) MUST NEVER call this function.
+pub(super) fn record_dxgi_budget(room: u64, seq: u64) -> u8 {
+    if seq != 0 && LAST_DXGI_SEQ.swap(seq, Relaxed) == seq {
+        return STABLE_TIER.load(Relaxed);
+    }
+    record_budget_sample(room, false)
+}
+
+/// Returns the stabilized VRAM tier (0: <=8 GiB, 1: 8-10 GiB, 2: >10 GiB) for cache sizing.
+/// Falls back to `raw_tier(room)` if no DXGI sample has been recorded yet.
+pub(super) fn cache_tier(room: u64) -> u8 {
+    let t = STABLE_TIER.load(Relaxed);
+    if t == 255 { Hysteresis::raw_tier(room) } else { t }
 }
 
 pub(super) fn record_budget_sample(room: u64, manual: bool) -> u8 {
@@ -335,9 +353,7 @@ pub(crate) fn of(bytes: u64) -> u64 {
             );
         });
     }
-    let eff = capped(whole);
-    record_budget_sample(eff, false);
-    eff
+    capped(whole)
 }
 
 fn capped(bytes: u64) -> u64 {
@@ -510,6 +526,28 @@ mod tests {
         assert_eq!(h.step(e - 65 * MIB, false).1, Some((1, 0)));
         // Manual cap snaps immediately.
         assert_eq!(h.step(HYST_EDGES[1] + MIB, true).1, Some((0, 2)));
+    }
+
+    #[test]
+    fn w7_physical_vram_never_perturbs_dxgi_hysteresis_and_dedups_seq() {
+        const MIB: u64 = 1 << 20;
+        let _ = record_budget_sample(10_000 * MIB, true);
+        let sw_before = tier_switches();
+        let t_before = stable_tier();
+        // Calling pure limit::of with physical 12 GiB VRAM must cause 0 tier switches.
+        for _ in 0..20 {
+            let _ = of(12_084 * MIB);
+        }
+        assert_eq!(tier_switches(), sw_before);
+        assert_eq!(stable_tier(), t_before);
+        // Same sequence number must not advance the 3-sample streak.
+        let seq = 900_001;
+        for _ in 0..10 {
+            let _ = record_dxgi_budget(11_000 * MIB, seq);
+        }
+        assert_eq!(tier_switches(), sw_before);
+        // Cache tier reflects stabilized tier (1), not raw 12 GiB.
+        assert_eq!(cache_tier(12_084 * MIB), t_before);
     }
 
     #[test]
