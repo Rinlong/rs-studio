@@ -8551,8 +8551,11 @@ function drawUpdateUi(): void {
     } else if (updateChecking) {
       railBtn.innerHTML = `${brandHead}<span class="rail-update-ver" data-no-i18n>v${esc(version)}</span><span class="rail-update-label">…</span>`
     } else if (updateInfo?.updateAvailable) {
-      railBtn.innerHTML = `${brandHead}<span class="dot live"></span><span class="rail-update-label">v${esc(updateInfo.latestVersion)}</span>`
-      railBtn.title = `R&S Studio v${updateInfo.latestVersion} is available — click to install`
+      const isHotfix = Boolean(updateInfo.isHotfix)
+      railBtn.innerHTML = `${brandHead}<span class="dot live"></span><span class="rail-update-label">${isHotfix ? 'Hotfix' : `v${esc(updateInfo.latestVersion)}`}</span>`
+      railBtn.title = isHotfix
+        ? `R&S Studio v${updateInfo.latestVersion} Hotfix is available — click to install`
+        : `R&S Studio v${updateInfo.latestVersion} is available — click to install`
     } else {
       railBtn.innerHTML = `${brandHead}<span class="rail-update-ver" data-no-i18n>v${esc(version)}</span>`
       railBtn.title = `R&S Studio by rinphetamin v${version}`
@@ -8586,13 +8589,18 @@ function drawUpdateUi(): void {
             <div class="update-banner-fill" style="width:${pct ?? 35}%"></div>
           </div>`
       } else if (updateInfo?.updateAvailable) {
+        const isHotfix = Boolean(updateInfo.isHotfix)
         const sizeText = updateInfo.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
+        const shortBuild = isHotfix && updateInfo.latestBuildId ? ` · Build ${esc(updateInfo.latestBuildId.slice(0, 12))}` : ''
         const busy = isBusyProcess() || runtimeBusy
+        const headline = isHotfix
+          ? `R&amp;S Studio v${esc(updateInfo.latestVersion)} Hotfix is available`
+          : `R&amp;S Studio v${esc(updateInfo.latestVersion)} is available`
         banner.innerHTML = `
           <div class="update-banner-head">
             <div class="update-banner-copy">
-              <strong>R&amp;S Studio v${esc(updateInfo.latestVersion)} is available</strong>
-              <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
+              <strong>${headline}</strong>
+              <small>Installed v${esc(updateInfo.currentVersion)}${shortBuild}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
             </div>
             <div class="update-banner-actions">
               <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
@@ -8642,11 +8650,13 @@ function drawUpdateUi(): void {
         </div>
       </div>`
   } else if (updateInfo?.updateAvailable) {
+    const isHotfix = Boolean(updateInfo.isHotfix)
+    const shortBuild = isHotfix && updateInfo.latestBuildId ? ` · Build ${esc(updateInfo.latestBuildId.slice(0, 12))}` : ''
     modal.innerHTML = `
       <div class="rs-update-logo-ring"><img src="${rsMarkUrl}" alt="R&amp;S Studio" draggable="false" /></div>
-      <div class="rs-update-kicker"><span class="dot live"></span><span>New Update Available</span></div>
-      <h2 class="rs-update-title" id="update-modal-title" data-no-i18n>R&amp;S Studio v${esc(updateInfo.latestVersion)}</h2>
-      <p class="rs-update-sub">Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</p>
+      <div class="rs-update-kicker"><span class="dot live"></span><span>${isHotfix ? 'Hotfix Available' : 'New Update Available'}</span></div>
+      <h2 class="rs-update-title" id="update-modal-title" data-no-i18n>R&amp;S Studio v${esc(updateInfo.latestVersion)}${isHotfix ? ' · Hotfix' : ''}</h2>
+      <p class="rs-update-sub">Installed v${esc(updateInfo.currentVersion)}${shortBuild}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</p>
       <div class="rs-update-actions">
         <button type="button" class="rs-update-primary-btn" data-action="install-update"${busy ? ' disabled' : ''}>
           ${icons.download}<span>Update Now</span>

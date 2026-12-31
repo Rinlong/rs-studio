@@ -378,6 +378,9 @@ export interface UpdateInfo {
   currentVersion: string
   latestVersion: string
   updateAvailable: boolean
+  isHotfix?: boolean
+  currentBuildId?: string
+  latestBuildId?: string | null
   releaseName: string
   releaseUrl: string
   notes: string

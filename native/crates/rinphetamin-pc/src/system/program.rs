@@ -147,6 +147,165 @@ pub struct Made {
 /// Windows has ([`windows_has`]). `name`: what this version is called (nothing: it has no name). What is new in a version is in our library, but
 /// launchers tell programs apart by their files, so the name is in this one.
 pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &ImportSymbol) -> bool) -> Result<Made, String> {
+    make_with_icon(original, hash, name, None, has)
+}
+
+struct IcoImage<'a> {
+    width: u8,
+    height: u8,
+    color_count: u8,
+    reserved: u8,
+    planes: u16,
+    bit_count: u16,
+    data: &'a [u8],
+}
+
+fn parse_ico(ico: &[u8]) -> Option<Vec<IcoImage<'_>>> {
+    if ico.len() < 6 {
+        return None;
+    }
+    let reserved = read_u16(ico, 0)?;
+    let img_type = read_u16(ico, 2)?;
+    let count = usize::from(read_u16(ico, 4)?);
+    if reserved != 0 || img_type != 1 || count == 0 {
+        return None;
+    }
+    let table_end = 6usize.checked_add(count.checked_mul(16)?)?;
+    if table_end > ico.len() {
+        return None;
+    }
+    let mut images = Vec::with_capacity(count);
+    for i in 0..count {
+        let entry = 6 + i * 16;
+        let width = ico[entry];
+        let height = ico[entry + 1];
+        let color_count = ico[entry + 2];
+        let entry_reserved = ico[entry + 3];
+        let planes = read_u16(ico, entry + 4)?;
+        let bit_count = read_u16(ico, entry + 6)?;
+        let bytes_in_res = read_u32(ico, entry + 8)? as usize;
+        let image_offset = read_u32(ico, entry + 12)? as usize;
+        let image_end = image_offset.checked_add(bytes_in_res)?;
+        if bytes_in_res == 0 || image_end > ico.len() {
+            return None;
+        }
+        images.push(IcoImage {
+            width,
+            height,
+            color_count,
+            reserved: entry_reserved,
+            planes,
+            bit_count,
+            data: &ico[image_offset..image_end],
+        });
+    }
+    Some(images)
+}
+
+fn write_res_dir_header(data: &mut Block, id_entries: u16) -> u32 {
+    let at = data.room(4, 16);
+    data.set(at + 14, &id_entries.to_le_bytes());
+    at
+}
+
+fn write_res_dir_entry(data: &mut Block, at: u32, id: u32, offset_or_subdir: u32) {
+    data.set(at, &id.to_le_bytes());
+    data.set(at + 4, &offset_or_subdir.to_le_bytes());
+}
+
+/// Writes a 3-level Win32 PE resource tree containing `RT_ICON` (3) and `RT_GROUP_ICON` (14, ID 1)
+/// directly inside `.pcdata` (no extra section required).
+fn write_icon_resource(data: &mut Block, images: &[IcoImage<'_>]) -> (u32, u32) {
+    const RT_ICON: u32 = 3;
+    const RT_GROUP_ICON: u32 = 14;
+    const LANG_EN_US: u32 = 0x0409;
+    const SUBDIR_BIT: u32 = 0x8000_0000;
+
+    data.bytes.resize(data.bytes.len().next_multiple_of(4), 0);
+    let res_rva = data.at();
+
+    // Level 1: Root directory (2 entries: RT_ICON=3, RT_GROUP_ICON=14, sorted by ID).
+    let root_dir = write_res_dir_header(data, 2);
+    let root_entries = data.room(4, 2 * 8);
+
+    // Level 2a: RT_ICON directory (N entries, IDs 1..=N).
+    let rt_icon_dir = write_res_dir_header(data, images.len() as u16);
+    let rt_icon_entries = data.room(4, images.len() * 8);
+
+    // Level 2b: RT_GROUP_ICON directory (1 entry, ID 1).
+    let rt_grp_dir = write_res_dir_header(data, 1);
+    let rt_grp_entries = data.room(4, 8);
+
+    // Level 3a: Language directories for each RT_ICON (1 entry each: LANG_EN_US).
+    let mut lang_icons = Vec::with_capacity(images.len());
+    for _ in images {
+        let dir_rva = write_res_dir_header(data, 1);
+        let entry_rva = data.room(4, 8);
+        lang_icons.push((dir_rva, entry_rva));
+    }
+
+    // Level 3b: Language directory for RT_GROUP_ICON (1 entry: LANG_EN_US).
+    let lang_grp_dir = write_res_dir_header(data, 1);
+    let lang_grp_entry = data.room(4, 8);
+
+    // IMAGE_RESOURCE_DATA_ENTRY structs (16 bytes each: OffsetToData RVA, Size, CodePage, Reserved).
+    let mut data_icons = Vec::with_capacity(images.len());
+    for _ in images {
+        data_icons.push(data.room(4, 16));
+    }
+    let data_grp = data.room(4, 16);
+
+    // Payload: GRPICONDIR (6 bytes + 14 bytes per entry).
+    let mut grp = Vec::with_capacity(6 + images.len() * 14);
+    grp.extend_from_slice(&0u16.to_le_bytes()); // idReserved
+    grp.extend_from_slice(&1u16.to_le_bytes()); // idType (1 = icon)
+    grp.extend_from_slice(&(images.len() as u16).to_le_bytes()); // idCount
+    for (i, img) in images.iter().enumerate() {
+        grp.push(img.width);
+        grp.push(img.height);
+        grp.push(img.color_count);
+        grp.push(img.reserved);
+        grp.extend_from_slice(&img.planes.to_le_bytes());
+        grp.extend_from_slice(&img.bit_count.to_le_bytes());
+        grp.extend_from_slice(&(img.data.len() as u32).to_le_bytes());
+        grp.extend_from_slice(&((i + 1) as u16).to_le_bytes()); // nId
+    }
+    let payload_grp = data.put(4, &grp);
+
+    // Payloads: each raw icon image entry (PNG or DIB).
+    let mut payload_icons = Vec::with_capacity(images.len());
+    for img in images {
+        payload_icons.push(data.put(4, img.data));
+    }
+
+    // Wire up directory entries (offsets relative to `res_rva`, data entry `OffsetToData` is a true RVA).
+    write_res_dir_entry(data, root_entries, RT_ICON, SUBDIR_BIT | (rt_icon_dir - res_rva));
+    write_res_dir_entry(data, root_entries + 8, RT_GROUP_ICON, SUBDIR_BIT | (rt_grp_dir - res_rva));
+
+    for (i, img) in images.iter().enumerate() {
+        let (lang_dir, lang_entry) = lang_icons[i];
+        write_res_dir_entry(data, rt_icon_entries + (i as u32) * 8, (i + 1) as u32, SUBDIR_BIT | (lang_dir - res_rva));
+        write_res_dir_entry(data, lang_entry, LANG_EN_US, data_icons[i] - res_rva);
+        data.set(data_icons[i], &payload_icons[i].to_le_bytes());
+        data.set(data_icons[i] + 4, &(img.data.len() as u32).to_le_bytes());
+    }
+
+    write_res_dir_entry(data, rt_grp_entries, 1, SUBDIR_BIT | (lang_grp_dir - res_rva));
+    write_res_dir_entry(data, lang_grp_entry, LANG_EN_US, data_grp - res_rva);
+    data.set(data_grp, &payload_grp.to_le_bytes());
+    data.set(data_grp + 4, &(grp.len() as u32).to_le_bytes());
+
+    let _ = root_dir;
+    (res_rva, data.at() - res_rva)
+}
+
+pub fn make_with_icon(
+    original: &[u8],
+    hash: [u8; 32],
+    name: &str,
+    icon_ico: Option<&[u8]>,
+    has: &dyn Fn(&str, &ImportSymbol) -> bool,
+) -> Result<Made, String> {
     let info = ImageInfo::parse(original).map_err(|e| e.to_string())?;
     if info.is_dll() || info.entry_rva == 0 || !info.delay_imports.is_empty() {
         return Err("not a program of the kind expected (a library, no beginning, or libraries asked for late)".to_owned());
@@ -236,6 +395,16 @@ pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &Imp
         data.set(shown + at, &value.to_le_bytes());
     }
 
+    const DIR_RESOURCE: usize = 2;
+    let (_, orig_res_rva, orig_res_len) = directory(DIR_RESOURCE)?;
+    let resource_dir = if orig_res_rva == 0 && orig_res_len == 0
+        && let Some(images) = icon_ico.and_then(parse_ico)
+    {
+        Some(write_icon_resource(&mut data, &images))
+    } else {
+        None
+    };
+
     // Where it begins: `jmp [our start]`.
     let mut code = Block { rva: data.at().next_multiple_of(section_align), bytes: Vec::new() };
     code.put(1, &[0xFF, 0x25]);
@@ -288,6 +457,11 @@ pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &Imp
         let entry = directory(index)?.0;
         set(&mut out, entry, &at.to_le_bytes());
         set(&mut out, entry + 4, &len.to_le_bytes());
+    }
+    if let Some((res_rva, res_len)) = resource_dir {
+        let entry = directory(DIR_RESOURCE)?.0;
+        set(&mut out, entry, &res_rva.to_le_bytes());
+        set(&mut out, entry + 4, &res_len.to_le_bytes());
     }
     set(&mut out, relocations + 4, &(bytes + RELOCATION).to_le_bytes());
 
@@ -566,6 +740,45 @@ mod tests {
         assert!(!windows_has("api-ms-win-core-synch-l1-1-0.dll", &name("NoSuchFunction")));
         assert!(windows_has("WS2_32.dll", &ImportSymbol::Ordinal(115)));
         assert!(!windows_has("no-such-library.dll", &name("SetEvent")));
+    }
+
+    #[test]
+    fn make_with_icon_embeds_extractable_pe_icon() {
+        use windows_sys::Win32::UI::Shell::ExtractIconExW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, IMAGE_ICON, LoadImageW};
+
+        let mut copy = small_program();
+        let res_dir_off = layout::data_directory_offset(&copy, 2).unwrap();
+        copy[res_dir_off..res_dir_off + 8].fill(0);
+
+        let ico = crate::system::icon::fallback_ico_bytes();
+        let made = make_with_icon(&copy, [7; 32], "IconTest", Some(ico), &windows_has).unwrap();
+        let path = std::env::temp_dir().join(format!("rsstudio-program-icon-{}-{:?}.exe", std::process::id(), std::thread::current().id()));
+        std::fs::write(&path, &made.bytes).unwrap();
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+
+        // SAFETY: inspecting the test executable we just wrote.
+        unsafe {
+            assert_eq!(ExtractIconExW(wide.as_ptr(), -1, std::ptr::null_mut(), std::ptr::null_mut(), 0), 1);
+            let mut large: HICON = std::ptr::null_mut();
+            let mut small: HICON = std::ptr::null_mut();
+            let got = ExtractIconExW(wide.as_ptr(), 0, &mut large, &mut small, 1);
+            assert!(got >= 1, "ExtractIconExW returned {got}");
+            assert!(!large.is_null(), "large icon must be non-null");
+            assert!(!small.is_null(), "small icon must be non-null");
+            DestroyIcon(large);
+            DestroyIcon(small);
+
+            let module = LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), DONT_RESOLVE_DLL_REFERENCES);
+            assert!(!module.is_null());
+            let own = read(module as usize).expect("program::read must still succeed");
+            assert_eq!(own.hash, [7; 32]);
+            let loaded = LoadImageW(module, 1 as *const u16, IMAGE_ICON, 32, 32, 0);
+            assert!(!loaded.is_null(), "LoadImageW(ID=1, 32x32) must succeed");
+            DestroyIcon(loaded as HICON);
+            FreeLibrary(module);
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     /// The game's own: `RSSTUDIO_TEST_PROGRAM=<its exe>`.

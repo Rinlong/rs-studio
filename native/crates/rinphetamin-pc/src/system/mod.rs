@@ -9,7 +9,7 @@ pub(crate) mod ending;
 mod files;
 mod heap_check;
 mod heap_watch;
-mod icon;
+pub mod icon;
 mod imports;
 mod layouts;
 pub(crate) mod memory;
@@ -95,6 +95,11 @@ static GAME: OnceLock<Game> = OnceLock::new();
 /// The machine the game takes this one for (nothing before there is a game).
 pub(crate) fn model() -> &'static str {
     GAME.get().map_or("", |game| game.model)
+}
+
+/// Ensures the game (or embedded fallback) icon is decoded and cached synchronously, returning `[large, little]`.
+pub(crate) fn ensure_icon() -> Option<[isize; 2]> {
+    GAME.get().and_then(|game| icon::ensure(&game.folder))
 }
 
 /// A window of the game's gets the game's own icon (or the embedded fallback if missing).

@@ -37,7 +37,8 @@ fn make(exe: &Path, out: &Path, name: &str) -> Result<(), String> {
     if hash.to_hex().as_str() != title::BUILD {
         return Err(format!("{} is not the build of the game this is for (its BLAKE3 is {hash}, not {})", exe.display(), title::BUILD));
     }
-    let made = program::make(&bytes, *hash.as_bytes(), name, &program::windows_has)?;
+    let ico = exe.parent().map(rinphetamin_pc::system::icon::build_ico_for_game);
+    let made = program::make_with_icon(&bytes, *hash.as_bytes(), name, ico.as_deref(), &program::windows_has)?;
     println!("asks Windows for {} functions, us for {}", made.from_windows, made.from_us);
     if std::fs::read(out).is_ok_and(|there| there == made.bytes) {
         println!("{} is up to date", out.display());
@@ -47,6 +48,7 @@ fn make(exe: &Path, out: &Path, name: &str) -> Result<(), String> {
     let new = out.with_extension("new");
     std::fs::write(&new, &made.bytes).map_err(|e| of(&new, e))?;
     std::fs::rename(&new, out).map_err(|e| of(out, e))?;
+    rinphetamin_pc::system::icon::notify_shell_icon_changed(out);
     println!("wrote {} ({} bytes)", out.display(), made.bytes.len());
     Ok(())
 }

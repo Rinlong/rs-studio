@@ -56,6 +56,7 @@ impl Source {
 pub const ASSET_NAME: &str = "rs-studio-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const CURRENT_BUILD_ID: &str = env!("RSSTUDIO_BUILD_ID");
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
@@ -66,6 +67,9 @@ pub struct UpdateInfo {
     pub current_version: String,
     pub latest_version: String,
     pub update_available: bool,
+    pub is_hotfix: bool,
+    pub current_build_id: String,
+    pub latest_build_id: Option<String>,
     pub release_name: String,
     pub release_url: String,
     pub notes: String,
@@ -104,6 +108,8 @@ struct GitHubAsset {
     browser_download_url: String,
     #[serde(default)]
     size: u64,
+    #[serde(default)]
+    updated_at: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -163,6 +169,126 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
         (Some(cur), Some(lat)) => lat > cur,
         _ => false,
     }
+}
+
+/// Parses an exact 27-byte `<12 ascii hex>-<14 ascii digits>` build ID (`YYYYMMDDHHMMSS`).
+/// Development IDs (e.g. `1.2.3-dev`) return `None`.
+fn parse_build_id(raw: &str) -> Option<(&str, u64)> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 27 {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes[12] != b'-'
+        || !bytes[..12].iter().all(u8::is_ascii_hexdigit)
+        || !bytes[13..].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let ts: u64 = trimmed[13..].parse().ok()?;
+    Some((&trimmed[..12], ts))
+}
+
+/// Scans text for bounded 27-byte `<12hex>-<14digits>` build IDs and returns the newest one.
+fn extract_build_id(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    if bytes.len() < 27 {
+        return None;
+    }
+    let is_token_char = |b: u8| b.is_ascii_alphanumeric();
+    let mut best: Option<(u64, &str)> = None;
+    for i in 0..=bytes.len() - 27 {
+        if bytes[i + 12] != b'-' {
+            continue;
+        }
+        if i > 0 && is_token_char(bytes[i - 1]) {
+            continue;
+        }
+        if i + 27 < bytes.len() && is_token_char(bytes[i + 27]) {
+            continue;
+        }
+        let Ok(candidate) = std::str::from_utf8(&bytes[i..i + 27]) else {
+            continue;
+        };
+        if let Some((_, ts)) = parse_build_id(candidate)
+            && best.is_none_or(|(best_ts, _)| ts > best_ts)
+        {
+            best = Some((ts, candidate));
+        }
+    }
+    best.map(|(_, s)| s.to_owned())
+}
+
+/// Howard Hinnant's civil-from-days inverse: UTC calendar date & time to Unix epoch seconds.
+fn civil_utc_to_unix(year: i64, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> Option<i64> {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 59 {
+        return None;
+    }
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400; // [0, 399]
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1; // [0, 365]
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // [0, 146096]
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + i64::from(hour) * 3_600 + i64::from(min) * 60 + i64::from(sec))
+}
+
+fn build_id_timestamp_seconds(ts: u64) -> Option<i64> {
+    let year = (ts / 10_000_000_000) as i64;
+    let month = ((ts / 100_000_000) % 100) as u32;
+    let day = ((ts / 1_000_000) % 100) as u32;
+    let hour = ((ts / 10_000) % 100) as u32;
+    let min = ((ts / 100) % 100) as u32;
+    let sec = (ts % 100) as u32;
+    civil_utc_to_unix(year, month, day, hour, min, sec)
+}
+
+fn parse_utc_rfc3339_seconds(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.len() < 20 {
+        return None;
+    }
+    let b = s.as_bytes();
+    if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let hour: u32 = s[11..13].parse().ok()?;
+    let min: u32 = s[14..16].parse().ok()?;
+    let sec: u32 = s[17..19].parse().ok()?;
+    civil_utc_to_unix(year, month, day, hour, min, sec)
+}
+
+fn is_same_version_hotfix(
+    current_ver: &str,
+    latest_ver: &str,
+    current_build_id: &str,
+    remote_build_id: Option<&str>,
+    remote_asset_updated_at: Option<&str>,
+) -> bool {
+    let (Some(cur_sem), Some(lat_sem)) = (parse_semver(current_ver), parse_semver(latest_ver)) else {
+        return false;
+    };
+    if cur_sem != lat_sem {
+        return false;
+    }
+    let Some((cur_hash, cur_ts)) = parse_build_id(current_build_id) else {
+        return false;
+    };
+    if let Some((rem_hash, rem_ts)) = remote_build_id.and_then(parse_build_id) {
+        return !rem_hash.eq_ignore_ascii_case(cur_hash) && rem_ts > cur_ts;
+    }
+    if let (Some(cur_epoch), Some(asset_epoch)) = (
+        build_id_timestamp_seconds(cur_ts),
+        remote_asset_updated_at.and_then(parse_utc_rfc3339_seconds),
+    ) {
+        return asset_epoch - cur_epoch >= 3_600;
+    }
+    false
 }
 
 // Read the stamp without running the configured executable. Development
@@ -286,6 +412,9 @@ pub fn check() -> Result<UpdateInfo> {
             current_version: CURRENT_VERSION.to_owned(),
             latest_version: CURRENT_VERSION.to_owned(),
             update_available: false,
+            is_hotfix: false,
+            current_build_id: CURRENT_BUILD_ID.to_owned(),
+            latest_build_id: None,
             release_name: format!("R&S Studio by rinphetamin v{CURRENT_VERSION}"),
             release_url: String::new(),
             notes: "Standalone R&S Studio by rinphetamin preview build.".to_owned(),
@@ -354,6 +483,9 @@ fn github_page_info(page: Response) -> Result<UpdateInfo> {
         current_version: CURRENT_VERSION.to_owned(),
         latest_version: version.to_owned(),
         update_available: is_newer(CURRENT_VERSION, version),
+        is_hotfix: false,
+        current_build_id: CURRENT_BUILD_ID.to_owned(),
+        latest_build_id: None,
         release_name: tag.to_owned(),
         release_url: format!("{releases}/tag/{tag}"),
         notes: String::new(),
@@ -407,12 +539,26 @@ fn check_response(
         .assets
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case(CHECKSUMS_NAME));
-    let update_available = is_newer(CURRENT_VERSION, &latest_version) && asset.is_some();
+    let latest_build_id = extract_build_id(&release.body);
+    let newer = is_newer(CURRENT_VERSION, &latest_version);
+    let is_hotfix = !newer
+        && asset.is_some()
+        && is_same_version_hotfix(
+            CURRENT_VERSION,
+            &latest_version,
+            CURRENT_BUILD_ID,
+            latest_build_id.as_deref(),
+            asset.map(|a| a.updated_at.as_str()),
+        );
+    let update_available = (newer || is_hotfix) && asset.is_some();
 
     Ok(UpdateInfo {
         current_version: CURRENT_VERSION.to_owned(),
         latest_version,
         update_available,
+        is_hotfix,
+        current_build_id: CURRENT_BUILD_ID.to_owned(),
+        latest_build_id,
         release_name: if release.name.trim().is_empty() {
             release.tag_name
         } else {
@@ -467,10 +613,15 @@ fn download_verified_zip(
         "Refusing checksums from an unknown host"
     );
 
+    let label = if info.is_hotfix {
+        format!("Hotfix v{}", info.latest_version)
+    } else {
+        format!("v{}", info.latest_version)
+    };
     emit_progress(
         app,
         "checking",
-        format!("Fetching checksums for v{}…", info.latest_version),
+        format!("Fetching checksums for {label}…"),
         0,
         info.asset_size,
     );
@@ -490,7 +641,7 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading R&S Studio v{}…", info.latest_version),
+        format!("Downloading R&S Studio {label}…"),
         0,
         info.asset_size,
     );
@@ -1753,6 +1904,53 @@ mod tests {
         assert_eq!(fs::read(root.join("mods/ViceHook.ini")).unwrap(), b"user_vh=1\n");
         assert!(!root.join("mods/ViceHook.dll").exists());
         assert!(root.join("mods/disabled/ViceHook.dll").is_file());
+    }
+
+    #[test]
+    fn extract_build_id_ignores_sha256_and_picks_newest() {
+        let sha = "221d19be8f926aa64c3378d41c23f2915dca83eee1cd47965edfea3a40ada6f5";
+        let glued = "aaaa5b2895efcfcb-20261230191254bbbb";
+        let notes = format!(
+            "Old build: `4a529cb0fe86-20261230181755`\n\
+             Glued: {glued}\n\
+             Current Build ID `abcdef123456-20261231063000`\n\
+             SHA-256: `{sha}`"
+        );
+        assert_eq!(
+            extract_build_id(&notes).as_deref(),
+            Some("abcdef123456-20261231063000")
+        );
+        assert_eq!(extract_build_id(sha), None);
+        assert_eq!(extract_build_id(glued), None);
+        assert_eq!(parse_build_id("1.2.3-dev"), None);
+    }
+
+    #[test]
+    fn same_version_hotfix_detects_newer_build_id_and_stops_after_update() {
+        let cur = "5b2895efcfcb-20261230191254";
+        let newer = "a1b2c3d4e5f6-20261231063000";
+        let older = "4a529cb0fe86-20261230181755";
+        assert!(is_same_version_hotfix("1.2.3", "1.2.3", cur, Some(newer), None));
+        assert!(!is_same_version_hotfix("1.2.3", "1.2.3", newer, Some(newer), None));
+        assert!(!is_same_version_hotfix("1.2.3", "1.2.3", cur, Some(cur), None));
+        assert!(!is_same_version_hotfix("1.2.3", "1.2.3", cur, Some(older), None));
+        assert!(!is_same_version_hotfix("1.2.3", "1.2.3", "1.2.3-dev", Some(newer), None));
+        assert!(!is_same_version_hotfix("1.2.2", "1.2.3", cur, Some(newer), None));
+        // Fallback to asset updated_at only when >= 1 hour newer than build timestamp.
+        assert!(is_same_version_hotfix(
+            "1.2.3",
+            "1.2.3",
+            cur,
+            None,
+            Some("2026-12-30T21:12:54Z")
+        ));
+        assert!(!is_same_version_hotfix(
+            "1.2.3",
+            "1.2.3",
+            cur,
+            None,
+            Some("2026-12-30T19:27:54Z")
+        ));
     }
 
     /// Network: `cargo test -- --ignored github_release_is_usable`.

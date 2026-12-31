@@ -148,7 +148,7 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
     )
 }
 
-/// Puts our procedure in front of the title's.
+/// Puts our procedure in front of the title's and applies the executable's embedded icon (if present).
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
@@ -159,6 +159,31 @@ fn hook(hwnd: HWND) {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+        apply_exe_icon(hwnd);
+    }
+}
+
+/// Applies `rinphetamin.exe`'s embedded PE `RT_GROUP_ICON` (ID 1) to Classic title windows.
+unsafe fn apply_exe_icon(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: querying our own module's embedded icon resource and applying it to a live window we own.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        if module.is_null() {
+            return;
+        }
+        let cx_big = wm::GetSystemMetrics(wm::SM_CXICON).max(16);
+        let cx_small = wm::GetSystemMetrics(wm::SM_CXSMICON).max(16);
+        let big = wm::LoadImageW(module, 1 as *const u16, wm::IMAGE_ICON, cx_big, cx_big, wm::LR_DEFAULTCOLOR);
+        let small = wm::LoadImageW(module, 1 as *const u16, wm::IMAGE_ICON, cx_small, cx_small, wm::LR_DEFAULTCOLOR);
+        if !big.is_null() {
+            wm::SetClassLongPtrW(hwnd, wm::GCLP_HICON, big as isize);
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, big as isize);
+        }
+        if !small.is_null() {
+            wm::SetClassLongPtrW(hwnd, wm::GCLP_HICONSM, small as isize);
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, small as isize);
+        }
     }
 }
 

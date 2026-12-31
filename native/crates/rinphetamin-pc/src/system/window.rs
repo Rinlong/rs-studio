@@ -46,10 +46,30 @@ const BARE: u32 = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX;
 pub(super) fn imports() -> Vec<Ours> {
     const WINDOWS: &str = "ext-ms-win-rtcore-ntuser-window-ansi-l1-1-0.dll";
     vec![
+        (WINDOWS, "RegisterClassExA", register_class as *const () as usize),
         (WINDOWS, "CreateWindowExA", create as *const () as usize),
         (WINDOWS, "DefWindowProcA", procedure as *const () as usize),
         ("ext-ms-win-rtcore-ntuser-window-l1-1-0.dll", "ShowWindow", show as *const () as usize),
     ]
+}
+
+extern "system" fn register_class(class: *const WNDCLASSEXA) -> u16 {
+    // SAFETY: forwarding the engine's class struct, filling missing icons with ours.
+    unsafe {
+        if !class.is_null() && (*class).cbSize >= size_of::<WNDCLASSEXA>() as u32 {
+            let mut wc = *class;
+            if let Some([large, little]) = super::ensure_icon() {
+                if wc.hIcon.is_null() {
+                    wc.hIcon = large as HICON;
+                }
+                if wc.hIconSm.is_null() {
+                    wc.hIconSm = little as HICON;
+                }
+            }
+            return RegisterClassExA(&wc);
+        }
+        RegisterClassExA(class)
+    }
 }
 
 /// Who gets the messages for keys and the mouse. Before the game runs.
@@ -262,7 +282,8 @@ extern "system" fn create(
     let style = if whole { BARE } else { ORDINARY };
     let none = std::ptr::null_mut();
     // SAFETY: the engine's class and name; a window of the thread that asks for it.
-    let window = unsafe { CreateWindowExA(more, class, name, style, at.left, at.top, w, h, none, none, instance, std::ptr::null()) };
+    // `WS_EX_APPWINDOW` ensures Windows 11 always treats the borderless popup as a top-level taskbar app window.
+    let window = unsafe { CreateWindowExA(more | WS_EX_APPWINDOW, class, name, style, at.left, at.top, w, h, none, none, instance, std::ptr::null()) };
     if !window.is_null() {
         WHOLE.store(whole, Release);
         remember_screen(its_screen(window));
@@ -279,8 +300,10 @@ extern "system" fn create(
 
 /// (It is shown, and comes to the front, however the engine wishes to show it.)
 extern "system" fn show(window: HWND, _how: i32) -> i32 {
-    // SAFETY: the engine's window.
+    // SAFETY: the engine's window. Apply icon before `ShowWindow` so `HSHELL_WINDOWCREATED` sees it immediately,
+    // and again after showing in case Windows/Explorer refreshed the taskbar button.
     unsafe {
+        super::iconed(window);
         let was = ShowWindow(window, SW_SHOW);
         SetForegroundWindow(window);
         super::iconed(window);
@@ -361,6 +384,14 @@ fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Opti
             cover(window, SWP_NOACTIVATE);
         }
         return Some(0);
+    }
+    static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
+    let taskbar_created = *TASKBAR_CREATED.get_or_init(|| {
+        // SAFETY: static NUL-terminated wide string.
+        unsafe { RegisterWindowMessageW(windows_sys::core::w!("TaskbarCreated")) }
+    });
+    if taskbar_created != 0 && message == taskbar_created {
+        super::iconed(window);
     }
     crate::panels::pointer(window, message, wparam, lparam);
     if crate::panels::message(message, wparam, lparam) {

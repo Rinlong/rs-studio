@@ -27,9 +27,12 @@
 - **Hide Real FPS in F9 & Sync Post-FG FPS + FG Multiplier in F10 (`studio_perf.rs`, `minibar.rs`, `perf.rs`, `facts.rs`, `studio_ui.rs`):**
   - Removes the secondary `real` (`thực`) FPS sub-line in F9 Full/Simple and collapses the minibar to a single post-FG `FPS` readout.
   - Publishes live post-FG FPS and measured FG multiplier from the F9 sampler (`LATEST_SHOWN_FPS`, `LATEST_FG_MULT`) and propagates OptiScaler XeFG multiplier (`LARP_OPTISCALER_XEFG_MULT`) through `facts.rs` so the F10 top bar and FG pill match F9 (`XeSS FG 6x` + post-FG FPS instead of stale `DLSS FG 2x` + real FPS).
-- **Taskbar Icon Fix (`icon.rs`, `window.rs`, `system/mod.rs`):**
-  - Prewarms and caches the game icon (with embedded R&S Studio `128×128` PNG fallback via WIC memory stream) early at startup and applies `WM_SETICON` + `GCLP_HICON`/`GCLP_HICONSM` synchronously on both `CreateWindowExA` and `ShowWindow`.
-  - Adds `WM_GETICON` handling and `WS_SYSMENU | WS_MINIMIZEBOX` on the borderless `BARE` window style so Windows 11 taskbar, Alt-Tab, and thumbnail preview always display the proper icon.
+- **Taskbar Icon Fix (`program.rs`, `icon.rs`, `window.rs`, `system/mod.rs`, `native/apps/game/src/main.rs`, `native/apps/game/build.rs`, `apps/larp/build.rs`, `lifecycle.rs`):**
+  - Embeds a 3-level Win32 PE `RT_ICON` + `RT_GROUP_ICON` resource tree directly inside `.pcdata` of generated `native\rinphetamin.exe` (multi-size `16–128` 32bpp bottom-up DIB from `MicrosoftGame.config` logos with R&S Studio `icon.ico` fallback) without adding extra PE sections, and notifies Explorer via `SHChangeNotify(SHCNE_UPDATEITEM)`.
+  - Embeds `launcher/src-tauri/icons/icon.ico` directly into both `rinphetamin.exe` and `rinphetamin-native.exe` via pure-Rust Win32 `.res` linker inputs (zero new dependencies).
+  - Hooks `RegisterClassExA` to populate `hIcon`/`hIconSm`, adds `WS_EX_APPWINDOW` to the borderless game window, prioritizes `LoadImageW` (PE resource ID `1`) and `CreateIconFromResourceEx` with bottom-up DIB fallback, applies icons before & after `ShowWindow` plus on `TaskbarCreated`, logs `WM_GETICON`/`GCLP_HICON*` readback, and applies the embedded PE icon in Classic mode (`lifecycle.rs`).
+- **Same-Tag Hotfix Auto-Detect (`updater.rs`, `types.ts`, `main.ts`, `vi.ts`):**
+  - Compares `RSSTUDIO_BUILD_ID` (`<12hex>-<14digits>`) extracted from release notes (newest valid ID, ignoring SHA-256 hashes; fallback to asset `updated_at` `≥ 1h` newer) when local and remote tags match, surfacing a dedicated **Hotfix Available** banner/modal for 1-click SHA-256-verified in-place replacement on subsequent hotfixes.
 - **Full Vietnamese Setting Descriptions (`vi.ts`):**
   - Translates all 81 remaining English setting labels and descriptions (`aspect_ratio`, `supersampling`, `Stretch`, `HDR & FX`, `Ray Tracing`, `Audio`, `Overlay`, and controller chord hints).
 - **FG 4× / 6× Ghosting Warning (`main.ts`, `settings.rs`):**

@@ -41,11 +41,86 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        embed_icon();
     }
     built_in_raw(&[]);
     replacements();
     build_id();
     bundle_native();
+}
+
+/// Embeds R&S Studio's `icon.ico` into `rinphetamin.exe` as a Win32 `.res` resource.
+fn embed_icon() {
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    let ico_path = manifest.join("../../launcher/src-tauri/icons/icon.ico");
+    println!("cargo:rerun-if-changed={}", ico_path.display());
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let Ok(ico) = std::fs::read(&ico_path) else {
+        println!("cargo:warning=icon.ico not found at {}", ico_path.display());
+        return;
+    };
+    let Some(res) = ico_to_res(&ico) else {
+        println!("cargo:warning=icon.ico at {} could not be parsed", ico_path.display());
+        return;
+    };
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR")).join("rsstudio-icon.res");
+    std::fs::write(&out, res).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    println!("cargo:rustc-link-arg-bin=rinphetamin={}", out.display());
+}
+
+fn ico_to_res(ico: &[u8]) -> Option<Vec<u8>> {
+    let u16_at = |at: usize| Some(u16::from_le_bytes(ico.get(at..at + 2)?.try_into().ok()?));
+    let u32_at = |at: usize| Some(u32::from_le_bytes(ico.get(at..at + 4)?.try_into().ok()?));
+    if ico.len() < 6 || u16_at(0)? != 0 || u16_at(2)? != 1 {
+        return None;
+    }
+    let count = usize::from(u16_at(4)?);
+    if count == 0 || 6 + count * 16 > ico.len() {
+        return None;
+    }
+    let push_entry = |out: &mut Vec<u8>, res_type: u16, res_name: u16, data: &[u8]| {
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&32u32.to_le_bytes());
+        out.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        out.extend_from_slice(&res_type.to_le_bytes());
+        out.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        out.extend_from_slice(&res_name.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0x1030u16.to_le_bytes());
+        out.extend_from_slice(&0x0409u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(data);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    };
+    let mut out = Vec::with_capacity(32 + ico.len() + count * 64);
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&32u32.to_le_bytes());
+    out.extend_from_slice(&0xFFFFu16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0xFFFFu16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&[0u8; 16]);
+    let mut grp = Vec::with_capacity(6 + count * 14);
+    grp.extend_from_slice(&0u16.to_le_bytes());
+    grp.extend_from_slice(&1u16.to_le_bytes());
+    grp.extend_from_slice(&(count as u16).to_le_bytes());
+    for i in 0..count {
+        let entry = 6 + i * 16;
+        let bytes_in_res = u32_at(entry + 8)? as usize;
+        let image_offset = u32_at(entry + 12)? as usize;
+        let image = ico.get(image_offset..image_offset.checked_add(bytes_in_res)?)?;
+        let id = (i + 1) as u16;
+        push_entry(&mut out, 3, id, image);
+        grp.extend_from_slice(&ico[entry..entry + 12]);
+        grp.extend_from_slice(&id.to_le_bytes());
+    }
+    push_entry(&mut out, 14, 1, &grp);
+    Some(out)
 }
 
 /// `RSSTUDIO_NATIVE_DIR=<folder>`: `rinphetamin_native.dll` and `rinphetamin-native.exe`, built from
