@@ -28,7 +28,6 @@ jobs:
           DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_PATH: ${{ github.event_path }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -74,18 +73,34 @@ jobs:
           gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
           webhook_url = os.environ.get("DISCORD_RELEASE_WEBHOOK_URL", "").strip()
           event_name = os.environ.get("EVENT_NAME", "").strip()
-          event_path = os.environ.get("EVENT_PATH", "").strip()
+          event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
           input_tag = os.environ.get("INPUT_TAG", "").strip()
           dry_run = os.environ.get("INPUT_DRY_RUN", "").strip().lower() == "true"
+
+          event_path_ok = bool(event_path and os.path.isfile(event_path))
 
           if not webhook_url.startswith("https://discord.com/api/webhooks/"):
               print("ERROR: DISCORD_RELEASE_WEBHOOK_URL secret is missing or invalid.", file=sys.stderr)
               sys.exit(1)
 
           if event_name == "release":
+              if not event_path_ok:
+                  print(f"ERROR: GITHUB_EVENT_PATH is missing or unreadable: {event_path!r}", file=sys.stderr)
+                  sys.exit(1)
               with open(event_path, "r", encoding="utf-8") as fh:
                   event_data = json.load(fh)
-              release = event_data.get("release") or {}
+              event_release = event_data.get("release") or {}
+              release = event_release
+              event_tag = str(event_release.get("tag_name") or "").strip()
+              if event_tag and repo:
+                  try:
+                      encoded_tag = urllib.parse.quote(event_tag, safe="")
+                      api_url = f"https://api.github.com/repos/{repo}/releases/tags/{encoded_tag}"
+                      fresh_release = fetch_json(api_url, gh_token)
+                      if isinstance(fresh_release, dict) and fresh_release.get("tag_name"):
+                          release = fresh_release
+                  except Exception as exc:
+                      print(f"WARN: Could not refresh release via API ({exc}); using event payload.")
           elif event_name == "workflow_dispatch":
               if input_tag:
                   encoded_tag = urllib.parse.quote(input_tag, safe="")
@@ -108,7 +123,7 @@ jobs:
 
           name = str(release.get("name") or tag).strip()
           html_url = str(release.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}").strip()
-          body = str(release.get("body") or "").strip()
+          body = str(release.get("body") or "").replace("\r\n", "\n").replace("\r", "").strip()
           if not body:
               body = (
                   "A new release is now available on GitHub.\n"
@@ -120,6 +135,7 @@ jobs:
           lower_tag = tag.lower()
           is_viethoa = "viethoa" in lower_tag
           is_legacy = "legacy" in lower_tag
+          is_menyoo = "menyoo" in lower_tag
 
           if is_viethoa:
               role_ids = [PING_VIETHOA]
@@ -127,6 +143,9 @@ jobs:
           elif is_legacy:
               role_ids = [PING_RELEASES]
               content = f"<@&{PING_RELEASES}> 🚀 New Legacy / GTX release is live! | Bản Legacy (GTX/AMD/Intel) mới đã lên sóng!"
+          elif is_menyoo:
+              role_ids = [PING_RELEASES]
+              content = f"<@&{PING_RELEASES}> 🧩 New Menyoo DX12 package is live! | Gói Menyoo DX12 mới đã lên sóng!"
           else:
               role_ids = [PING_RELEASES]
               content = f"<@&{PING_RELEASES}> 🚀 New release is live! | Bản phát hành mới đã lên sóng!"
@@ -157,6 +176,11 @@ jobs:
                   "**EN:** Extract `rs-studio-legacy-win64*.zip` into its own clean Legacy folder — **never** inside the game folder or mixed with RTX R&S Studio.\n"
                   "**VI:** Giải nén `rs-studio-legacy-win64*.zip` vào thư mục Legacy riêng biệt — **không** chép vào thư mục game hoặc trộn chung với bản RTX."
               )
+          elif is_menyoo:
+              update_text = (
+                  "**EN:** Click the **Menyoo** 1-click button in R&S Studio Launcher `v1.1.0+` (ships conflict-free `mods\\MenyooDX12.dll` + full `menyooStuff`).\n"
+                  "**VI:** Bấm nút cài **Menyoo** 1-Click trong R&S Studio Launcher `v1.1.0+` (kèm `mods\\MenyooDX12.dll` không xung đột DLSS-G + đầy đủ `menyooStuff`)."
+              )
           elif is_viethoa:
               update_text = (
                   "**EN:** Extract `rs-studio-win64-viethoa.zip` over your existing folder (`data/`, `mods/`, and `launcher-config.json` stay safe), then click **Install 1-Click Việt hóa** in **Mods**.\n"
@@ -180,12 +204,19 @@ jobs:
           if len(title) > 250:
               title = title[:247].rstrip() + "..."
 
+          if is_menyoo:
+              color = 0xA855F7
+          elif is_legacy:
+              color = 0x38BDF8
+          else:
+              color = 0x22C55E
+
           footer_text = f"{repo} • Tag {tag} • Verify SHA256SUMS.txt"
           embed = {
               "title": title,
               "url": html_url,
               "description": body,
-              "color": 0x38BDF8 if is_legacy else 0x22C55E,
+              "color": color,
               "fields": fields,
               "footer": {"text": footer_text},
           }
@@ -205,10 +236,12 @@ jobs:
           assert total_chars <= 6000, f"Embed exceeds 6000 chars ({total_chars})"
 
           if dry_run:
+              assert event_path_ok, f"GITHUB_EVENT_PATH not readable: {event_path!r}"
               print(
                   json.dumps(
                       {
                           "dry_run": True,
+                          "event_path_readable": event_path_ok,
                           "tag": tag,
                           "title": embed["title"],
                           "asset_count": len(assets),
